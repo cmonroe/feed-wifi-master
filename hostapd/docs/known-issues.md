@@ -342,3 +342,30 @@ Found in the review of SDG-10058 on 2026-10-30, from the code.
   association link. The `disassoc` still has `local` false.
 - A new Association Request of a still associated MLD also reaches
   `ap_sta_re_add()`, so the line reads `frame=auth`.
+
+## The Main CAC and the Background CAC Share One CAC Time
+
+**Severity:** low, the status of a CAC only. Found in the code of hostapd
+2026.08.07 on 2026-11-17, in the review of patch mtk-1006 for SDG-9653. Not
+seen on a unit.
+
+### What happens
+
+- `hostapd_dfs_start_cac()` handles the CAC start event of the operating
+  channel and of the background chain. Both write `iface->dfs_cac_ms` and
+  `iface->dfs_cac_start`.
+- The STATUS command and the ubus status take the CAC time and the time left
+  of the operating CAC from these two fields.
+- mac80211 patch 914 stops only a background chain that overlaps the new
+  CAC, so a chain on another block keeps its CAC while the operating CAC
+  runs.
+- If the chain starts a CAC in that time, the status of the operating CAC
+  shows the time of the chain, counted from the start of the chain. Example:
+  the operating CAC on 116 takes 600 s, the chain starts on 52, and the
+  status then shows 60 s.
+
+### If it is fixed later
+
+Keep the CAC time and the start time of the chain in
+`iface->radar_background`, and report the operating CAC from its own fields
+only.

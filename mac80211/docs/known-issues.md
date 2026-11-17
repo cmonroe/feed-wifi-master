@@ -175,3 +175,30 @@ one count for each nontransmitted entry: the count of the `bss_ref_get()` at
 its creation. The regroup leaves that count on the old beacon entry; this is
 the leak above. The regroup computes the share correctly. When the fix comes,
 correct the comment too.
+
+## A Background CAC Ends Later Than Its CAC Time
+
+**Severity:** low. The channel becomes available later than needed; the
+CAC is longer than the rules require, not shorter. Seen on an SDG-8733v,
+build 26.11.0.101-36-g5a17aca0, on 2026-11-13 and 2026-11-16 during the
+tests of SDG-9653. The cause is not traced.
+
+### What happens
+
+- Measured from the CAC start event to the CAC completed event in the log
+  of hostapd:
+  - background chain, 600 s CAC on block 116: 640 s, 639 s and 630 s;
+  - background chain, 60 s CAC on block 52: 65 s, 61 s and 61 s;
+  - operating channel, 600 s CAC on block 116: 600.0 s twice;
+  - operating channel, 60 s CAC on channel 120 (country US): 60.0 s.
+- `cfg80211_start_background_radar_detection()` in `mlme.c` arms the
+  completion work with exactly the CAC time, so the delay comes before the
+  start or after the end of that timer. The debugfs `dfs_status` of patch
+  911 showed the chain at 0 s left about 30 s before the completed event on
+  2026-11-16.
+
+### If it is fixed later
+
+First find where the time goes: compare the start event, the arming of
+`background_cac_done_wk` and the run of the work, with the tracing of
+cfg80211 and the background radar calls of mt76.
