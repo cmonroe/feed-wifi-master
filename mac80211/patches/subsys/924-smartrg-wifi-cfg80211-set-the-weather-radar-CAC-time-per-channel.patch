@@ -1,0 +1,86 @@
+From: Piotr Kubik <piotr.kubik@adtran.com>
+Date: Mon, 16 Nov 2026 20:40:00 +0100
+Subject: [PATCH] wifi: cfg80211: set the weather radar CAC time per channel
+
+ETSI EN 301 893 requires a CAC of 10 minutes on the channels in
+5600-5650 MHz. cfg80211 runs a CAC for the longest CAC time of the
+channels in the chandef, but the regulatory database carries no CAC
+time, so each channel gets the 60 s default.
+
+Set 10 minutes on each radar channel at 5600-5640 MHz when the rules
+of an ETSI regulatory domain are applied. nl80211 reports the time
+per channel, so user space such as hostapd sees the CAC time that the
+kernel runs. A chandef that holds such a channel gets 10 minutes also
+when that channel is already available, because the time belongs to
+the channel and not to its DFS state. A Canadian regulatory domain
+gets the same time, because the MediaTek rule that this replaces
+covers Canada; wireless-regdb now disables these channels there.
+
+Based-on-patch-by: Shayne Chen <shayne.chen@mediatek.com>
+---
+--- a/include/net/cfg80211.h
++++ b/include/net/cfg80211.h
+@@ -163,6 +163,7 @@ enum ieee80211_channel_flags {
+ 	(IEEE80211_CHAN_NO_HT40PLUS | IEEE80211_CHAN_NO_HT40MINUS)
+ 
+ #define IEEE80211_DFS_MIN_CAC_TIME_MS		60000
++#define IEEE80211_DFS_WEATHER_MIN_CAC_TIME_MS	600000
+ #define IEEE80211_DFS_MIN_NOP_TIME_MS		(30 * 60 * 1000)
+ 
+ /**
+--- a/net/wireless/reg.c
++++ b/net/wireless/reg.c
+@@ -1927,6 +1927,28 @@ static void handle_channel_adjacent_rule
+ 	}
+ }
+ 
++/*
++ * ETSI EN 301 893 requires a CAC of 10 minutes in the weather radar band
++ * 5600-5650 MHz. The regulatory database carries no CAC time, so set it
++ * per channel, where nl80211 reports it to user space.
++ */
++static void reg_weather_cac_time_set(const struct ieee80211_regdomain *regd,
++				     struct ieee80211_channel *chan)
++{
++	u32 freq_khz = ieee80211_channel_to_khz(chan);
++
++	if (!(chan->flags & IEEE80211_CHAN_RADAR) ||
++	    freq_khz < MHZ_TO_KHZ(5600) || freq_khz > MHZ_TO_KHZ(5640))
++		return;
++
++	if (regd->dfs_region != NL80211_DFS_ETSI &&
++	    !(regd->alpha2[0] == 'C' && regd->alpha2[1] == 'A'))
++		return;
++
++	chan->dfs_cac_ms = max_t(unsigned int, chan->dfs_cac_ms,
++				 IEEE80211_DFS_WEATHER_MIN_CAC_TIME_MS);
++}
++
+ /* Note that right now we assume the desired channel bandwidth
+  * is always 20 MHz for each individual channel (HT40 uses 20 MHz
+  * per channel, the primary and the extension channel).
+@@ -1979,6 +2001,8 @@ static void handle_channel(struct wiphy
+ 						      flags, lr, request_wiphy,
+ 						      rrule1, rrule2,
+ 						      &comb_range);
++			reg_weather_cac_time_set(reg_get_regdomain(wiphy),
++						 chan);
+ 			return;
+ 		}
+ 
+@@ -2013,6 +2037,7 @@ disable_chan:
+ 
+ 	handle_channel_single_rule(wiphy, initiator, chan, flags, lr,
+ 				   request_wiphy, rrule);
++	reg_weather_cac_time_set(reg_get_regdomain(wiphy), chan);
+ }
+ 
+ static void handle_band(struct wiphy *wiphy,
+@@ -2587,6 +2612,7 @@ static void handle_channel_custom(struct
+ 		else
+ 			chan->dfs_cac_ms = IEEE80211_DFS_MIN_CAC_TIME_MS;
+ 	}
++	reg_weather_cac_time_set(regd, chan);
+ 
+ 	if (chan->flags & IEEE80211_CHAN_PSD)
+ 		chan->psd = reg_rule->psd;
