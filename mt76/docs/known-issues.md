@@ -116,3 +116,49 @@ unit.
 
 Clear `dev->rdd2_phy` and `dev->rdd2_chandef` when testmode ends the
 off-channel test, or when the phy leaves testmode.
+
+## mt7996 sys_recovery Debugfs Trigger Starts No Recovery and Replaces the Firmware Recovery Mask
+
+**Severity:** low, a limit of a debug interface. The shipped L1 path in
+`mt7996_mac_token_check()` is not affected. Seen on 2026-11-18 on an
+SDG-8733v (MT7996) with SmartOS 27.2.0.101 r38071, in the tests of
+SDG-10116.
+
+### What happens
+
+- A write of `<band>,1` to `sys_recovery` makes `mt7996_sys_recovery_set()`
+  send a SER mask command with `BIT(1)`, then a SER trigger. Both MCU
+  commands return 0.
+- The firmware starts no recovery. It logs `EnableSER = 0x2` and
+  `L1 Recover 0 times`, and the driver logs no `L1 SER` line.
+- The firmware starts an L1 recovery only after the driver writes
+  `MT_SWDEF_SER_ENABLE_VAL` to the SER enable word, as
+  `mt7996_mac_token_check()` does (patch 0035). With that write, each of 28
+  triggers gave a complete L1 SER.
+- Patch 0035 says that a SER mask command replaces the firmware recovery
+  mask. So a write of a code from 1 to 7 leaves only that recovery enabled
+  in the firmware, until the firmware loads again.
+- A write with the bash `echo` builtin reports `write error: Invalid
+  argument`. A kprobe trace showed a first call of 3 bytes that took effect,
+  then calls that the handler refused with -EINVAL. `printf '1,1'` writes
+  once and returns 0.
+
+### How to trigger an L1 SER on a unit
+
+Use the SER enable word of the chip: `0x401484` on MT7996, `0x4014ac` on
+MT7992.
+
+```
+D=/sys/kernel/debug/ieee80211/phy0/mt76
+printf 0x401484 > $D/regidx
+printf 0x15100002 > $D/regval
+printf '1,1' > $D/sys_recovery
+```
+
+Reboot the unit after the test, to restore the firmware recovery mask.
+
+### Fix
+
+Move the write of the SER enable word from `mt7996_mac_token_check()` into a
+helper, and call it in `mt7996_sys_recovery_set()` before the trigger. Send
+only the trigger, as the token check does.
