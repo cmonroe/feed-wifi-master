@@ -92,7 +92,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  {
 --- a/mt76.h
 +++ b/mt76.h
-@@ -1268,6 +1268,11 @@ struct mt76_power_limits {
+@@ -1269,6 +1269,11 @@ struct mt76_power_limits {
  	} path;
  };
  
@@ -104,7 +104,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  struct mt76_ethtool_worker_info {
  	u64 *data;
  	int idx;
-@@ -2179,6 +2184,9 @@ s8 mt76_get_rate_power_limits(struct mt7
+@@ -2201,6 +2206,9 @@ s8 mt76_get_rate_power_limits(struct mt7
  			      struct ieee80211_channel *chan,
  			      struct mt76_power_limits *dest,
  			      s8 target_power);
@@ -209,7 +209,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mutex_unlock(&dev->mt76.mutex);
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -2403,8 +2403,10 @@ __mt7996_mac_restart_hw(struct mt7996_de
+@@ -2404,8 +2404,10 @@ __mt7996_mac_restart_hw(struct mt7996_de
  		return ret;
  
  	mt7996_mac_init(dev);
@@ -261,7 +261,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	 */
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -544,6 +544,8 @@ struct mt7996_phy {
+@@ -546,6 +546,8 @@ struct mt7996_phy {
  #endif
  
  	u8 user_edcca_threshold[EDCCA_MAX_BW_NUM];
@@ -270,7 +270,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	struct mt7996_scs_ctrl scs_ctrl;
  };
-@@ -925,6 +927,7 @@ void mt7996_dma_start(struct mt7996_dev
+@@ -927,6 +929,7 @@ void mt7996_dma_start(struct mt7996_dev
  int mt7996_init_tx_queues(struct mt7996_phy *phy, int idx,
  			  int n_desc, int ring_base, struct mtk_wed_device *wed);
  void mt7996_init_txpower(struct mt7996_phy *phy);

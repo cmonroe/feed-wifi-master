@@ -1,0 +1,516 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Rex Lu <rex.lu@mediatek.com>
+Date: Thu, 13 Nov 2025 11:41:39 +0800
+Subject: [PATCH] wifi: mt76: mt7996: support WED 3.1 of MT7987
+
+MT7987 has WED 3.1. It has no WO MCU and hands RX data to the host
+on a ring of its own. mt76 set up each WED as the WED 3 of MT7988,
+so on MT7987 the attach failed ("failed to attach wed device") and
+mt76 fell back to host DMA without offload.
+
+Read the WED version from the kernel and take the HW RRO mode from
+one table: WED 3.1 gets HW RRO 3.1 (3 on MT7996), the RRO 3.1 RX ring
+and the RX data ring to the host; WED 3 keeps HW RRO 3. After a
+successful attach mt76 runs the mode that the WED got, so MT7992 and
+MT7990 on MT7988 now run HW RRO 3 in mt76 as well, where they ran 3.1
+against a WED in mode 3. If the attach fails, HW RRO stays off. A SoC
+without a WED, such as AN7581, keeps the mode that its NPU set, and
+an unknown WED version only gives a warning.
+
+While a WED is active, the TX done bits of bands 0 and 1 stay in the
+interrupt mask, so the RRO start and the SER paths hand them to the
+WED again. mt76_wed_is_v2() and mt76_wed_is_v3_1() keep the version
+tests buildable without CONFIG_NET_MEDIATEK_SOC_WED.
+
+The change comes from MediaTek SDK commit a252d42b1f56 ("mtk: mt76:
+mt7990: add mt7987 wed hw path support") of softmac_mt76, branch
+mp4.3-6.12. The hwrro_mode field, the WO drop gate and the token
+sizes of that commit are already in the tree, and the rro_mode
+module parameter is left out. The kernel WED API has an array of TX
+rings, so mt7915 and mt7996 set wpdma_tx[0].
+
+Signed-off-by: Rex Lu <rex.lu@mediatek.com>
+Co-developed-by: Oskar Maroszek <oskar.maroszek@adtran.com>
+Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
+---
+ dma.c           |    2 
+ mt76.h          |   22 ++++++++
+ mt7915/mmio.c   |    6 +-
+ mt7996/dma.c    |   52 ++++++++++++++++++-
+ mt7996/mac.c    |    3 -
+ mt7996/mmio.c   |  125 +++++++++++++++++++++++++++++++++++++-----------
+ mt7996/mt7996.h |    2 
+ mt7996/regs.h   |    2 
+ wed.c           |    7 ++
+ 9 files changed, 183 insertions(+), 38 deletions(-)
+
+--- a/dma.c
++++ b/dma.c
+@@ -563,7 +563,7 @@ mt76_dma_get_buf(struct mt76_dev *dev, s
+ 		/* the WO MCU owns the RX path only on WED v2, on newer
+ 		 * versions this buf1 bit carries no drop information
+ 		 */
+-		if (drop && dev->mmio.wed.version == 2)
++		if (drop && mt76_wed_is_v2(&dev->mmio.wed))
+ 			*drop |= !!(buf1 & MT_DMA_CTL_WO_DROP);
+ #endif
+ 	} else {
+--- a/mt76.h
++++ b/mt76.h
+@@ -165,6 +165,7 @@ enum mt76_rxq_id {
+ 	MT_RXQ_RRO_RXDMAD_C,
+ 	MT_RXQ_NPU0,
+ 	MT_RXQ_NPU1,
++	MT_RXQ_WED_RX_DATA,
+ 	__MT_RXQ_MAX
+ };
+ 
+@@ -1310,6 +1311,27 @@ static inline int mt76_wed_dma_setup(str
+ }
+ #endif /* CONFIG_NET_MEDIATEK_SOC_WED */
+ 
++/* struct mtk_wed_device is empty without CONFIG_NET_MEDIATEK_SOC_WED, so
++ * code outside of that #ifdef reads wed->version only through these helpers
++ */
++static inline bool mt76_wed_is_v2(struct mtk_wed_device *wed)
++{
++#ifdef CONFIG_NET_MEDIATEK_SOC_WED
++	return wed->version == MTK_WED_HW_V2;
++#else
++	return false;
++#endif
++}
++
++static inline bool mt76_wed_is_v3_1(struct mtk_wed_device *wed)
++{
++#ifdef CONFIG_NET_MEDIATEK_SOC_WED
++	return wed->version == MTK_WED_HW_V3_1;
++#else
++	return false;
++#endif
++}
++
+ #define mt76xx_chip(dev) mt76_chip(&((dev)->mt76))
+ #define mt76xx_rev(dev) mt76_rev(&((dev)->mt76))
+ 
+--- a/mt7915/mmio.c
++++ b/mt7915/mmio.c
+@@ -662,8 +662,8 @@ int mt7915_mmio_wed_init(struct mt7915_d
+ 				       MT_INT_WED_MASK_CSR;
+ 		wed->wlan.wpdma_phys = pci_resource_start(pci_dev, 0) +
+ 				       MT_WFDMA_EXT_CSR_BASE;
+-		wed->wlan.wpdma_tx = pci_resource_start(pci_dev, 0) +
+-				     MT_TXQ_WED_RING_BASE;
++		wed->wlan.wpdma_tx[0] = pci_resource_start(pci_dev, 0) +
++					MT_TXQ_WED_RING_BASE;
+ 		wed->wlan.wpdma_txfree = pci_resource_start(pci_dev, 0) +
+ 					 MT_RXQ_WED_RING_BASE;
+ 		wed->wlan.wpdma_rx_glo = pci_resource_start(pci_dev, 0) +
+@@ -688,7 +688,7 @@ int mt7915_mmio_wed_init(struct mt7915_d
+ 		wed->wlan.phy_base = res->start;
+ 		wed->wlan.wpdma_int = res->start + MT_INT_SOURCE_CSR;
+ 		wed->wlan.wpdma_mask = res->start + MT_INT_MASK_CSR;
+-		wed->wlan.wpdma_tx = res->start + MT_TXQ_WED_RING_BASE;
++		wed->wlan.wpdma_tx[0] = res->start + MT_TXQ_WED_RING_BASE;
+ 		wed->wlan.wpdma_txfree = res->start + MT_RXQ_WED_RING_BASE;
+ 		wed->wlan.wpdma_rx_glo = res->start + MT_WPDMA_GLO_CFG;
+ 		wed->wlan.wpdma_rx[0] = res->start + MT_RXQ_WED_DATA_RING_BASE;
+--- a/mt7996/dma.c
++++ b/mt7996/dma.c
+@@ -45,6 +45,8 @@ static int mt7996_poll_tx(struct napi_st
+ 
+ static void mt7996_dma_config(struct mt7996_dev *dev)
+ {
++	struct mtk_wed_device *wed = &dev->mt76.mmio.wed;
++
+ #define Q_CONFIG(q, wfdma, int, id) do {		\
+ 	if (wfdma)					\
+ 		dev->q_wfdma_mask |= (1 << (q));	\
+@@ -126,6 +128,17 @@ static void mt7996_dma_config(struct mt7
+ 				   MT7996_RXQ_RRO_RXDMAD_C);
+ 	}
+ 
++	/* wed rx queue */
++	if (mtk_wed_device_active(wed) && mt76_wed_is_v3_1(wed)) {
++		/* For mt7996, there is not enough Rx ring and thus we use Tx ring instead */
++		if (is_mt7996(&dev->mt76))
++			RXQ_CONFIG(MT_RXQ_WED_RX_DATA, WFDMA0, MT_INT_RX_DONE_WED_RX_DATA_MT7996,
++				   MT7996_TXQ_WED_RX);
++		else
++			RXQ_CONFIG(MT_RXQ_WED_RX_DATA, WFDMA0, MT_INT_RX_DONE_WED_RX_DATA,
++				   MT7996_RXQ_WED_RX_DATA);
++	}
++
+ 	/* data tx queue */
+ 	if (is_mt7996(&dev->mt76)) {
+ 		if (dev->hif2) {
+@@ -351,10 +364,18 @@ void mt7996_dma_start(struct mt7996_dev
+ 	if (mt7996_band_valid(dev, MT_BAND2))
+ 		irq_mask |= MT_INT_BAND2_RX_DONE | MT_INT_TX_RX_DONE_EXT;
+ 
++	/* keep the TX done bits of the WED rings in dev->mt76.mmio.irqmask,
++	 * which mt7996_dma_rro_start() and the SER paths give to WED again
++	 */
++	if (mtk_wed_device_active(wed))
++		irq_mask |= MT_INT_TX_DONE_BAND0 | MT_INT_TX_DONE_BAND1;
++
+ 	if (mtk_wed_device_active(wed) && wed_reset) {
+ 		u32 wed_irq_mask = irq_mask;
+ 
+-		wed_irq_mask |= MT_INT_TX_DONE_BAND0 | MT_INT_TX_DONE_BAND1;
++		if (mt76_wed_is_v3_1(wed))
++			wed_irq_mask |= MT_INT_RX(MT_RXQ_WED_RX_DATA);
++
+ 		mt76_wr(dev, MT_INT_MASK_CSR, wed_irq_mask);
+ 		mtk_wed_device_start(wed, wed_irq_mask);
+ 	}
+@@ -527,7 +548,8 @@ int mt7996_dma_rro_init(struct mt7996_de
+ 	if (dev->mt76.hwrro_mode == MT76_HWRRO_V3_1) {
+ 		/* rxdmad_c */
+ 		mdev->q_rx[MT_RXQ_RRO_RXDMAD_C].flags = MT_WED_RRO_Q_RXDMAD_C;
+-		if (mtk_wed_device_active(&mdev->mmio.wed))
++		if (mtk_wed_device_active(&mdev->mmio.wed) &&
++		    mtk_wed_get_rx_capa(&mdev->mmio.wed))
+ 			mdev->q_rx[MT_RXQ_RRO_RXDMAD_C].wed = &mdev->mmio.wed;
+ 		else if (!mt76_npu_device_active(&dev->mt76))
+ 			mdev->q_rx[MT_RXQ_RRO_RXDMAD_C].flags |= MT_QFLAG_EMI_EN;
+@@ -627,6 +649,9 @@ void mt7996_dma_rro_start(struct mt7996_
+ 		irq_mask = dev->mt76.mmio.irqmask |
+ 			   MT_INT_TX_DONE_BAND2;
+ 
++		if (mt76_wed_is_v3_1(&dev->mt76.mmio.wed))
++			irq_mask |= MT_INT_RX(MT_RXQ_WED_RX_DATA);
++
+ 		mt76_wr(dev, MT_INT_MASK_CSR, irq_mask);
+ 		mtk_wed_device_start_hw_rro(&dev->mt76.mmio.wed, irq_mask,
+ 					    false);
+@@ -737,7 +762,8 @@ int mt7996_dma_init(struct mt7996_dev *d
+ 		return ret;
+ 
+ 	/* rx data queue for band0 and mt7996 band1 */
+-	if (mtk_wed_device_active(wed) && mtk_wed_get_rx_capa(wed)) {
++	if (mtk_wed_device_active(wed) && mtk_wed_get_rx_capa(wed) &&
++	    !mt76_wed_is_v3_1(wed)) {
+ 		dev->mt76.q_rx[MT_RXQ_MAIN].flags = MT_WED_Q_RX(0);
+ 		dev->mt76.q_rx[MT_RXQ_MAIN].wed = wed;
+ 	}
+@@ -750,6 +776,20 @@ int mt7996_dma_init(struct mt7996_dev *d
+ 	if (ret)
+ 		return ret;
+ 
++	if (mtk_wed_device_active(wed) && mtk_wed_get_rx_capa(wed) &&
++	    mt76_wed_is_v3_1(wed)) {
++		dev->mt76.q_rx[MT_RXQ_WED_RX_DATA].flags = MT_WED_Q_RX(0);
++		dev->mt76.q_rx[MT_RXQ_WED_RX_DATA].wed = wed;
++		rx_base = is_mt7996(&dev->mt76) ? MT_MCUQ_RING_BASE(MT_RXQ_WED_RX_DATA) :
++			  MT_RXQ_RING_BASE(MT_RXQ_WED_RX_DATA);
++		ret = mt76_queue_alloc(dev, &dev->mt76.q_rx[MT_RXQ_WED_RX_DATA],
++				       MT_RXQ_ID(MT_RXQ_WED_RX_DATA),
++				       MT7996_RX_RING_SIZE,
++				       MT_RX_BUF_SIZE,
++				       rx_base);
++		if (ret)
++			return ret;
++	}
+ 	/* tx free notify event from WA for band0 */
+ 	if (mtk_wed_device_active(wed) &&
+ 	    ((is_mt7996(&dev->mt76) && !mt7996_has_hwrro(dev)) ||
+@@ -826,7 +866,8 @@ int mt7996_dma_init(struct mt7996_dev *d
+ 	} else if (mt7996_band_valid(dev, MT_BAND1)) {
+ 		/* rx data queue for mt7992 band1 */
+ 		rx_base = MT_RXQ_RING_BASE(MT_RXQ_BAND1) + hif1_ofs;
+-		if (mtk_wed_device_active(wed) && mtk_wed_get_rx_capa(wed)) {
++		if (mtk_wed_device_active(wed) && mtk_wed_get_rx_capa(wed) &&
++		    !mt76_wed_is_v3_1(wed)) {
+ 			dev->mt76.q_rx[MT_RXQ_BAND1].flags = MT_WED_Q_RX(1);
+ 			dev->mt76.q_rx[MT_RXQ_BAND1].wed = wed;
+ 		}
+@@ -1048,7 +1089,8 @@ void mt7996_dma_reset(struct mt7996_dev
+ 
+ 		if (mtk_wed_device_active(&dev->mt76.mmio.wed) && force &&
+ 		    (mt76_queue_is_wed_rro_ind(q) ||
+-		     mt76_queue_is_wed_rro_msdu_pg(q)))
++		     mt76_queue_is_wed_rro_msdu_pg(q) ||
++		     mt76_queue_is_wed_rro_rxdmad_c(q)))
+ 			continue;
+ 
+ 		if (force && mt7996_queue_in_rro_block(q))
+--- a/mt7996/mac.c
++++ b/mt7996/mac.c
+@@ -2504,7 +2504,8 @@ __mt7996_mac_restart_hw(struct mt7996_de
+ 
+ 		mt76_for_each_q_rx(&dev->mt76, i) {
+ 			if (mt76_queue_is_wed_rro_ind(&dev->mt76.q_rx[i]) ||
+-			    mt76_queue_is_wed_rro_msdu_pg(&dev->mt76.q_rx[i]))
++			    mt76_queue_is_wed_rro_msdu_pg(&dev->mt76.q_rx[i]) ||
++			    mt76_queue_is_wed_rro_rxdmad_c(&dev->mt76.q_rx[i]))
+ 				mt76_queue_rx_reset(dev, i);
+ 		}
+ 
+--- a/mt7996/mmio.c
++++ b/mt7996/mmio.c
+@@ -539,6 +539,40 @@ out:
+ 
+ 	return ret;
+ }
++
++/*
++ * HW RRO mode for each WED version:
++ *
++ *		MTK_WED_HW_V3 (MT7988)	MTK_WED_HW_V3_1 (MT7987)
++ * MT7996	MT76_HWRRO_V3		MT76_HWRRO_V3
++ * MT7992	MT76_HWRRO_V3		MT76_HWRRO_V3_1
++ * MT7990	MT76_HWRRO_V3		MT76_HWRRO_V3_1
++ */
++static enum mt76_hwrro_mode
++mt7996_wed_hwrro_mode(struct mt7996_dev *dev, int wed_hw_ver)
++{
++	switch (wed_hw_ver) {
++	case MTK_WED_HW_V3:
++		return MT76_HWRRO_V3;
++	case MTK_WED_HW_V3_1:
++		return is_mt7996(&dev->mt76) ? MT76_HWRRO_V3 : MT76_HWRRO_V3_1;
++	default:
++		return MT76_HWRRO_OFF;
++	}
++}
++
++static enum mtk_wed_hwrro_mode
++mt7996_wed_hw_rro(enum mt76_hwrro_mode mode)
++{
++	switch (mode) {
++	case MT76_HWRRO_V3:
++		return MTK_WED_HWRRO_V3;
++	case MT76_HWRRO_V3_1:
++		return MTK_WED_HWRRO_V3_1;
++	default:
++		return MTK_WED_HWRRO_DISABLE;
++	}
++}
+ #endif
+ 
+ int mt7996_mmio_wed_init(struct mt7996_dev *dev, void *pdev_ptr,
+@@ -547,16 +581,30 @@ int mt7996_mmio_wed_init(struct mt7996_d
+ #ifdef CONFIG_NET_MEDIATEK_SOC_WED
+ 	struct mtk_wed_device *wed = &dev->mt76.mmio.wed;
+ 	struct pci_dev *pci_dev = pdev_ptr;
++	enum mt76_hwrro_mode hwrro_mode;
+ 	u32 hif1_ofs;
++	int wed_hw_ver;
+ 
+ 	if (!wed_enable)
+ 		return 0;
+ 
+-	hif1_ofs = dev->hif2 ? MT_WFDMA0_PCIE1(0) - MT_WFDMA0(0) : 0;
+-
+ 	if (hif2)
+ 		wed = &dev->mt76.mmio.wed_hif2;
+ 
++	/* no WED on this SoC, e.g. AN7581: keep the HW RRO mode of the NPU */
++	wed_hw_ver = mtk_wed_device_get_hw_version();
++	if (wed_hw_ver == MTK_WED_DISABLE)
++		return 0;
++
++	hwrro_mode = mt7996_wed_hwrro_mode(dev, wed_hw_ver);
++	if (hwrro_mode == MT76_HWRRO_OFF) {
++		dev_warn(dev->mt76.dev, "WED version %d is not supported\n",
++			 wed_hw_ver);
++		return 0;
++	}
++
++	hif1_ofs = dev->hif2 ? MT_WFDMA0_PCIE1(0) - MT_WFDMA0(0) : 0;
++
+ 	wed->wlan.pci_dev = pci_dev;
+ 	wed->wlan.bus_type = MTK_WED_BUS_PCIE;
+ 
+@@ -573,9 +621,9 @@ int mt7996_mmio_wed_init(struct mt7996_d
+ 				      MT_INT_PCIE1_SOURCE_CSR_EXT;
+ 		wed->wlan.wpdma_mask = wed->wlan.phy_base +
+ 				       MT_INT_PCIE1_MASK_CSR;
+-		wed->wlan.wpdma_tx = wed->wlan.phy_base + hif1_ofs +
+-					     MT_TXQ_RING_BASE(0) +
+-					     MT7996_TXQ_BAND2 * MT_RING_SIZE;
++		wed->wlan.wpdma_tx[0] = wed->wlan.phy_base + hif1_ofs +
++					MT_TXQ_RING_BASE(0) +
++					MT7996_TXQ_BAND2 * MT_RING_SIZE;
+ 		if (is_mt7996(&dev->mt76)) {
+ 			wed->wlan.txfree_tbit = ffs(MT_INT_RX_TXFREE_EXT) - 1;
+ 			wed->wlan.wpdma_txfree = wed->wlan.phy_base + hif1_ofs +
+@@ -589,24 +637,29 @@ int mt7996_mmio_wed_init(struct mt7996_d
+ 		}
+ 
+ 		wed->wlan.wpdma_rx_glo = wed->wlan.phy_base + hif1_ofs + MT_WFDMA0_GLO_CFG;
+-		wed->wlan.wpdma_rx[0] = wed->wlan.phy_base + hif1_ofs +
+-					MT_RXQ_RING_BASE(MT7996_RXQ_BAND2) +
+-					MT7996_RXQ_BAND2 * MT_RING_SIZE;
++		if (wed_hw_ver == MTK_WED_HW_V3)
++			wed->wlan.wpdma_rx[0] = wed->wlan.phy_base + hif1_ofs +
++						MT_RXQ_RING_BASE(MT7996_RXQ_BAND2) +
++						MT7996_RXQ_BAND2 * MT_RING_SIZE;
+ 
+ 		wed->wlan.id = MT7996_DEVICE_ID_2;
+ 		wed->wlan.tx_tbit[0] = ffs(MT_INT_TX_DONE_BAND2) - 1;
+ 	} else {
+-		wed->wlan.hw_rro = true;
++		wed->wlan.hw_rro = mt7996_wed_hw_rro(hwrro_mode);
+ 		wed->wlan.wpdma_int = wed->wlan.phy_base + MT_INT_SOURCE_CSR;
+ 		wed->wlan.wpdma_mask = wed->wlan.phy_base + MT_INT_MASK_CSR;
+-		wed->wlan.wpdma_tx = wed->wlan.phy_base + MT_TXQ_RING_BASE(0) +
+-				     MT7996_TXQ_BAND0 * MT_RING_SIZE;
++
++		wed->wlan.wpdma_tx[0] = wed->wlan.phy_base + MT_TXQ_RING_BASE(0) +
++					MT7996_TXQ_BAND0 * MT_RING_SIZE;
++		wed->wlan.wpdma_tx[1] = wed->wlan.phy_base + MT_TXQ_RING_BASE(1) +
++					MT7996_TXQ_BAND1 * MT_RING_SIZE;
+ 
+ 		wed->wlan.wpdma_rx_glo = wed->wlan.phy_base + MT_WFDMA0_GLO_CFG;
+ 
+-		wed->wlan.wpdma_rx[0] = wed->wlan.phy_base +
+-					MT_RXQ_RING_BASE(MT7996_RXQ_BAND0) +
+-					MT7996_RXQ_BAND0 * MT_RING_SIZE;
++		if (wed_hw_ver == MTK_WED_HW_V3)
++			wed->wlan.wpdma_rx[0] = wed->wlan.phy_base +
++						MT_RXQ_RING_BASE(MT7996_RXQ_BAND0) +
++						MT7996_RXQ_BAND0 * MT_RING_SIZE;
+ 
+ 		wed->wlan.wpdma_rx_rro[0] = wed->wlan.phy_base +
+ 					    MT_RXQ_RING_BASE(MT7996_RXQ_RRO_BAND0) +
+@@ -619,20 +672,31 @@ int mt7996_mmio_wed_init(struct mt7996_d
+ 			wed->wlan.wpdma_rx_rro[1] = wed->wlan.phy_base + hif1_ofs +
+ 						    MT_RXQ_RING_BASE(MT7996_RXQ_RRO_BAND1) +
+ 						    MT7996_RXQ_RRO_BAND1 * MT_RING_SIZE;
+-			wed->wlan.wpdma_rx[1] = wed->wlan.phy_base + hif1_ofs +
+-						MT_RXQ_RING_BASE(MT7996_RXQ_BAND1) +
+-						MT7996_RXQ_BAND1 * MT_RING_SIZE;
++			if (wed_hw_ver == MTK_WED_HW_V3)
++				wed->wlan.wpdma_rx[1] = wed->wlan.phy_base + hif1_ofs +
++							MT_RXQ_RING_BASE(MT7996_RXQ_BAND1) +
++							MT7996_RXQ_BAND1 * MT_RING_SIZE;
+ 		}
+ 
+-		wed->wlan.wpdma_rx_pg = wed->wlan.phy_base +
+-					MT_RXQ_RING_BASE(MT7996_RXQ_MSDU_PG_BAND0) +
+-					MT7996_RXQ_MSDU_PG_BAND0 * MT_RING_SIZE;
++		if (hwrro_mode == MT76_HWRRO_V3)
++			wed->wlan.wpdma_rx_pg = wed->wlan.phy_base +
++						MT_RXQ_RING_BASE(MT7996_RXQ_MSDU_PG_BAND0) +
++						MT7996_RXQ_MSDU_PG_BAND0 * MT_RING_SIZE;
++		else
++			wed->wlan.wpdma_rro_3_1_rx = wed->wlan.phy_base +
++						     MT_RXQ_RRO_AP_RING_BASE +
++						     MT7996_RXQ_RRO_RXDMAD_C * MT_RING_SIZE;
+ 
+ 		wed->wlan.rx_nbuf = 65536;
+ 		wed->wlan.rx_npkt = MT7996_WED_RX_NPKT;
+ 		wed->wlan.rx_size = SKB_WITH_OVERHEAD(MT_RX_BUF_SIZE);
+ 
+-		wed->wlan.rx_tbit[0] = ffs(MT_INT_RX_DONE_BAND0) - 1;
++		if (wed_hw_ver == MTK_WED_HW_V3)
++			wed->wlan.rx_tbit[0] = ffs(MT_INT_RX_DONE_BAND0) - 1;
++		else if (hwrro_mode == MT76_HWRRO_V3_1)
++			wed->wlan.rx_tbit[0] = ffs(MT_INT_RX_DONE_WED_RX_DATA) - 1;
++		else
++			wed->wlan.rx_tbit[0] = ffs(MT_INT_RX_DONE_WED_RX_DATA_MT7996) - 1;
+ 		wed->wlan.rro_rx_tbit[0] = ffs(MT_INT_RX_DONE_RRO_BAND0) - 1;
+ 		if (is_mt7996(&dev->mt76)) {
+ 			wed->wlan.rx_tbit[1] = ffs(MT_INT_RX_DONE_BAND2) - 1;
+@@ -642,9 +706,13 @@ int mt7996_mmio_wed_init(struct mt7996_d
+ 			wed->wlan.rro_rx_tbit[1] = ffs(MT_INT_RX_DONE_RRO_BAND1) - 1;
+ 		}
+ 
+-		wed->wlan.rx_pg_tbit[0] = ffs(MT_INT_RX_DONE_MSDU_PG_BAND0) - 1;
+-		wed->wlan.rx_pg_tbit[1] = ffs(MT_INT_RX_DONE_MSDU_PG_BAND1) - 1;
+-		wed->wlan.rx_pg_tbit[2] = ffs(MT_INT_RX_DONE_MSDU_PG_BAND2) - 1;
++		if (hwrro_mode == MT76_HWRRO_V3) {
++			wed->wlan.rx_pg_tbit[0] = ffs(MT_INT_RX_DONE_MSDU_PG_BAND0) - 1;
++			wed->wlan.rx_pg_tbit[1] = ffs(MT_INT_RX_DONE_MSDU_PG_BAND1) - 1;
++			wed->wlan.rx_pg_tbit[2] = ffs(MT_INT_RX_DONE_MSDU_PG_BAND2) - 1;
++		} else {
++			wed->wlan.rro_3_1_rx_tbit = ffs(MT_INT_RX_DONE_RRO_RXDMAD_C) - 1;
++		}
+ 
+ 		wed->wlan.tx_tbit[0] = ffs(MT_INT_TX_DONE_BAND0) - 1;
+ 		wed->wlan.tx_tbit[1] = ffs(MT_INT_TX_DONE_BAND1) - 1;
+@@ -681,8 +749,11 @@ int mt7996_mmio_wed_init(struct mt7996_d
+ 		wed->wlan.reset_complete = mt76_wed_reset_complete;
+ 	}
+ 
+-	if (mtk_wed_device_attach(wed))
++	if (mtk_wed_device_attach(wed)) {
++		if (!hif2)
++			dev->mt76.hwrro_mode = MT76_HWRRO_OFF;
+ 		return 0;
++	}
+ 
+ 	/* the host range follows the WED range, so the host pool keeps its
+ 	 * size when the first flow offloads
+@@ -690,8 +761,8 @@ int mt7996_mmio_wed_init(struct mt7996_d
+ 	dev->mt76.token_start = wed->wlan.nbuf;
+ 
+ 	if (!hif2) {
+-		dev->mt76.hwrro_mode = is_mt7996(&dev->mt76) ? MT76_HWRRO_V3
+-							     : MT76_HWRRO_V3_1;
++		/* the mode that WED got in wed->wlan.hw_rro */
++		dev->mt76.hwrro_mode = hwrro_mode;
+ 		dev->mt76.rx_token_size = MT7996_TOKEN_SIZE +
+ 					  wed->wlan.rx_npkt;
+ 	}
+--- a/mt7996/mt7996.h
++++ b/mt7996/mt7996.h
+@@ -196,6 +196,7 @@ enum mt7996_eeprom_mode {
+ #define MT7992_EFUSE_BASE_OFFS_ADIE1	0x1200
+ 
+ enum mt7996_txq_id {
++	MT7996_TXQ_WED_RX = 0,
+ 	MT7996_TXQ_FWDL = 16,
+ 	MT7996_TXQ_MCU_WM,
+ 	MT7996_TXQ_BAND0,
+@@ -218,6 +219,7 @@ enum mt7996_rxq_id {
+ 	MT7996_RXQ_RRO_BAND2 = 6,
+ 	MT7996_RXQ_MSDU_PG_BAND0 = 10,
+ 	MT7996_RXQ_MSDU_PG_BAND1 = 11,
++	MT7996_RXQ_WED_RX_DATA = 11, /* for mt7992 and mt7990 with wed 3.1 */
+ 	MT7996_RXQ_MSDU_PG_BAND2 = 12,
+ 	MT7996_RXQ_TXFREE0 = 9,
+ 	MT7996_RXQ_TXFREE1 = 9,
+--- a/mt7996/regs.h
++++ b/mt7996/regs.h
+@@ -578,6 +578,7 @@ enum offs_rev {
+ #define MT_INT_RX_DONE_WA_MAIN			BIT(2)
+ #define MT_INT_RX_DONE_WA_EXT			BIT(3) /* for mt7992 */
+ #define MT_INT_RX_DONE_WA_TRI			BIT(3)
++#define MT_INT_RX_DONE_WED_RX_DATA_MT7996	BIT(4) /* for mt7996 */
+ #define MT_INT_RX_TXFREE_MAIN			BIT(17)
+ #define MT_INT_RX_TXFREE_BAND1			BIT(15)
+ #define MT_INT_RX_TXFREE_TRI			BIT(15)
+@@ -595,6 +596,7 @@ enum offs_rev {
+ #define MT_INT_RX_DONE_RRO_RXDMAD_C		BIT(11)
+ #define MT_INT_RX_DONE_MSDU_PG_BAND0		BIT(18)
+ #define MT_INT_RX_DONE_MSDU_PG_BAND1		BIT(19)
++#define MT_INT_RX_DONE_WED_RX_DATA		BIT(19) /* for mt7992 and mt7990 */
+ #define MT_INT_RX_DONE_MSDU_PG_BAND2		BIT(23)
+ 
+ #define MT_INT_RX(q)				(dev->q_int_mask[__RXQ(q)])
+--- a/wed.c
++++ b/wed.c
+@@ -37,7 +37,7 @@ u32 mt76_wed_init_rx_buf(struct mtk_wed_
+ 	struct mt76_queue *q;
+ 	int i;
+ 
+-	if (wed->version == 2 && dev->phy.band_idx)
++	if (mt76_wed_is_v2(wed) && dev->phy.band_idx)
+ 		q = &dev->q_rx[MT_RXQ_BAND1];
+ 	else
+ 		q = &dev->q_rx[MT_RXQ_MAIN];
+@@ -176,6 +176,11 @@ int mt76_wed_dma_setup(struct mt76_dev *
+ 		mt76_dma_rx_fill(dev, q, false);
+ 		mtk_wed_device_ind_rx_ring_setup(q->wed, q->regs);
+ 		break;
++	case MT76_WED_RRO_Q_RXDMAD_C:
++		q->flags &= ~MT_QFLAG_WED;
++		mt76_dma_queue_reset(dev, q, true);
++		mtk_wed_device_rro_3_1_rx_ring_setup(q->wed, q->regs);
++		break;
+ 	default:
+ 		ret = -EINVAL;
+ 		break;
