@@ -88,6 +88,13 @@ SDG-8732v with SmartOS 26.11.0.101 r36846, in the tests of SDG-10080.
 - `page_pool_release_retry() stalled pool shutdown: id 7, 260 inflight`
   shows DMA pages from before the unload that were never released.
 - Only a reboot restores the radio.
+- On an SDG-8716v (`wed_enable=1`) with SmartOS 27.2.0.101, seen on
+  2026-11-20 in the tests of SDG-13574, the reload panics the kernel.
+  `rmmod mt7996e` returned 0. `insmod mt7996e wed_enable=1` 5 s later
+  panicked 0.4 s after airoha-npu set up its buffers again. The trace is
+  `net_rx_action()` -> `__napi_poll()` -> address 0, so a NAPI poll function
+  was NULL. The owner of that NAPI instance is not traced. The unit
+  rebooted.
 
 ### How to load a changed WiFi module on a unit
 
