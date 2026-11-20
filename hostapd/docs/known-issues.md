@@ -369,3 +369,44 @@ seen on a unit.
 Keep the CAC time and the start time of the chain in
 `iface->radar_background`, and report the operating CAC from its own fields
 only.
+
+## Detect Mode 2 Does Not Hold the Background Chain of an AP on a Non-DFS Channel
+
+**Severity:** low, a test mode only. Seen on 2026-11-19 on an SDG-8716v with
+SmartOS 27.2.0.101 (26.11.0.101-36-g5a17aca0), in the tests of SDG-13568.
+Confirmed on the same unit on 2026-11-20.
+
+### What happens
+
+- With zero-wait DFS, the AP starts on a non-DFS channel, for example 36,
+  while the background chain runs the CAC of the DFS channel.
+- The `DFS_DETECT_MODE` command (patch mtk-0010) writes the mode to the
+  `dfs_detect_mode` file of cfg80211 (mac80211 patch 911) only when
+  `hostapd_is_dfs_required()` is positive. That function checks the channel
+  of the AP, not the channel of the chain.
+- On channel 36 the command logs "runs no DFS, the detect mode stays in
+  hostapd" and replies `OK`. `dfs_status` still shows `detect mode 0`.
+- At a radar on the chain, hostapd holds the chain:
+  `dfs_detect_mode_skip()` is true, and `hostapd_dfs_radar_detected()`
+  returns. The kernel, in mode 0, marks the channel unavailable and aborts
+  the background CAC.
+- So the chain stops, and no CAC runs. The hostapd channel table shows the
+  channel available, and the kernel shows it in the non-occupancy period.
+  The test counts one detection only. On the unit, the chain was still
+  stopped 2.5 hours later, after the non-occupancy period ended.
+- A restart of the radio with `dfs_skip_nop` starts the chain again.
+- `hostapd_setup_interface_complete()` and
+  `hostapd_dfs_detect_mode_clear()` use the same condition, so a configured
+  `dfs_detect_mode` has the same gap at the start of the interface.
+
+### Workaround for a test
+
+Put the AP on a DFS channel before the command. A write of the mode to the
+`dfs_detect_mode` file of the phy, after the command, can also work; it is
+not tested.
+
+### If it is fixed later
+
+Write the kernel mode also when the interface uses a background chain
+(`dfs_use_radar_background()`), in the command, at the start of the
+interface, and in the clear at its stop.
