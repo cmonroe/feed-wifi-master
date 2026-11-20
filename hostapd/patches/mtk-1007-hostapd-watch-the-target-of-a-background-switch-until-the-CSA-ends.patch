@@ -1,0 +1,192 @@
+From: Piotr Kubik <piotr.kubik@adtran.com>
+Date: Fri, 20 Nov 2026 03:00:00 +0100
+Subject: [PATCH] hostapd: watch the target of a background switch until the CSA ends
+
+When the CAC of the background chain completes, hostapd starts a CSA
+to that channel and moves the chain to the next block in the same
+step. The AP beacons on the new channel only when the CSA ends, one
+second or more later. In that time no chain watches the new channel,
+so a radar there is missed and the AP starts on it.
+A lab test with a radar burst just before the AP transmits fails.
+
+Keep the chain on the target until every BSS ends its CSA, and move
+it then. A radar on the target during the CSA restarts the AP,
+because a CSA cannot be cancelled and the restart keeps the AP off
+that channel; the setup does not select it again, because it is
+unavailable now. The restart waits 100 ms: the kernel can refuse the
+end of the CSA before hostapd reads the radar event, and its stop
+event of the AP then waits behind it. In the 100 ms hostapd reads
+that event, and the driver drops it, because the interface has no
+driver instance, or the link of an AP MLD is gone. A stop of the
+interface from outside cancels the restart.
+
+A CSA that the kernel refuses still restarts the AP on the target at
+once, and the chain is off during that restart.
+---
+--- a/src/ap/dfs.c
++++ b/src/ap/dfs.c
+@@ -11,6 +11,7 @@
+ #include "utils/includes.h"
+ 
+ #include "utils/common.h"
++#include "utils/eloop.h"
+ #include "common/ieee802_11_defs.h"
+ #include "common/hw_features_common.h"
+ #include "common/wpa_ctrl.h"
+@@ -1438,6 +1439,11 @@ static void hostapd_dfs_update_backgroun
+ 
+ void hostapd_dfs_csa_finished(struct hostapd_iface *iface)
+ {
++	/* each BSS reports the end of its own CSA */
++	if (hostapd_csa_in_progress(iface))
++		return;
++
++	iface->radar_background.watch_switch = 0;
+ 	if (!iface->radar_background.update_after_csa)
+ 		return;
+ 
+@@ -1449,6 +1455,7 @@ void hostapd_dfs_csa_finished(struct hos
+ 
+ void hostapd_dfs_chain_drop(struct hostapd_iface *iface)
+ {
++	iface->radar_background.watch_switch = 0;
+ 	iface->radar_background.channel = -1;
+ 	iface->radar_background.cac_started = 0;
+ 	iface->radar_background.temp_ch = 0;
+@@ -1651,15 +1658,64 @@ hostapd_dfs_start_channel_switch_backgro
+ 		hostapd_set_oper_centr_freq_seg1_idx(iface->conf, seg1);
+ 	}
+ 
++	/* The AP beacons on the new channel only when the CSA ends. Until
++	 * then the chain stays there, so that a radar stops the switch. */
++	if (hostapd_csa_in_progress(iface)) {
++		iface->radar_background.watch_switch = 1;
++		iface->radar_background.update_after_csa = 1;
++		return 0;
++	}
++
+ 	/* the restart of a refused switch arms its own chain */
+-	if (hostapd_csa_in_progress(iface) ||
+-	    iface->radar_background.channel == -1)
++	if (iface->radar_background.channel == -1)
+ 		hostapd_dfs_update_background_chain(iface);
+ 
+ 	return 0;
+ }
+ 
+ 
++#define DFS_SWITCH_ABORT_START_DELAY_US 100000
++
++static void dfs_switch_abort_start(void *eloop_ctx, void *timeout_ctx)
++{
++	struct hostapd_iface *iface = eloop_ctx;
++
++	/* a start from outside came first */
++	if (iface->bss[0]->drv_priv)
++		return;
++
++	if (hostapd_enable_iface(iface))
++		wpa_printf(MSG_ERROR,
++			   "DFS: no restart after the radar on the switch target");
++}
++
++
++/* A CSA cannot be cancelled. A stop ends it before the AP beacons on the
++ * new channel, and the setup does not select that channel again, because
++ * it is unavailable now. The kernel can refuse the end of the CSA before
++ * hostapd reads this radar event; its stop event of the AP then waits
++ * behind this one. The restart waits 100 ms; in that time hostapd reads
++ * the stop event, and the driver drops it: the interface has no driver
++ * instance, or the link of an AP MLD is gone. */
++static int dfs_switch_abort(struct hostapd_iface *iface)
++{
++	wpa_printf(MSG_INFO,
++		   "DFS: radar on the target of the running switch, the AP restarts");
++	hostapd_disable_iface(iface);
++	if (!eloop_register_timeout(0, DFS_SWITCH_ABORT_START_DELAY_US,
++				    dfs_switch_abort_start, iface, NULL))
++		return 0;
++
++	return hostapd_enable_iface(iface);
++}
++
++
++void hostapd_dfs_switch_abort_cancel(struct hostapd_iface *iface)
++{
++	eloop_cancel_timeout(dfs_switch_abort_start, iface, NULL);
++}
++
++
+ int hostapd_dfs_complete_cac(struct hostapd_iface *iface, int success, int freq,
+ 			     int ht_enabled, int chan_offset, int chan_width,
+ 			     int cf1, int cf2, bool background)
+@@ -2296,6 +2352,12 @@ int hostapd_dfs_radar_detected(struct ho
+ 			   cf1, cf2, HOSTAPD_CHAN_DFS_UNAVAILABLE))
+ 		return 0;
+ 
++	/* the AP config holds the target of the switch during its CSA */
++	if (iface->radar_background.watch_switch &&
++	    hostapd_csa_in_progress(iface) &&
++	    dfs_are_channels_overlapped(iface, freq, chan_width, cf1, cf2))
++		return dfs_switch_abort(iface);
++
+ 	/* The chain can run on the AP block while hostapd holds no record of
+ 	 * it, after the drop in hostapd_dfs_start_channel_switch_cac(); a
+ 	 * radar there moves the AP. */
+--- a/src/ap/hostapd.h
++++ b/src/ap/hostapd.h
+@@ -743,6 +743,8 @@ struct hostapd_iface {
+ 		unsigned int cac_started:1;
+ 		/* Chain move deferred until the running CSA ends */
+ 		unsigned int update_after_csa:1;
++		/* The chain watches the target of the running CSA */
++		unsigned int watch_switch:1;
+ 	} radar_background;
+ 
+ 	u16 hw_flags;
+--- a/src/ap/dfs.h
++++ b/src/ap/dfs.h
+@@ -17,6 +17,7 @@ enum dfs_channel_type {
+ 
+ int hostapd_handle_dfs(struct hostapd_iface *iface);
+ void hostapd_dfs_chain_drop(struct hostapd_iface *iface);
++void hostapd_dfs_switch_abort_cancel(struct hostapd_iface *iface);
+ 
+ int hostapd_dfs_detect_mode_apply(struct hostapd_iface *iface,
+ 				  unsigned int mode);
+--- a/src/ap/hostapd.c
++++ b/src/ap/hostapd.c
+@@ -4362,6 +4362,7 @@ void hostapd_interface_deinit(struct hos
+ 
+ #ifdef NEED_AP_MLME
+ 	hostapd_dfs_detect_mode_clear(iface);
++	hostapd_dfs_switch_abort_cancel(iface);
+ #endif /* NEED_AP_MLME */
+ 
+ 	for (j = (int) iface->num_bss - 1; j >= 0; j--) {
+@@ -5068,6 +5069,9 @@ int hostapd_disable_iface(struct hostapd
+ 
+ 	/* a forced restart must not enable an interface that was disabled */
+ 	hostapd_ubus_csa_fallback_cancel(hapd_iface);
++#ifdef NEED_AP_MLME
++	hostapd_dfs_switch_abort_cancel(hapd_iface);
++#endif /* NEED_AP_MLME */
+ 
+ 	if (hapd_iface->disable_iface_cb)
+ 		return hapd_iface->disable_iface_cb(hapd_iface);
+--- a/src/ap/ucode.c
++++ b/src/ap/ucode.c
+@@ -762,6 +762,13 @@ uc_hostapd_iface_stop(uc_vm_t *vm, size_
+ 		hostapd_bss_stop_ap(iface->bss[i]);
+ 	}
+ 
++#ifdef NEED_AP_MLME
++	/* the stop also ends the switch that the chain watches; a disabled
++	 * interface gets here without hostapd_disable_iface() */
++	hostapd_dfs_switch_abort_cancel(iface);
++	hostapd_dfs_csa_finished(iface);
++#endif /* NEED_AP_MLME */
++
+ 	/* TRIGGER_ACS reports a channel for a running AP only */
+ 	hostapd_manual_acs_end(iface);
+ 
