@@ -1,0 +1,218 @@
+From: Piotr Kubik <piotr.kubik@adtran.com>
+Date: Fri, 20 Nov 2026 18:08:47 +0100
+Subject: [PATCH] wifi: cfg80211: end the background CAC on a high resolution timer
+
+cfg80211 ends the background CAC from a delayed work, which runs on a
+timer of the timer wheel. At HZ=100 such a timer of 60 s fires up to
+5.12 s late, and one of 10 minutes up to 41 s late. The CAC then ends
+at a time that neither user space nor a radar test can know, and the
+remaining CAC time in the dfs_status file of debugfs reaches zero
+before the CAC ends.
+
+End the CAC from a wiphy hrtimer work, as mac80211 does for the CAC of
+an AP. The CAC stays pending until its end runs, and a cancel drops a
+queued run, as with the delayed work. So a radar after the timer fired
+still stops the end, and a new CAC cannot start before the old one
+ends. The radar event of the chain can come from atomic context, so
+the two helpers for this need no wiphy mutex.
+---
+--- a/net/wireless/core.c
++++ b/net/wireless/core.c
+@@ -687,8 +687,8 @@ use_default_name:
+ 	INIT_WORK(&rdev->event_work, cfg80211_event_work);
+ 	INIT_WORK(&rdev->background_cac_abort_wk,
+ 		  cfg80211_background_cac_abort_wk);
+-	INIT_DELAYED_WORK(&rdev->background_cac_done_wk,
+-			  cfg80211_background_cac_done_wk);
++	wiphy_hrtimer_work_init(&rdev->background_cac_done_wk,
++				cfg80211_background_cac_done_wk);
+ 
+ 	init_waitqueue_head(&rdev->dev_wait);
+ 
+@@ -1335,6 +1335,8 @@ void wiphy_unregister(struct wiphy *wiph
+ 		rdev_set_wakeup(rdev, false);
+ #endif
+ 
++	wiphy_hrtimer_work_cancel(wiphy, &rdev->background_cac_done_wk);
++
+ 	/* surely nothing is reachable now, clean up work */
+ 	cfg80211_process_wiphy_works(rdev, NULL);
+ 	wiphy_unlock(&rdev->wiphy);
+@@ -1348,7 +1350,6 @@ void wiphy_unregister(struct wiphy *wiph
+ 	cancel_work_sync(&rdev->conn_work);
+ 	flush_work(&rdev->event_work);
+ 	cancel_delayed_work_sync(&rdev->dfs_update_channels_wk);
+-	cancel_delayed_work_sync(&rdev->background_cac_done_wk);
+ 	flush_work(&rdev->destroy_work);
+ 	flush_work(&rdev->propagate_radar_detect_wk);
+ 	flush_work(&rdev->propagate_cac_done_wk);
+--- a/net/wireless/core.h
++++ b/net/wireless/core.h
+@@ -96,7 +96,7 @@ struct cfg80211_registered_device {
+ 	bool background_cac_started;
+ 	unsigned long background_cac_start_time;
+ 	unsigned int background_cac_time_ms;
+-	struct delayed_work background_cac_done_wk;
++	struct wiphy_hrtimer_work background_cac_done_wk;
+ 	struct work_struct background_cac_abort_wk;
+ 	bool background_driver_abort;
+ 	struct wireless_dev *background_csa_wdev;
+@@ -562,7 +562,10 @@ void cfg80211_background_csa_release(str
+ 				     struct wireless_dev *wdev,
+ 				     unsigned int link_id, bool switched);
+ 
+-void cfg80211_background_cac_done_wk(struct work_struct *work);
++bool cfg80211_background_cac_pending(struct cfg80211_registered_device *rdev);
++bool cfg80211_background_cac_cancel(struct cfg80211_registered_device *rdev);
++void cfg80211_background_cac_done_wk(struct wiphy *wiphy,
++				     struct wiphy_work *work);
+ 
+ void cfg80211_background_cac_abort_wk(struct work_struct *work);
+ 
+--- a/net/wireless/debugfs.c
++++ b/net/wireless/debugfs.c
+@@ -613,9 +613,10 @@ dfs_cac_skip(struct wiphy *wiphy, u64 va
+ 				rdev->background_cac_start_time = jiffies -
+ 								  msecs_to_jiffies(cac_time + 1);
+ 				/* else a started run or abort ends the CAC */
+-				if (cancel_delayed_work(&rdev->background_cac_done_wk))
+-					queue_delayed_work(cfg80211_wq,
+-							   &rdev->background_cac_done_wk, 0);
++				if (cfg80211_background_cac_cancel(rdev))
++					wiphy_hrtimer_work_queue(wiphy,
++								 &rdev->background_cac_done_wk,
++								 0);
+ 			}
+ 		}
+ 	}
+--- a/net/wireless/mlme.c
++++ b/net/wireless/mlme.c
+@@ -1179,7 +1179,7 @@ void __cfg80211_radar_event(struct wiphy
+ 		cfg80211_set_dfs_state(wiphy, chandef, NL80211_DFS_UNAVAILABLE);
+ 
+ 	if (offchan) {
+-		cancel_delayed_work(&rdev->background_cac_done_wk);
++		cfg80211_background_cac_cancel(rdev);
+ 		queue_work(cfg80211_wq, &rdev->background_cac_abort_wk);
+ 	}
+ 
+@@ -1240,6 +1240,44 @@ void cfg80211_cac_event(struct net_devic
+ }
+ EXPORT_SYMBOL(cfg80211_cac_event);
+ 
++/* A CAC stays pending until its end runs, also after the timer fired, and
++ * a cancel drops a queued run, as with a delayed work. The radar event of
++ * the chain can come from atomic context, so neither needs the wiphy mutex.
++ */
++bool cfg80211_background_cac_pending(struct cfg80211_registered_device *rdev)
++{
++	struct wiphy_hrtimer_work *hrwork = &rdev->background_cac_done_wk;
++	unsigned long flags;
++	bool queued;
++
++	if (hrtimer_active(&hrwork->timer))
++		return true;
++
++	spin_lock_irqsave(&rdev->wiphy_work_lock, flags);
++	queued = !list_empty(&hrwork->work.entry);
++	spin_unlock_irqrestore(&rdev->wiphy_work_lock, flags);
++
++	return queued;
++}
++
++bool cfg80211_background_cac_cancel(struct cfg80211_registered_device *rdev)
++{
++	struct wiphy_hrtimer_work *hrwork = &rdev->background_cac_done_wk;
++	unsigned long flags;
++	bool pending;
++
++	pending = hrtimer_cancel(&hrwork->timer);
++
++	spin_lock_irqsave(&rdev->wiphy_work_lock, flags);
++	if (!list_empty(&hrwork->work.entry)) {
++		list_del_init(&hrwork->work.entry);
++		pending = true;
++	}
++	spin_unlock_irqrestore(&rdev->wiphy_work_lock, flags);
++
++	return pending;
++}
++
+ static void
+ __cfg80211_background_cac_event(struct cfg80211_registered_device *rdev,
+ 				struct wireless_dev *wdev,
+@@ -1265,7 +1303,7 @@ __cfg80211_background_cac_event(struct c
+ 		break;
+ 	case NL80211_RADAR_CAC_ABORTED:
+ 		cfg80211_set_cac_state(wiphy, chandef, false);
+-		if (!cancel_delayed_work(&rdev->background_cac_done_wk))
++		if (!cfg80211_background_cac_cancel(rdev))
+ 			return;
+ 		rdev->background_cac_started = false;
+ 		break;
+@@ -1289,7 +1327,7 @@ cfg80211_background_chain_leave(struct c
+ 	 * grace period as an operating channel that goes out of use.
+ 	 */
+ 	if (!rdev->background_radar_wdev ||
+-	    delayed_work_pending(&rdev->background_cac_done_wk) ||
++	    cfg80211_background_cac_pending(rdev) ||
+ 	    !cfg80211_chandef_valid(&rdev->background_radar_chandef))
+ 		return;
+ 
+@@ -1298,15 +1336,10 @@ cfg80211_background_chain_leave(struct c
+ 	cfg80211_sched_dfs_chan_update(rdev);
+ }
+ 
+-void cfg80211_background_cac_done_wk(struct work_struct *work)
++void cfg80211_background_cac_done_wk(struct wiphy *wiphy,
++				     struct wiphy_work *work)
+ {
+-	struct delayed_work *delayed_work = to_delayed_work(work);
+-	struct cfg80211_registered_device *rdev;
+-
+-	rdev = container_of(delayed_work, struct cfg80211_registered_device,
+-			    background_cac_done_wk);
+-
+-	guard(wiphy)(&rdev->wiphy);
++	struct cfg80211_registered_device *rdev = wiphy_to_rdev(wiphy);
+ 
+ 	__cfg80211_background_cac_event(rdev, rdev->background_radar_wdev,
+ 					&rdev->background_radar_chandef,
+@@ -1334,7 +1367,7 @@ void cfg80211_background_cac_abort_wk(st
+ 	/* a radar and a running CAC report themselves, but the owner must
+ 	 * also learn that the driver lost a chain that finished its CAC
+ 	 */
+-	if (driver_abort && !delayed_work_pending(&rdev->background_cac_done_wk))
++	if (driver_abort && !cfg80211_background_cac_pending(rdev))
+ 		nl80211_radar_notify(rdev, &rdev->background_radar_chandef,
+ 				     NL80211_RADAR_CAC_ABORTED, wdev->netdev,
+ 				     GFP_KERNEL);
+@@ -1371,7 +1404,7 @@ cfg80211_start_background_radar_detectio
+ 
+ 	/* CAC already in progress on the offchannel chain */
+ 	if (rdev->background_radar_wdev == wdev &&
+-	    delayed_work_pending(&rdev->background_cac_done_wk))
++	    cfg80211_background_cac_pending(rdev))
+ 		return -EBUSY;
+ 
+ 	err = rdev_set_radar_background(rdev, chandef);
+@@ -1400,8 +1433,8 @@ cfg80211_start_background_radar_detectio
+ 
+ 	__cfg80211_background_cac_event(rdev, wdev, chandef,
+ 					NL80211_RADAR_CAC_STARTED);
+-	queue_delayed_work(cfg80211_wq, &rdev->background_cac_done_wk,
+-			   msecs_to_jiffies(cac_time_ms));
++	wiphy_hrtimer_work_queue(&rdev->wiphy, &rdev->background_cac_done_wk,
++				 ms_to_ktime(cac_time_ms));
+ 
+ 	return 0;
+ }
+@@ -1465,7 +1498,7 @@ void cfg80211_background_csa_hold(struct
+ {
+ 	struct cfg80211_chan_def *chain = &rdev->background_radar_chandef;
+ 
+-	if (delayed_work_pending(&rdev->background_cac_done_wk) ||
++	if (cfg80211_background_cac_pending(rdev) ||
+ 	    !cfg80211_background_chain_overlaps(rdev, chandef))
+ 		return;
+ 
