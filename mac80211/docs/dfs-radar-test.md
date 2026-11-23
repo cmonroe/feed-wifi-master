@@ -19,7 +19,9 @@ the driver drops every repeat on the same channel.
 2. Hold the channel: `hostapd_cli -i <ifname> raw DFS_DETECT_MODE 1`.
    Mode 1 holds the AP chain, 2 the background chain, 3 both. The mode
    lives in the running hostapd: a restart of hostapd clears it, and a
-   `wifi reload` that keeps the interface keeps the mode.
+   `wifi reload` that keeps the interface keeps the mode. Mode 2 reaches
+   the kernel only while the AP runs on a DFS channel; see the hostapd
+   known issue "Detect Mode 2 Does Not Hold the Background Chain".
 3. Zero the counters: write `1` to
    `/sys/kernel/debug/ieee80211/<phy>/dfs_radar_count_reset`. Record the
    value of `/sys/kernel/debug/ieee80211/<phy>/mt76/dfs_hw_pattern`.
