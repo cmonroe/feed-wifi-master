@@ -1,0 +1,79 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Tue, 24 Nov 2026 06:30:00 -0800
+Subject: [PATCH] wifi-scripts: set GreenAP of each radio from eco mode
+
+GreenAP of mt7996 reduces a radio to one chain while no station is
+associated. The driver has it off by default, with one debugfs switch
+per radio. No configuration reaches that switch.
+
+wireless.advanced.eco_mode is one switch for all radios. config_init()
+copies it into each radio as green_ap because netifd compares the
+device data only, so a change of eco_mode runs the setup of each radio
+again. The setup writes the driver switch of its radio, and it skips a
+driver that has no such switch.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ src/lib/netifd/wireless.uc                     |    4 ++++
+ src/lib/netifd/wireless/mac80211.sh            |   14 ++++++++++++++
+ src/usr/share/schema/wireless.wifi-device.json |    5 +++++
+ 3 files changed, 23 insertions(+)
+
+--- a/src/lib/netifd/wireless/mac80211.sh
++++ b/src/lib/netifd/wireless/mac80211.sh
+@@ -64,6 +64,18 @@ function get_channel_frequency(band, cha
+ 	}
+ }
+ 
++function green_ap_set(phy, config) {
++	let radio = (config.radio == null || config.radio < 0) ? 0 : config.radio;
++	let path = `/sys/kernel/debug/ieee80211/${phy}/mt76/green_ap${radio}`;
++
++	// only a driver with GreenAP has the file
++	if (!fs.access(path))
++		return;
++
++	if (fs.writefile(path, config.green_ap ? '1' : '0') == null)
++		log(`Setting GreenAP for '${phy}' radio ${radio} failed: ${fs.error()}`);
++}
++
+ function setup_phy(phy, config, data) {
+ 	if (config.channel == "auto")
+ 		config.channel = 0;
+@@ -114,6 +126,8 @@ function setup_phy(phy, config, data) {
+ 		system(`iw phy ${phy} set frag ${config.frag}`);
+ 	if (config.rts)
+ 		system(`iw phy ${phy} set rts ${config.rts}`);
++
++	green_ap_set(phy, config);
+ }
+ 
+ function iw_htmode(config) {
+--- a/src/lib/netifd/wireless.uc
++++ b/src/lib/netifd/wireless.uc
+@@ -387,7 +387,11 @@ function config_init(uci)
+ 		}
+ 	}
+ 
++	/* eco_mode is one switch for all radios; as device data, a change
++	 * of it runs the setup of each radio again */
+ 	for (let name, dev in devices) {
++		dev.config.green_ap = parse_bool(config.advanced?.eco_mode) == true;
++
+ 		if (!device_is_5g(dev.config))
+ 			continue;
+ 
+--- a/src/usr/share/schema/wireless.wifi-device.json
++++ b/src/usr/share/schema/wireless.wifi-device.json
+@@ -192,6 +192,11 @@
+ 			"description": "Fragmentation threshold",
+ 			"type": "number"
+ 		},
++		"green_ap": {
++			"description": "Let the driver reduce the radio to one chain while no station is associated",
++			"type": "boolean",
++			"default": false
++		},
+ 		"greenfield": {
+ 			"description": "Receive Greenfield - treats pre-80211n traffic as noise",
+ 			"type": "boolean",
