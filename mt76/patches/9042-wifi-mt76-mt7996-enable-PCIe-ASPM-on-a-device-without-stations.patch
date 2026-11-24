@@ -1,0 +1,433 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Tue, 17 Nov 2026 19:23:38 -0800
+Subject: [PATCH] wifi: mt76: mt7996: enable PCIe ASPM on a device without stations
+
+ASPM L0s and L1 on the PCIe links of a WiFi module lower its standby
+power, also with a radio up and no station. A global ASPM policy
+applies to each link of an image that serves many boards. The PCI core
+applies a driver request only under the "default" policy.
+
+A debugfs switch per device lets the driver use ASPM on its links; a
+read-only file shows ASPM bits of each link. The switch is on by
+default because a product with a standby power limit must reach its
+low-power state without a manual step. The driver sets the default
+once at probe. A later power-on, full reset or mac80211 restart keeps
+a 0 from an operator or a refused request. The driver enables ASPM
+while the chip is off with a working link or runs without a station,
+monitor interface, pending reset or mac80211 restart. It disables
+ASPM before it adds the first station or a monitor interface and
+before a power-on, a reset, a shutdown or a removal. Only a
+power-off, the periodic MAC work and a switch write enable ASPM, so
+ASPM returns with a delay after the last station leaves. A request
+that the PCI core refuses sets the switch to 0 because each later
+request fails in the same way.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ mt7996/init.c        |    6 +-
+ mt7996/mac.c         |   16 +++++
+ mt7996/main.c        |    7 ++
+ mt7996/mt7996.h      |   12 ++++
+ mt7996/mtk_debugfs.c |   75 ++++++++++++++++++++++++++
+ mt7996/pci.c         |  115 ++++++++++++++++++++++++++++++++++++++++-
+ 6 files changed, 225 insertions(+), 6 deletions(-)
+
+--- a/mt7996/init.c
++++ b/mt7996/init.c
+@@ -2453,6 +2453,7 @@ void mt7996_unregister_device(struct mt7
+ 	 * debugfs, which happens after this point
+ 	 */
+ 	disable_delayed_work_sync(&dev->scs_work);
++	mt7996_pci_aspm_stop(dev);
+ 	/* each band stop of the teardown below sets bits while the switch
+ 	 * is on, and the MCU answers only until the NAPI disable
+ 	 */
+@@ -2473,8 +2474,11 @@ void mt7996_unregister_device(struct mt7
+ 	/* the cleanup writes ring registers outside the register fence; the
+ 	 * reset work is cancelled, so no later reset takes the link down
+ 	 */
+-	if (mt76_bus_is_hung(&dev->mt76))
++	if (mt76_bus_is_hung(&dev->mt76)) {
++		mutex_lock(&dev->mt76.mutex);
+ 		mt7996_pci_chip_reset(dev);
++		mutex_unlock(&dev->mt76.mutex);
++	}
+ 	mt7996_dma_cleanup(dev);
+ 	if (mt7996_has_hwrro(dev) &&
+ 	    !mtk_wed_device_active(&dev->mt76.mmio.wed))
+--- a/mt7996/mac.c
++++ b/mt7996/mac.c
+@@ -2630,6 +2630,8 @@ mt7996_mac_full_reset(struct mt7996_dev
+ 
+ 	mutex_lock(&dev->mt76.mutex);
+ 
++	mt7996_pci_aspm_apply(dev, false);
++
+ 	/* mac80211 restores the AP links of a started device before its
+ 	 * stations, and it ends the restart with reconfig_complete, a stop or
+ 	 * a failed start
+@@ -2758,6 +2760,10 @@ void mt7996_mac_reset_work(struct work_s
+ 	dev_info(dev->mt76.dev,"==== %s L1 SER recovery start ====",
+ 		 wiphy_name(hw->wiphy));
+ 
++	mutex_lock(&dev->mt76.mutex);
++	mt7996_pci_aspm_apply(dev, false);
++	mutex_unlock(&dev->mt76.mutex);
++
+ 	mt7996_npu_hw_stop(dev);
+ 	ieee80211_stop_queues(mt76_hw(dev));
+ 
+@@ -3046,6 +3052,7 @@ mt7996_chip_power_off(struct mt7996_dev
+ 	WRITE_ONCE(dev->power.owner, NULL);
+ 
+ 	dev_info(mdev->dev, "chip powered off\n");
++	mt7996_pci_aspm_update(dev);
+ 
+ 	return 0;
+ 
+@@ -3128,6 +3135,8 @@ int mt7996_chip_power_on(struct mt7996_d
+ 	if (!mt7996_chip_is_off(dev))
+ 		return 0;
+ 
++	mt7996_pci_aspm_apply(dev, false);
++
+ 	WRITE_ONCE(dev->power.owner, current);
+ 	ret = __mt7996_chip_power_on(dev);
+ 	WRITE_ONCE(dev->power.owner, NULL);
+@@ -3488,6 +3497,8 @@ static void mt7996_mac_token_check(struc
+ 	if (band < 0)
+ 		return;
+ 
++	mt7996_pci_aspm_apply(dev, false);
++
+ 	if (is_mt7996(&dev->mt76))
+ 		mt76_wr(dev, MT_SWDEF_SER_ENABLE_MT7996, MT_SWDEF_SER_ENABLE_VAL);
+ 	else if (is_mt7992(&dev->mt76))
+@@ -3639,6 +3650,11 @@ void mt7996_mac_work(struct work_struct
+ 				break;
+ 		}
+ 
++		/* an L1 SER trigger of the token check switches ASPM off, and
++		 * no later step of this pass may switch it on
++		 */
++		mt7996_pci_aspm_update(phy->dev);
++
+ 		if (!phy->dev->recovery.restart &&
+ 		    mt76_token_check_due(&phy->dev->mt76))
+ 			mt7996_mac_token_check(phy);
+--- a/mt7996/main.c
++++ b/mt7996/main.c
+@@ -915,7 +915,7 @@ static void mt7996_phy_set_rxfilter(stru
+ 		mt76_clear(dev, MT_WF_RFCR1(phy->mt76->band_idx), ctl_flags);
+ }
+ 
+-static bool mt7996_monitor_active(struct mt7996_dev *dev)
++bool mt7996_monitor_active(struct mt7996_dev *dev)
+ {
+ 	struct mt7996_phy *phy;
+ 
+@@ -963,6 +963,9 @@ static int mt7996_add_interface(struct i
+ 
+ 	mutex_lock(&dev->mt76.mutex);
+ 
++	if (vif->type == NL80211_IFTYPE_MONITOR)
++		mt7996_pci_aspm_apply(dev, false);
++
+ 	for (i = 0; i < MT7996_MAX_RADIOS; i++) {
+ 		struct mt7996_phy *phy = dev->radio_phy[i];
+ 
+@@ -1902,6 +1905,8 @@ mt7996_mac_sta_add_links(struct mt7996_d
+ 	unsigned int link_id;
+ 	int err = 0;
+ 
++	mt7996_pci_aspm_apply(dev, false);
++
+ 	for_each_set_bit(link_id, &new_links, IEEE80211_MLD_MAX_NUM_LINKS) {
+ 		struct ieee80211_link_sta *link_sta;
+ 		struct mt7996_sta_link *msta_link;
+--- a/mt7996/mt7996.h
++++ b/mt7996/mt7996.h
+@@ -641,6 +641,12 @@ struct mt7996_dev {
+ 		bool stopped;
+ 	} rf_power;
+ 
++	struct {
++		bool policy;
++		bool stopped;
++		bool requested;
++	} pci_aspm;
++
+ 	/* protects coredump data */
+ 	struct mutex dump_mutex;
+ #ifdef CONFIG_DEV_COREDUMP
+@@ -936,6 +942,11 @@ void mt7996_rro_hw_init(struct mt7996_de
+ void mt7996_wfsys_reset(struct mt7996_dev *dev);
+ void mt7996_afe_init(struct mt7996_dev *dev);
+ int mt7996_pci_chip_reset(struct mt7996_dev *dev);
++unsigned int mt7996_pci_devs_get(struct mt7996_dev *dev,
++				 struct pci_dev **pdevs);
++int mt7996_pci_aspm_apply(struct mt7996_dev *dev, bool enable);
++int mt7996_pci_aspm_update(struct mt7996_dev *dev);
++void mt7996_pci_aspm_stop(struct mt7996_dev *dev);
+ irqreturn_t mt7996_irq_handler(int irq, void *dev_instance);
+ u64 __mt7996_get_tsf(struct ieee80211_hw *hw, struct mt7996_vif_link *link);
+ int mt7996_register_device(struct mt7996_dev *dev);
+@@ -969,6 +980,7 @@ void mt7996_reset(struct mt7996_dev *dev
+ int mt7996_run(struct mt7996_phy *phy);
+ int mt7996_green_ap_update(struct mt7996_phy *phy);
+ void mt7996_green_ap_update_all(struct mt7996_dev *dev);
++bool mt7996_monitor_active(struct mt7996_dev *dev);
+ int mt7996_rf_power_restore(struct mt7996_dev *dev);
+ int mt7996_rf_power_reset(struct mt7996_dev *dev);
+ int mt7996_rf_power_band_start(struct mt7996_phy *phy);
+--- a/mt7996/mtk_debugfs.c
++++ b/mt7996/mtk_debugfs.c
+@@ -2911,6 +2911,78 @@ mt7996_rf_band_power_save_set(void *data
+ DEFINE_DEBUGFS_ATTRIBUTE(fops_rf_band_power_save, mt7996_rf_band_power_save_get,
+ 			 mt7996_rf_band_power_save_set, "%lld\n");
+ 
++static int
++mt7996_pci_aspm_policy_get(void *data, u64 *val)
++{
++	struct mt7996_dev *dev = data;
++
++	*val = dev->pci_aspm.policy;
++
++	return 0;
++}
++
++static int
++mt7996_pci_aspm_policy_set(void *data, u64 val)
++{
++	struct mt7996_dev *dev = data;
++	int ret;
++
++	if (val > 1)
++		return -EINVAL;
++
++	mutex_lock(&dev->mt76.mutex);
++	dev->pci_aspm.policy = val;
++	ret = mt7996_pci_aspm_update(dev);
++	mutex_unlock(&dev->mt76.mutex);
++
++	return ret;
++}
++DEFINE_DEBUGFS_ATTRIBUTE(fops_pci_aspm, mt7996_pci_aspm_policy_get,
++			 mt7996_pci_aspm_policy_set, "%lld\n");
++
++static const char *
++mt7996_pci_aspm_name(struct pci_dev *pdev)
++{
++	static const char * const names[] = { "off", "L0s", "L1", "L0s+L1" };
++	u16 ctl;
++
++	if (!pdev)
++		return "none";
++
++	if (pcie_capability_read_word(pdev, PCI_EXP_LNKCTL, &ctl) ||
++	    PCI_POSSIBLE_ERROR(ctl))
++		return "error";
++
++	return names[FIELD_GET(PCI_EXP_LNKCTL_ASPMC, ctl)];
++}
++
++static int
++mt7996_pci_aspm_active_show(struct seq_file *file, void *data)
++{
++	struct mt7996_dev *dev = file->private;
++	struct pci_dev *pdevs[ARRAY_SIZE(dev->pci_state)];
++	unsigned int i, count;
++	bool hung;
++
++	if (!dev_is_pci(dev->mt76.dev))
++		return 0;
++
++	/* a module reset holds the mutex while the link is down */
++	mutex_lock(&dev->mt76.mutex);
++
++	hung = mt76_bus_is_hung(&dev->mt76);
++	count = mt7996_pci_devs_get(dev, pdevs);
++	for (i = 0; i < count; i++)
++		seq_printf(file, "%s %s %s\n", pci_name(pdevs[i]),
++			   hung ? "error" : mt7996_pci_aspm_name(pdevs[i]),
++			   mt7996_pci_aspm_name(pci_upstream_bridge(pdevs[i])));
++
++	mutex_unlock(&dev->mt76.mutex);
++
++	return 0;
++}
++DEFINE_SHOW_ATTRIBUTE(mt7996_pci_aspm_active);
++
+ int mt7996_mtk_init_debugfs(struct mt7996_dev *dev, struct dentry *dir)
+ {
+ 	struct ieee80211_hw *hw = mt76_hw(dev);
+@@ -2982,6 +3054,9 @@ int mt7996_mtk_init_debugfs(struct mt799
+ 	debugfs_create_bool("mgmt_pwr_enhance", 0600, dir, &dev->mt76.mgmt_pwr_enhance);
+ 	debugfs_create_file("rf_band_power_save", 0600, dir, dev,
+ 			    &fops_rf_band_power_save);
++	debugfs_create_file("pci_aspm", 0600, dir, dev, &fops_pci_aspm);
++	debugfs_create_file("pci_aspm_active", 0400, dir, dev,
++			    &mt7996_pci_aspm_active_fops);
+ 
+ 	for (i = 0; i < hw->wiphy->n_radio; i++) {
+ 		char buf[32];
+--- a/mt7996/pci.c
++++ b/mt7996/pci.c
+@@ -143,8 +143,8 @@ static int mt7996_pci_hif2_probe(struct
+ #define MT7996_PCI_CONFIG_WAIT_MS	100
+ #define MT7996_PCI_FUNC_WAIT_MS		1000
+ 
+-static unsigned int mt7996_pci_devs_get(struct mt7996_dev *dev,
+-					struct pci_dev **pdevs)
++unsigned int mt7996_pci_devs_get(struct mt7996_dev *dev,
++				 struct pci_dev **pdevs)
+ {
+ 	unsigned int count = 0;
+ 
+@@ -155,6 +155,105 @@ static unsigned int mt7996_pci_devs_get(
+ 	return count;
+ }
+ 
++/* pci_disable_link_state() blocks the states permanently; a request
++ * for state 0 does not, but a forced global policy ignores it
++ */
++static void mt7996_pci_aspm_init(struct pci_dev *pdev)
++{
++	pci_enable_link_state(pdev, 0);
++	mt76_pci_disable_aspm(pdev);
++}
++
++static bool
++mt7996_pci_aspm_wanted(struct mt7996_dev *dev)
++{
++	struct mt7996_phy *phy;
++
++	if (!dev->pci_aspm.policy || dev->pci_aspm.stopped ||
++	    !dev_is_pci(dev->mt76.dev))
++		return false;
++
++	/* a failed module reset marks the chip off while its link can be
++	 * down
++	 */
++	if (mt76_bus_is_hung(&dev->mt76))
++		return false;
++
++	if (mt7996_chip_is_off(dev))
++		return true;
++
++	/* a watchdog report and an ethernet reset start a reset before the
++	 * reset bit of the MCU is set
++	 */
++	if (!mt7996_chip_is_ready(dev) || dev->recovery.restart ||
++	    test_bit(MT76_STATE_WED_RESET, &dev->mphy.state))
++		return false;
++
++	if (dev->green_ap_hold || mt7996_monitor_active(dev))
++		return false;
++
++	mt7996_for_each_phy(dev, phy) {
++		if (phy->mt76->num_sta || mt76_testmode_enabled(phy->mt76))
++			return false;
++	}
++
++	return true;
++}
++
++static int
++mt7996_pci_link_state_set(struct mt7996_dev *dev, int state)
++{
++	struct pci_dev *pdevs[ARRAY_SIZE(dev->pci_state)];
++	unsigned int i, count;
++	int ret = 0, err;
++
++	count = mt7996_pci_devs_get(dev, pdevs);
++	for (i = 0; i < count; i++) {
++		err = pci_enable_link_state(pdevs[i], state);
++		if (err)
++			ret = err;
++	}
++
++	return ret;
++}
++
++int mt7996_pci_aspm_apply(struct mt7996_dev *dev, bool enable)
++{
++	int state = enable ? PCIE_LINK_STATE_L0S | PCIE_LINK_STATE_L1 : 0;
++	int ret;
++
++	lockdep_assert_held(&dev->mt76.mutex);
++
++	if (enable == dev->pci_aspm.requested)
++		return 0;
++
++	ret = mt7996_pci_link_state_set(dev, state);
++	if (ret && enable) {
++		/* aspm.c refuses each later request for the same reason */
++		dev->pci_aspm.policy = false;
++		mt7996_pci_link_state_set(dev, 0);
++		dev_err(dev->mt76.dev, "PCIe ASPM enable failed: %d\n", ret);
++		return ret;
++	}
++
++	dev->pci_aspm.requested = enable;
++
++	return 0;
++}
++
++int mt7996_pci_aspm_update(struct mt7996_dev *dev)
++{
++	return mt7996_pci_aspm_apply(dev, mt7996_pci_aspm_wanted(dev));
++}
++
++void mt7996_pci_aspm_stop(struct mt7996_dev *dev)
++{
++	mutex_lock(&dev->mt76.mutex);
++	dev->pci_aspm.stopped = true;
++	mt7996_pci_aspm_apply(dev, false);
++	mutex_unlock(&dev->mt76.mutex);
++}
++
+ static void mt7996_pci_state_release(void *state)
+ {
+ 	kfree(state);
+@@ -478,6 +577,11 @@ int mt7996_pci_chip_reset(struct mt7996_
+ 	if (ret)
+ 		goto unlock;
+ 
++	/* the module reset restores Link Control with ASPM off, and aspm.c
++	 * does not see it
++	 */
++	mt7996_pci_aspm_apply(dev, false);
++
+ 	/* the link goes down, and the core refuses MCU commands while the
+ 	 * bus is hung
+ 	 */
+@@ -571,7 +675,7 @@ static int mt7996_pci_probe(struct pci_d
+ 	if (ret)
+ 		return ret;
+ 
+-	mt76_pci_disable_aspm(pdev);
++	mt7996_pci_aspm_init(pdev);
+ 
+ 	if (id->device == MT7996_DEVICE_ID_2 ||
+ 	    id->device == MT7992_DEVICE_ID_2 ||
+@@ -596,6 +700,7 @@ static int mt7996_pci_probe(struct pci_d
+ 	mt7996_wfsys_reset(dev);
+ 	hif2 = mt7996_pci_init_hif2(pdev);
+ 	dev->hif2 = hif2;
++	dev->pci_aspm.policy = true;
+ 
+ 	mt76_npu_init(mdev, pci_resource_start(pdev, 0),
+ 		      pci_domain_nr(pdev->bus) ? 3 : 2);
+@@ -707,8 +812,10 @@ static void mt7996_pci_remove(struct pci
+ static void mt7996_pci_shutdown(struct pci_dev *pdev)
+ {
+ 	struct mt76_dev *mdev = pci_get_drvdata(pdev);
++	struct mt7996_dev *dev = container_of(mdev, struct mt7996_dev, mt76);
+ 
+-	mt7996_rf_power_stop(container_of(mdev, struct mt7996_dev, mt76));
++	mt7996_pci_aspm_stop(dev);
++	mt7996_rf_power_stop(dev);
+ }
+ 
+ struct pci_driver mt7996_hif_driver = {
