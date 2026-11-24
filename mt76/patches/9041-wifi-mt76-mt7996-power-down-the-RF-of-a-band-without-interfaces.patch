@@ -1,0 +1,701 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Tue, 17 Nov 2026 14:27:57 -0800
+Subject: [PATCH] wifi: mt76: mt7996: power down the RF of a band without interfaces
+
+An A-die uses power for its RF supply even when none of its bands has
+a running radio. Bits in RF registers of an A-die turn that supply off
+and keep their value across a firmware load and a warm reboot. A
+register write on a running band's A-die breaks that band.
+
+A debugfs switch per device lets the driver set these bits on each
+A-die whose bands all have their radio off. The switch is on by
+default because a product with a standby power limit must reach its
+low-power state without a manual step. The switch stays 0 and refuses
+a 1 unless the probe identifies each A-die. The driver must also know
+the bands and the register layout of each A-die. The driver sets the
+default once at probe. A later power-on, full reset or mac80211
+restart keeps a 0 from an operator or a failed step. The driver
+clears the bits before any band of the A-die enables its radio
+because a band that starts on a powered-down A-die sends no beacon.
+It clears all bits after each firmware load and before a chip
+power-off, a reboot or a driver removal. The driver sets no bits
+during background radar detection because its chain can use another
+band's A-die. It stops that chain when the detector start fails. A
+failed power-down sets the switch to 0 because each retry that times
+out resets the chip.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ mt7996/init.c        |  363 +++++++++++++++++++++++++++++++++++++++++
+ mt7996/mac.c         |   17 +
+ mt7996/main.c        |   22 ++
+ mt7996/mcu.c         |    8 
+ mt7996/mt7996.h      |   18 ++
+ mt7996/mtk_debugfs.c |   33 +++
+ mt7996/pci.c         |    8 
+ mt7996/regs.h        |    4 
+ 8 files changed, 466 insertions(+), 7 deletions(-)
+
+--- a/mt7996/init.c
++++ b/mt7996/init.c
+@@ -1502,6 +1502,361 @@ static int mt7996_variant_fem_init(struc
+ 	return 0;
+ }
+ 
++/* A-dies whose RF supply registers are known */
++static const u16 mt7996_rf_power_adie_ids[] = {
++	0x7975, 0x7976, 0x7977, 0x7979,
++};
++
++static const u16 mt7996_rf_power_regs[] = {
++	0x34c, 0x37c, 0x3ac, 0x3dc, 0x52c,
++};
++
++/* the band of each A-die follows the calibration data read in
++ * mt7996_mcu_get_cal_free_data(); a 233 variant has one A-die for 2.4 GHz
++ * and 5 GHz at index 0 and its 6 GHz A-die at index 2
++ */
++static u8
++mt7996_adie_bands(struct mt7996_dev *dev, int adie)
++{
++	switch (mt76_chip(&dev->mt76)) {
++	case MT7996_DEVICE_ID:
++		if (dev->var.type == MT7996_VAR_TYPE_444)
++			return BIT(adie);
++		if (!adie)
++			return BIT(MT_BAND0) | BIT(MT_BAND1);
++		if (adie == MT_BAND2)
++			return BIT(MT_BAND2);
++		break;
++	case MT7992_DEVICE_ID:
++		if (dev->var.type == MT7992_VAR_TYPE_23)
++			return adie ? 0 : BIT(MT_BAND0) | BIT(MT_BAND1);
++		if (adie <= MT_BAND1)
++			return BIT(adie);
++		break;
++	case MT7990_DEVICE_ID:
++		if (!adie)
++			return BIT(MT_BAND0) | BIT(MT_BAND1);
++		break;
++	default:
++		break;
++	}
++
++	return 0;
++}
++
++static bool
++mt7996_rf_power_adie_known(struct mt7996_dev *dev, u16 id)
++{
++	int i;
++
++	/* the supply bits of this A-die are verified on a 233 MT7996 only */
++	if (id == 0x7976 && (!is_mt7996(&dev->mt76) ||
++			     dev->var.type != MT7996_VAR_TYPE_233))
++		return false;
++
++	for (i = 0; i < ARRAY_SIZE(mt7996_rf_power_adie_ids); i++) {
++		if (mt7996_rf_power_adie_ids[i] == id)
++			return true;
++	}
++
++	return false;
++}
++
++static int
++mt7996_adie_rf_power_reg_set(struct mt7996_dev *dev, u32 reg, bool off)
++{
++	u32 val;
++	int ret;
++
++	ret = mt7996_mcu_rf_regval(dev, reg, &val, false);
++	if (ret)
++		return ret;
++
++	if (off)
++		val |= MT_ADIE_RF_PWR_OFF;
++	else
++		val &= ~MT_ADIE_RF_PWR_OFF;
++
++	/* a register can read 0 while the bits that it got are in effect */
++	return mt7996_mcu_rf_regval(dev, reg, &val, true);
++}
++
++static int
++mt7996_adie_rf_power_set(struct mt7996_dev *dev, int adie, bool off)
++{
++	int i, ret;
++
++	/* a write that fails part way can leave bits set */
++	if (off)
++		dev->rf_power.off_mask |= BIT(adie);
++
++	for (i = 0; i < ARRAY_SIZE(mt7996_rf_power_regs); i++) {
++		u32 reg = MT_ADIE_REG(adie, mt7996_rf_power_regs[i]);
++
++		ret = mt7996_adie_rf_power_reg_set(dev, reg, off);
++		if (ret) {
++			dev_err_ratelimited(dev->mt76.dev,
++					    "A-die %d: RF power %s failed: %d\n",
++					    adie, off ? "down" : "up", ret);
++			return mt7996_mcu_status_to_errno(ret);
++		}
++	}
++
++	if (!off)
++		dev->rf_power.off_mask &= ~BIT(adie);
++
++	return 0;
++}
++
++/* a register that the read cannot reach can hold set bits */
++static bool
++mt7996_adie_rf_power_is_off(struct mt7996_dev *dev, int adie)
++{
++	int i;
++
++	for (i = 0; i < ARRAY_SIZE(mt7996_rf_power_regs); i++) {
++		u32 reg = MT_ADIE_REG(adie, mt7996_rf_power_regs[i]);
++		u32 val;
++
++		if (mt7996_mcu_rf_regval(dev, reg, &val, false) ||
++		    (val & MT_ADIE_RF_PWR_OFF))
++			return true;
++	}
++
++	return false;
++}
++
++static void
++mt7996_rf_power_identify(struct mt7996_dev *dev)
++{
++	unsigned long adies = dev->rf_power.unknown_mask;
++	int adie;
++
++	for_each_set_bit(adie, &adies, MT7996_MAX_ADIE) {
++		u32 val;
++		int ret;
++		u16 id;
++
++		ret = mt7996_mcu_rf_regval(dev, MT_ADIE_CHIP_ID(adie), &val,
++					   false);
++		if (ret) {
++			dev_warn(dev->mt76.dev, "A-die %d: chip ID read failed: %d\n",
++				 adie, ret);
++			continue;
++		}
++
++		dev->rf_power.unknown_mask &= ~BIT(adie);
++
++		/* an absent A-die reads 0 */
++		id = u32_get_bits(val, MT_ADIE_CHIP_ID_MASK);
++		if (!id)
++			continue;
++
++		dev->rf_power.present_mask |= BIT(adie);
++		if (!mt7996_rf_power_adie_known(dev, id))
++			continue;
++
++		dev->rf_power.adie_mask |= BIT(adie);
++
++		/* a warm reboot keeps the bits */
++		if (mt7996_adie_rf_power_is_off(dev, adie))
++			dev->rf_power.off_mask |= BIT(adie);
++	}
++}
++
++static int
++mt7996_rf_power_clear(struct mt7996_dev *dev, u8 bands)
++{
++	unsigned long off = dev->rf_power.off_mask;
++	int adie, ret;
++
++	for_each_set_bit(adie, &off, MT7996_MAX_ADIE) {
++		/* an A-die without a known band can serve any band */
++		u8 served = mt7996_adie_bands(dev, adie) ?: U8_MAX;
++
++		if (!(served & bands))
++			continue;
++
++		/* a register write breaks a band of the A-die that runs */
++		if (served & dev->rf_power.radio_en_mask)
++			continue;
++
++		ret = mt7996_adie_rf_power_set(dev, adie, false);
++		if (ret)
++			return ret;
++	}
++
++	return 0;
++}
++
++int mt7996_rf_power_restore(struct mt7996_dev *dev)
++{
++	return mt7996_rf_power_clear(dev, U8_MAX);
++}
++
++/* the firmware load leaves each radio off */
++int mt7996_rf_power_reset(struct mt7996_dev *dev)
++{
++	dev->rf_power.radio_en_mask = 0;
++	mt7996_rf_power_identify(dev);
++
++	return mt7996_rf_power_restore(dev);
++}
++
++int mt7996_rf_power_band_start(struct mt7996_phy *phy)
++{
++	u8 mask = BIT(phy->mt76->band_idx);
++	struct mt7996_dev *dev = phy->dev;
++	int ret;
++
++	/* an A-die that the probe could not identify can hold set bits, and a
++	 * chip whose firmware refuses the read still starts its radios
++	 */
++	mt7996_rf_power_identify(dev);
++
++	ret = mt7996_rf_power_clear(dev, mask);
++	if (ret)
++		return ret;
++
++	dev->rf_power.radio_en_mask |= mask;
++
++	return 0;
++}
++
++void mt7996_rf_power_band_stop(struct mt7996_phy *phy)
++{
++	phy->dev->rf_power.radio_en_mask &= ~BIT(phy->mt76->band_idx);
++}
++
++static bool
++mt7996_rf_power_save_allowed(struct mt7996_dev *dev)
++{
++	struct mt7996_phy *phy;
++
++	/* the background radar chain can use the A-die of another band */
++	if (!dev->rf_power.policy || dev->rdd2_phy)
++		return false;
++
++	mt7996_for_each_phy(dev, phy) {
++		if (mt76_testmode_enabled(phy->mt76))
++			return false;
++	}
++
++	return true;
++}
++
++static int
++mt7996_rf_power_down(struct mt7996_dev *dev)
++{
++	unsigned long adies = dev->rf_power.adie_mask & ~dev->rf_power.off_mask;
++	int adie, ret;
++
++	for_each_set_bit(adie, &adies, MT7996_MAX_ADIE) {
++		u8 bands = mt7996_adie_bands(dev, adie);
++
++		if (!bands || (bands & dev->rf_power.radio_en_mask))
++			continue;
++
++		ret = mt7996_adie_rf_power_set(dev, adie, true);
++		if (ret)
++			return ret;
++	}
++
++	return 0;
++}
++
++int mt7996_rf_power_update(struct mt7996_dev *dev)
++{
++	int ret;
++
++	lockdep_assert_held(&dev->mt76.mutex);
++
++	if (!mt7996_chip_is_ready(dev))
++		return 0;
++
++	if (!mt7996_rf_power_save_allowed(dev))
++		return mt7996_rf_power_restore(dev);
++
++	ret = mt7996_rf_power_down(dev);
++	if (!ret)
++		return 0;
++
++	/* every later event would try again, and a command timeout resets
++	 * the chip each time
++	 */
++	dev->rf_power.policy = false;
++	if (mt7996_chip_is_ready(dev))
++		mt7996_rf_power_restore(dev);
++
++	return ret;
++}
++
++static bool
++mt7996_rf_power_supported(struct mt7996_dev *dev)
++{
++	int adie;
++
++	if (dev->rf_power.unknown_mask)
++		return false;
++
++	for (adie = 0; adie < MT7996_MAX_ADIE; adie++) {
++		bool present = dev->rf_power.present_mask & BIT(adie);
++
++		if (present != !!mt7996_adie_bands(dev, adie))
++			return false;
++
++		if (present && !(dev->rf_power.adie_mask & BIT(adie)))
++			return false;
++	}
++
++	return dev->rf_power.adie_mask;
++}
++
++int mt7996_rf_power_policy_set(struct mt7996_dev *dev, bool enable)
++{
++	lockdep_assert_held(&dev->mt76.mutex);
++
++	if (enable && dev->rf_power.stopped)
++		return -ENODEV;
++
++	if (enable && !mt7996_rf_power_supported(dev))
++		return -EOPNOTSUPP;
++
++	dev->rf_power.policy = enable;
++
++	return mt7996_rf_power_update(dev);
++}
++
++/* the RF bits survive a warm reboot */
++void mt7996_rf_power_stop(struct mt7996_dev *dev)
++{
++	mutex_lock(&dev->mt76.mutex);
++	dev->rf_power.stopped = true;
++	mt7996_rf_power_policy_set(dev, false);
++	mutex_unlock(&dev->mt76.mutex);
++}
++
++static int
++mt7996_rf_power_init(struct mt7996_dev *dev)
++{
++	dev->rf_power.unknown_mask = GENMASK(MT7996_MAX_ADIE - 1, 0);
++
++	/* a failed clear leaves its A-die marked off, and the radio start of
++	 * each band on that A-die tries the clear again
++	 */
++	mt7996_rf_power_reset(dev);
++
++	/* a command timeout queues a full reset, which must not run beside
++	 * the probe
++	 */
++	if (test_bit(MT76_MCU_RESET, &dev->mphy.state))
++		return -ETIMEDOUT;
++
++	dev->rf_power.policy = mt7996_rf_power_supported(dev);
++
++	return 0;
++}
++
+ void mt7996_afe_init(struct mt7996_dev *dev)
+ {
+ 	if (!is_mt7992(&dev->mt76))
+@@ -1545,6 +1900,10 @@ static int mt7996_init_hardware(struct m
+ 	if (ret)
+ 		return ret;
+ 
++	ret = mt7996_rf_power_init(dev);
++	if (ret)
++		return ret;
++
+ 	ret = mt7996_eeprom_init(dev);
+ 	if (ret < 0)
+ 		return ret;
+@@ -2094,6 +2453,10 @@ void mt7996_unregister_device(struct mt7
+ 	 * debugfs, which happens after this point
+ 	 */
+ 	disable_delayed_work_sync(&dev->scs_work);
++	/* each band stop of the teardown below sets bits while the switch
++	 * is on, and the MCU answers only until the NAPI disable
++	 */
++	mt7996_rf_power_stop(dev);
+ 	mt7996_unregister_phy(mt7996_phy3(dev));
+ 	mt7996_unregister_phy(mt7996_phy2(dev));
+ 	mt7996_unregister_thermal(&dev->phy);
+--- a/mt7996/mac.c
++++ b/mt7996/mac.c
+@@ -2360,6 +2360,13 @@ __mt7996_mac_restart_hw(struct mt7996_de
+ 	if (ret)
+ 		return ret;
+ 
++	/* the firmware of a full reset answers no command before the reload,
++	 * and the calibration data follows below
++	 */
++	ret = mt7996_rf_power_reset(dev);
++	if (ret)
++		return ret;
++
+ 	mt7996_rro_tables_init(dev);
+ 	mt7996_rro_hw_init(dev);
+ 
+@@ -2670,6 +2677,7 @@ mt7996_mac_full_reset(struct mt7996_dev
+ 	}
+ 
+ 	mt7996_green_ap_update_all(dev);
++	mt7996_rf_power_update(dev);
+ 
+ 	mutex_unlock(&dev->mt76.mutex);
+ 
+@@ -3001,6 +3009,10 @@ mt7996_chip_power_off(struct mt7996_dev
+ 	if (!mt7996_chip_power_off_allowed(dev))
+ 		return -EBUSY;
+ 
++	ret = mt7996_rf_power_restore(dev);
++	if (ret)
++		return ret;
++
+ 	WRITE_ONCE(dev->power.owner, current);
+ 	set_bit(MT76_STATE_POWER_OFF, &dev->mphy.state);
+ 
+@@ -3635,6 +3647,11 @@ void mt7996_mac_work(struct work_struct
+ 		 * link only after the last driver callback of that change
+ 		 */
+ 		mt7996_green_ap_update(phy);
++
++		/* the power on of a chip that a failed full reset marked off
++		 * starts its radios inside the restart
++		 */
++		mt7996_rf_power_update(phy->dev);
+ 	}
+ 
+ 	mutex_unlock(&mdev->mutex);
+--- a/mt7996/main.c
++++ b/mt7996/main.c
+@@ -184,6 +184,11 @@ int mt7996_run(struct mt7996_phy *phy)
+ 	if (ret)
+ 		goto fail;
+ 
++	step = "rf power";
++	ret = mt7996_rf_power_band_start(phy);
++	if (ret)
++		goto fail;
++
+ 	step = "radio";
+ 	ret = mt7996_mcu_set_radio_en(phy, true);
+ 	if (ret)
+@@ -269,11 +274,13 @@ int mt7996_run(struct mt7996_phy *phy)
+ 	}
+ 
+ 	mt7996_green_ap_update(phy);
++	mt7996_rf_power_update(dev);
+ 
+ 	return 0;
+ 
+ disable_radio:
+-	mt7996_mcu_set_radio_en(phy, false);
++	if (!mt7996_mcu_set_radio_en(phy, false))
++		mt7996_rf_power_band_stop(phy);
+ fail:
+ 	dev->recovery.start_fail.step = step;
+ 	dev->recovery.start_fail.band = phy->mt76->band_idx;
+@@ -334,12 +341,14 @@ static void mt7996_stop_phy(struct mt799
+ 
+ 	mt7996_green_ap_apply(phy, false);
+ 	mt7996_mcu_rdd_resume_tx(phy);
+-	mt7996_mcu_set_radio_en(phy, false);
++	if (!mt7996_mcu_set_radio_en(phy, false))
++		mt7996_rf_power_band_stop(phy);
+ 
+ 	phy->csa_quiet_links = 0;
+ 	mt76_phy_tx_unblock(phy->mt76, MT76_TX_BLOCK_CSA);
+ 
+ 	clear_bit(MT76_STATE_RUNNING, &phy->mt76->state);
++	mt7996_rf_power_update(dev);
+ 
+ 	mutex_unlock(&dev->mt76.mutex);
+ 
+@@ -3736,9 +3745,15 @@ mt7996_set_radar_background(struct ieee8
+ 			goto update_phy;
+ 	}
+ 
+-	if (chandef)
++	/* the background radar chain can use the A-die of another band */
++	if (chandef) {
+ 		mt7996_green_ap_leave_all(dev);
+ 
++		ret = mt7996_rf_power_restore(dev);
++		if (ret)
++			goto out;
++	}
++
+ 	ret = mt7996_mcu_rdd_background_enable(phy,
+ 					       ifem_chandef.chan ?
+ 					       &ifem_chandef : chandef);
+@@ -3750,6 +3765,7 @@ update_phy:
+ 	if (chandef)
+ 		dev->rdd2_chandef = *chandef;
+ 	mt7996_green_ap_update_all(dev);
++	mt7996_rf_power_update(dev);
+ out:
+ 	mutex_unlock(&dev->mt76.mutex);
+ 
+--- a/mt7996/mt7996.h
++++ b/mt7996/mt7996.h
+@@ -12,6 +12,7 @@
+ #include "regs.h"
+ 
+ #define MT7996_MAX_RADIOS		3
++#define MT7996_MAX_ADIE			3
+ #define MT7996_MAX_INTERFACES		19	/* per-band */
+ #define MT7996_MAX_WMM_SETS		4
+ #define MT7996_WTBL_BMC_SIZE		(is_mt7996(&dev->mt76) ? 64 : 32)
+@@ -630,6 +631,16 @@ struct mt7996_dev {
+ 
+ 	bool green_ap_hold;
+ 
++	struct {
++		u8 present_mask;
++		u8 adie_mask;
++		u8 unknown_mask;
++		u8 off_mask;
++		u8 radio_en_mask;
++		bool policy;
++		bool stopped;
++	} rf_power;
++
+ 	/* protects coredump data */
+ 	struct mutex dump_mutex;
+ #ifdef CONFIG_DEV_COREDUMP
+@@ -958,6 +969,13 @@ void mt7996_reset(struct mt7996_dev *dev
+ int mt7996_run(struct mt7996_phy *phy);
+ int mt7996_green_ap_update(struct mt7996_phy *phy);
+ void mt7996_green_ap_update_all(struct mt7996_dev *dev);
++int mt7996_rf_power_restore(struct mt7996_dev *dev);
++int mt7996_rf_power_reset(struct mt7996_dev *dev);
++int mt7996_rf_power_band_start(struct mt7996_phy *phy);
++void mt7996_rf_power_band_stop(struct mt7996_phy *phy);
++int mt7996_rf_power_update(struct mt7996_dev *dev);
++int mt7996_rf_power_policy_set(struct mt7996_dev *dev, bool enable);
++void mt7996_rf_power_stop(struct mt7996_dev *dev);
+ int mt7996_mcu_init(struct mt7996_dev *dev);
+ int mt7996_mcu_init_firmware(struct mt7996_dev *dev);
+ int mt7996_mcu_twt_agrt_update(struct mt7996_dev *dev,
+--- a/mt7996/mtk_debugfs.c
++++ b/mt7996/mtk_debugfs.c
+@@ -340,7 +340,6 @@ DEFINE_DEBUGFS_ATTRIBUTE(fops_wa_query,
+ 
+ static int mt7996_dump_version(struct seq_file *s, void *data)
+ {
+-#define MAX_ADIE_NUM	3
+ 	struct mt7996_dev *dev = dev_get_drvdata(s->private);
+ 	u32 regval;
+ 	u16 adie_chip_id, adie_chip_ver;
+@@ -364,7 +363,7 @@ static int mt7996_dump_version(struct se
+ 	//	   dev->ram_build_date[MT7996_RAM_TYPE_WA]);
+ 	//seq_printf(s, "DSP Patch Build Time: %.15s\n",
+ 	//	   dev->ram_build_date[MT7996_RAM_TYPE_DSP]);
+-	for (adie_idx = 0; adie_idx < MAX_ADIE_NUM; adie_idx++) {
++	for (adie_idx = 0; adie_idx < MT7996_MAX_ADIE; adie_idx++) {
+ 		mt7996_mcu_rf_regval(dev, MT_ADIE_CHIP_ID(adie_idx), &regval, false);
+ 		adie_chip_id = FIELD_GET(MT_ADIE_CHIP_ID_MASK, regval);
+ 		adie_chip_ver = FIELD_GET(MT_ADIE_VERSION_MASK, regval);
+@@ -2884,6 +2883,34 @@ mt7996_green_ap_active_get(void *data, u
+ DEFINE_DEBUGFS_ATTRIBUTE(fops_green_ap_active, mt7996_green_ap_active_get,
+ 			 NULL, "%lld\n");
+ 
++static int
++mt7996_rf_band_power_save_get(void *data, u64 *val)
++{
++	struct mt7996_dev *dev = data;
++
++	*val = dev->rf_power.policy;
++
++	return 0;
++}
++
++static int
++mt7996_rf_band_power_save_set(void *data, u64 val)
++{
++	struct mt7996_dev *dev = data;
++	int ret;
++
++	if (val > 1)
++		return -EINVAL;
++
++	mutex_lock(&dev->mt76.mutex);
++	ret = mt7996_rf_power_policy_set(dev, val);
++	mutex_unlock(&dev->mt76.mutex);
++
++	return ret;
++}
++DEFINE_DEBUGFS_ATTRIBUTE(fops_rf_band_power_save, mt7996_rf_band_power_save_get,
++			 mt7996_rf_band_power_save_set, "%lld\n");
++
+ int mt7996_mtk_init_debugfs(struct mt7996_dev *dev, struct dentry *dir)
+ {
+ 	struct ieee80211_hw *hw = mt76_hw(dev);
+@@ -2953,6 +2980,8 @@ int mt7996_mtk_init_debugfs(struct mt799
+ 
+ 	debugfs_create_u8("sku_disable", 0600, dir, &dev->dbg.sku_disable);
+ 	debugfs_create_bool("mgmt_pwr_enhance", 0600, dir, &dev->mt76.mgmt_pwr_enhance);
++	debugfs_create_file("rf_band_power_save", 0600, dir, dev,
++			    &fops_rf_band_power_save);
+ 
+ 	for (i = 0; i < hw->wiphy->n_radio; i++) {
+ 		char buf[32];
+--- a/mt7996/regs.h
++++ b/mt7996/regs.h
+@@ -769,9 +769,11 @@ enum offs_rev {
+ #define MT_TOP_MISC_FW_STATE			GENMASK(2, 0)
+ 
+ /* ADIE */
+-#define MT_ADIE_CHIP_ID(_idx)			(0x0f00002c + ((_idx) << 28))
++#define MT_ADIE_REG(_idx, _ofs)			(0x0f000000 + ((_idx) << 28) + (_ofs))
++#define MT_ADIE_CHIP_ID(_idx)			MT_ADIE_REG(_idx, 0x2c)
+ #define MT_ADIE_VERSION_MASK			GENMASK(15, 0)
+ #define MT_ADIE_CHIP_ID_MASK			GENMASK(31, 16)
++#define MT_ADIE_RF_PWR_OFF			(BIT(23) | BIT(18))
+ 
+ #define MT_PAD_GPIO				0x700056f0
+ #define MT_PAD_GPIO_ADIE_COMB			GENMASK(16, 15)
+--- a/mt7996/pci.c
++++ b/mt7996/pci.c
+@@ -704,6 +704,13 @@ static void mt7996_pci_remove(struct pci
+ 	mt7996_put_hif2(hif2);
+ }
+ 
++static void mt7996_pci_shutdown(struct pci_dev *pdev)
++{
++	struct mt76_dev *mdev = pci_get_drvdata(pdev);
++
++	mt7996_rf_power_stop(container_of(mdev, struct mt7996_dev, mt76));
++}
++
+ struct pci_driver mt7996_hif_driver = {
+ 	.name		= KBUILD_MODNAME "_hif",
+ 	.id_table	= mt7996_hif_device_table,
+@@ -716,6 +723,7 @@ struct pci_driver mt7996_pci_driver = {
+ 	.id_table	= mt7996_pci_device_table,
+ 	.probe		= mt7996_pci_probe,
+ 	.remove		= mt7996_pci_remove,
++	.shutdown	= mt7996_pci_shutdown,
+ };
+ 
+ MODULE_DEVICE_TABLE(pci, mt7996_pci_device_table);
+--- a/mt7996/mcu.c
++++ b/mt7996/mcu.c
+@@ -4918,7 +4918,13 @@ int mt7996_mcu_rdd_background_enable(str
+ 		break;
+ 	}
+ 
+-	return mt7996_mcu_rdd_cmd(dev, RDD_START, rdd_idx, region);
++	/* no driver state holds the RF supply for a chain whose start failed */
++	err = mt7996_mcu_rdd_cmd(dev, RDD_START, rdd_idx, region);
++	if (err)
++		mt7996_mcu_background_chain_ctrl(phy, NULL,
++				CH_SWITCH_BACKGROUND_SCAN_STOP);
++
++	return err;
+ }
+ 
+ int mt7996_mcu_set_chan_info(struct mt7996_phy *phy, u16 tag)
