@@ -1,0 +1,618 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Tue, 17 Nov 2026 14:27:57 -0800
+Subject: [PATCH] wifi: mt76: mt7996: enter GreenAP on an AP band without stations
+
+GreenAP is a firmware mode per band: the band receives on one chain
+and uses less standby power. Firmware keeps GreenAP when a station
+associates. A station with more than one spatial stream then loses
+uplink streams.
+
+A debugfs switch per band (off by default) lets the driver use
+GreenAP; a read-only file shows whether GreenAP is on. The driver
+enters GreenAP only on a band that has no station and no interface
+other than an AP. It keeps GreenAP off during a scan, a
+remain-on-channel or radar detection because these need all chains. It
+leaves GreenAP before firmware adds the first station of a band and
+refuses the station while GreenAP stays on. After a full reset it
+waits for mac80211 to add the stations back before it enters GreenAP.
+A failed enter sets its band's switch to 0 because each retry that
+times out resets the chip.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ mt7996/mac.c         |   25 +++-
+ mt7996/main.c        |  223 ++++++++++++++++++++++++++++++++++++++++-
+ mt7996/mcu.c         |   25 ++++
+ mt7996/mcu.h         |    1 
+ mt7996/mt7996.h      |   22 ++++
+ mt7996/mtk_debugfs.c |   47 ++++++++
+ 6 files changed, 338 insertions(+), 5 deletions(-)
+
+--- a/mt7996/mac.c
++++ b/mt7996/mac.c
+@@ -2622,6 +2622,13 @@ mt7996_mac_full_reset(struct mt7996_dev
+ 	mt76_abort_scan(&dev->mt76);
+ 
+ 	mutex_lock(&dev->mt76.mutex);
++
++	/* mac80211 restores the AP links of a started device before its
++	 * stations, and it ends the restart with reconfig_complete, a stop or
++	 * a failed start
++	 */
++	dev->green_ap_hold = dev->power.started;
++
+ 	memset(fail, 0, sizeof(*fail));
+ 	i = 0;
+ 	do {
+@@ -2662,6 +2669,8 @@ mt7996_mac_full_reset(struct mt7996_dev
+ 		mt7996_led_apply(&dev->phy);
+ 	}
+ 
++	mt7996_green_ap_update_all(dev);
++
+ 	mutex_unlock(&dev->mt76.mutex);
+ 
+ 	ieee80211_wake_queues(mt76_hw(dev));
+@@ -3111,12 +3120,15 @@ int mt7996_chip_power_on(struct mt7996_d
+ 	ret = __mt7996_chip_power_on(dev);
+ 	WRITE_ONCE(dev->power.owner, NULL);
+ 
+-	if (ret)
++	if (ret) {
+ 		dev_err(mdev->dev, "chip power on failed: %d\n", ret);
+-	else
+-		dev_info(mdev->dev, "chip powered on\n");
++		return ret;
++	}
+ 
+-	return ret;
++	dev_info(mdev->dev, "chip powered on\n");
++	mt7996_green_ap_update_all(dev);
++
++	return 0;
+ }
+ 
+ static bool
+@@ -3618,6 +3630,11 @@ void mt7996_mac_work(struct work_struct
+ 		if (!phy->dev->recovery.restart &&
+ 		    mt76_token_check_due(&phy->dev->mt76))
+ 			mt7996_mac_token_check(phy);
++
++		/* the core clears the ROC state and the channel context of a
++		 * link only after the last driver callback of that change
++		 */
++		mt7996_green_ap_update(phy);
+ 	}
+ 
+ 	mutex_unlock(&mdev->mutex);
+--- a/mt7996/main.c
++++ b/mt7996/main.c
+@@ -10,6 +10,167 @@
+ #include "mtk_mcu.h"
+ #endif
+ 
++struct mt7996_green_ap_iter_data {
++	struct mt7996_phy *phy;
++	bool ap;
++	bool other;
++};
++
++static void
++mt7996_green_ap_vif_iter(void *priv, u8 *mac, struct ieee80211_vif *vif)
++{
++	struct mt7996_green_ap_iter_data *data = priv;
++	struct mt7996_dev *dev = data->phy->dev;
++	unsigned int link_id;
++
++	for (link_id = 0; link_id < IEEE80211_MLD_MAX_NUM_LINKS; link_id++) {
++		struct mt7996_vif_link *link;
++
++		link = mt7996_vif_link(dev, vif, link_id);
++		if (!link || mt7996_vif_link_phy(link) != data->phy)
++			continue;
++
++		if (vif->type == NL80211_IFTYPE_AP)
++			data->ap = true;
++		else
++			data->other = true;
++	}
++}
++
++static bool
++mt7996_segment_has_radar(struct wiphy *wiphy, int center, int width)
++{
++	int freq;
++
++	for (freq = center - width / 2 + 10; freq < center + width / 2;
++	     freq += 20) {
++		struct ieee80211_channel *chan;
++
++		chan = ieee80211_get_channel(wiphy, freq);
++		if (chan && (chan->flags & IEEE80211_CHAN_RADAR))
++			return true;
++	}
++
++	return false;
++}
++
++/* cfg80211_chandef_dfs_required() needs the wiphy lock */
++static bool
++mt7996_chandef_has_radar(struct wiphy *wiphy,
++			 const struct cfg80211_chan_def *chandef)
++{
++	int width = max(cfg80211_chandef_get_width(chandef), 20);
++
++	if (mt7996_segment_has_radar(wiphy, chandef->center_freq1, width))
++		return true;
++
++	return chandef->center_freq2 &&
++	       mt7996_segment_has_radar(wiphy, chandef->center_freq2, width);
++}
++
++static bool
++mt7996_green_ap_wanted(struct mt7996_phy *phy)
++{
++	struct mt7996_green_ap_iter_data data = { .phy = phy };
++	struct mt76_phy *mphy = phy->mt76;
++	struct mt7996_dev *dev = phy->dev;
++
++	if (!phy->green_ap.policy || dev->green_ap_hold || mphy->num_sta ||
++	    !test_bit(MT76_STATE_RUNNING, &mphy->state) ||
++	    mt76_testmode_enabled(mphy))
++		return false;
++
++	/* mac80211 enables radar detection only after it assigns a new link,
++	 * and the background radar chain can use the RF of another band
++	 */
++	if (mphy->radar_enabled || dev->rdd2_phy || !mphy->main_chandef.chan ||
++	    mt7996_chandef_has_radar(mphy->hw->wiphy, &mphy->main_chandef))
++		return false;
++
++	/* the scan completion sets the operating channel after it clears
++	 * this bit, but before it clears the scan phy mask
++	 */
++	if (test_bit(MT76_SCANNING, &mphy->state) || mphy->roc_vif)
++		return false;
++
++	/* a monitor interface holds no link on the band */
++	if (!(phy->rxfilter & MT_WF_RFCR_DROP_OTHER_UC))
++		return false;
++
++	ieee80211_iterate_active_interfaces_atomic(mphy->hw,
++						   IEEE80211_IFACE_ITER_NORMAL,
++						   mt7996_green_ap_vif_iter, &data);
++
++	return data.ap && !data.other;
++}
++
++static int
++mt7996_green_ap_apply(struct mt7996_phy *phy, bool enable)
++{
++	struct mt7996_dev *dev = phy->dev;
++	int ret;
++
++	lockdep_assert_held(&dev->mt76.mutex);
++
++	if (enable == phy->green_ap.active || !mt7996_chip_is_ready(dev))
++		return 0;
++
++	ret = mt7996_mcu_set_green_ap(phy, enable);
++	if (!ret) {
++		phy->green_ap.active = enable;
++		return 0;
++	}
++
++	dev_err_ratelimited(dev->mt76.dev, "band%d: GreenAP %s failed: %d\n",
++			    phy->mt76->band_idx, enable ? "enter" : "leave",
++			    ret);
++
++	/* every later event would send the enter again, and a command
++	 * timeout resets the chip each time
++	 */
++	if (enable)
++		phy->green_ap.policy = false;
++
++	return mt7996_mcu_status_to_errno(ret);
++}
++
++int mt7996_green_ap_update(struct mt7996_phy *phy)
++{
++	return mt7996_green_ap_apply(phy, mt7996_green_ap_wanted(phy));
++}
++
++void mt7996_green_ap_update_all(struct mt7996_dev *dev)
++{
++	struct mt7996_phy *phy;
++
++	mt7996_for_each_phy(dev, phy)
++		mt7996_green_ap_update(phy);
++}
++
++static void
++mt7996_green_ap_leave_all(struct mt7996_dev *dev)
++{
++	struct mt7996_phy *phy;
++
++	mt7996_for_each_phy(dev, phy)
++		mt7996_green_ap_apply(phy, false);
++}
++
++/* firmware keeps GreenAP when it adds a station, and a chip in a reset
++ * skips the leave
++ */
++static int
++mt7996_green_ap_sta_admit(struct mt7996_phy *phy)
++{
++	int ret;
++
++	ret = mt7996_green_ap_apply(phy, false);
++	if (ret)
++		return ret;
++
++	return phy->green_ap.active ? -EBUSY : 0;
++}
++
+ int mt7996_run(struct mt7996_phy *phy)
+ {
+ 	struct mt7996_dev *dev = phy->dev;
+@@ -107,6 +268,8 @@ int mt7996_run(struct mt7996_phy *phy)
+ 		phy->counter_reset = true;
+ 	}
+ 
++	mt7996_green_ap_update(phy);
++
+ 	return 0;
+ 
+ disable_radio:
+@@ -142,6 +305,8 @@ static int mt7996_start(struct ieee80211
+ 	}
+ 	if (!ret)
+ 		dev->power.started = true;
++	else
++		dev->green_ap_hold = false;
+ 	mutex_unlock(&dev->mt76.mutex);
+ 
+ 	/* mac80211 calls no stop after a failed start */
+@@ -167,6 +332,7 @@ static void mt7996_stop_phy(struct mt799
+ 
+ 	mutex_lock(&dev->mt76.mutex);
+ 
++	mt7996_green_ap_apply(phy, false);
+ 	mt7996_mcu_rdd_resume_tx(phy);
+ 	mt7996_mcu_set_radio_en(phy, false);
+ 
+@@ -191,6 +357,7 @@ static void mt7996_stop(struct ieee80211
+ 	mutex_lock(&dev->mt76.mutex);
+ 	dev->power.started = false;
+ 	dev->power.retries = 0;
++	dev->green_ap_hold = false;
+ 	mutex_unlock(&dev->mt76.mutex);
+ 
+ 	if (!test_bit(MT76_REMOVED, &dev->mphy.state))
+@@ -589,6 +756,14 @@ int mt7996_vif_link_add(struct mt76_phy
+ 						       link_conf->beacon_int);
+ 	}
+ 
++	/* mt76_assign_vif_chanctx() publishes an MLD link only after this
++	 * callback, so the decision cannot see the new link yet
++	 */
++	if (vif->type == NL80211_IFTYPE_AP)
++		mt7996_green_ap_update(phy);
++	else
++		mt7996_green_ap_apply(phy, false);
++
+ 	return 0;
+ 
+ error:
+@@ -796,6 +971,7 @@ static int mt7996_add_interface(struct i
+ 			if (phy->rxfilter & MT_WF_RFCR_DROP_OTHER_UC)
+ 				set_bit(i, &monitor_changed);
+ 			mt7996_set_monitor(phy, true);
++			mt7996_green_ap_update(phy);
+ 		}
+ 	}
+ 
+@@ -863,6 +1039,10 @@ static void mt7996_remove_interface(stru
+ 		if (!(rdata.active_mask & BIT(i)))
+ 			mt7996_stop_phy(phy);
+ 	}
++
++	mutex_lock(&dev->mt76.mutex);
++	mt7996_green_ap_update_all(dev);
++	mutex_unlock(&dev->mt76.mutex);
+ }
+ 
+ int mt7996_set_channel(struct mt76_phy *mphy)
+@@ -870,6 +1050,10 @@ int mt7996_set_channel(struct mt76_phy *
+ 	struct mt7996_phy *phy = mphy->priv;
+ 	int ret;
+ 
++	/* the radar detector that starts below needs all chains */
++	if (!mt7996_green_ap_wanted(phy))
++		mt7996_green_ap_apply(phy, false);
++
+ 	if (mphy->offchannel)
+ 		mt7996_mac_update_beacons(phy);
+ 
+@@ -917,6 +1101,7 @@ int mt7996_set_channel(struct mt76_phy *
+ 		mt7996_mac_update_beacons(phy);
+ 
+ out:
++	mt7996_green_ap_update(phy);
+ 	ieee80211_queue_delayed_work(mphy->hw, &mphy->mac_work,
+ 				     MT7996_WATCHDOG_TIME);
+ 
+@@ -1755,6 +1940,10 @@ mt7996_mac_sta_add_links(struct mt7996_d
+ 
+ 		mphy->num_sta++;
+ 		created |= BIT(link_id);
++
++		err = mt7996_green_ap_sta_admit(mphy->priv);
++		if (err)
++			goto error_unlink;
+ 	}
+ 
+ 	return 0;
+@@ -1762,6 +1951,7 @@ mt7996_mac_sta_add_links(struct mt7996_d
+ error_unlink:
+ 	mt7996_mac_sta_remove_links(dev, vif, sta, created, true);
+ 	mt7996_mac_sta_remove_links(dev, vif, sta, returned, false);
++	mt7996_green_ap_update_all(dev);
+ 
+ 	return err;
+ }
+@@ -2235,6 +2425,7 @@ mt7996_mac_sta_remove(struct mt7996_dev
+ 	mutex_lock(&dev->mt76.mutex);
+ 	for (i = 0; i < ARRAY_SIZE(msta->link); i++)
+ 		mt7996_mac_sta_remove_link(dev, sta, i, true);
++	mt7996_green_ap_update_all(dev);
+ 	mutex_unlock(&dev->mt76.mutex);
+ }
+ 
+@@ -3545,6 +3736,9 @@ mt7996_set_radar_background(struct ieee8
+ 			goto update_phy;
+ 	}
+ 
++	if (chandef)
++		mt7996_green_ap_leave_all(dev);
++
+ 	ret = mt7996_mcu_rdd_background_enable(phy,
+ 					       ifem_chandef.chan ?
+ 					       &ifem_chandef : chandef);
+@@ -3555,6 +3749,7 @@ update_phy:
+ 	dev->rdd2_phy = chandef ? phy : NULL;
+ 	if (chandef)
+ 		dev->rdd2_chandef = *chandef;
++	mt7996_green_ap_update_all(dev);
+ out:
+ 	mutex_unlock(&dev->mt76.mutex);
+ 
+@@ -3859,6 +4054,14 @@ mt7996_reconfig_complete(struct ieee8021
+ 					     MT7996_WATCHDOG_TIME);
+ 
+ 	ieee80211_queue_delayed_work(hw, &dev->scs_work, HZ);
++
++	if (reconfig_type != IEEE80211_RECONFIG_TYPE_RESTART)
++		return;
++
++	mutex_lock(&dev->mt76.mutex);
++	dev->green_ap_hold = false;
++	mt7996_green_ap_update_all(dev);
++	mutex_unlock(&dev->mt76.mutex);
+ }
+ 
+ static int
+@@ -3914,6 +4117,24 @@ mt7996_event_callback(struct ieee80211_h
+ 	}
+ }
+ 
++static int
++mt7996_hw_scan(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
++	       struct ieee80211_scan_request *req)
++{
++	struct mt7996_dev *dev = mt7996_hw_dev(hw);
++	int ret;
++
++	ret = mt76_hw_scan(hw, vif, req);
++	if (ret)
++		return ret;
++
++	mutex_lock(&dev->mt76.mutex);
++	mt7996_green_ap_update_all(dev);
++	mutex_unlock(&dev->mt76.mutex);
++
++	return 0;
++}
++
+ const struct ieee80211_ops mt7996_ops = {
+ 	.add_chanctx = mt76_add_chanctx,
+ 	.remove_chanctx = mt76_remove_chanctx,
+@@ -3938,7 +4159,7 @@ const struct ieee80211_ops mt7996_ops =
+ 	.ampdu_action = mt7996_ampdu_action,
+ 	.set_rts_threshold = mt7996_set_rts_threshold,
+ 	.wake_tx_queue = mt76_wake_tx_queue,
+-	.hw_scan = mt76_hw_scan,
++	.hw_scan = mt7996_hw_scan,
+ 	.cancel_hw_scan = mt76_cancel_hw_scan,
+ 	.remain_on_channel = mt76_remain_on_channel,
+ 	.cancel_remain_on_channel = mt76_cancel_remain_on_channel,
+--- a/mt7996/mcu.c
++++ b/mt7996/mcu.c
+@@ -4501,6 +4501,7 @@ mt7996_mcu_init_rx_airtime(struct mt7996
+ 
+ int mt7996_mcu_init_firmware(struct mt7996_dev *dev)
+ {
++	struct mt7996_phy *phy;
+ 	int ret;
+ 
+ 	/* force firmware operation mode into normal state,
+@@ -4522,6 +4523,9 @@ int mt7996_mcu_init_firmware(struct mt79
+ 	if (ret)
+ 		return ret;
+ 
++	mt7996_for_each_phy(dev, phy)
++		phy->green_ap.active = false;
++
+ 	set_bit(MT76_STATE_MCU_RUNNING, &dev->mphy.state);
+ 	ret = mt7996_mcu_fw_log_2_host(dev, MCU_FW_LOG_WM, 0);
+ 	if (ret)
+@@ -6308,6 +6312,27 @@ int mt7996_mcu_set_radio_en(struct mt799
+ 				 &req, sizeof(req), true);
+ }
+ 
++int mt7996_mcu_set_green_ap(struct mt7996_phy *phy, bool enable)
++{
++	struct {
++		u8 __rsv1[4];
++
++		__le16 tag;
++		__le16 len;
++		u8 band_idx;
++		u8 enable;
++		u8 __rsv2[2];
++	} __packed req = {
++		.tag = cpu_to_le16(UNI_POWER_GREEN_AP_CTRL),
++		.len = cpu_to_le16(sizeof(req) - 4),
++		.band_idx = phy->mt76->band_idx,
++		.enable = enable,
++	};
++
++	return mt76_mcu_send_msg(&phy->dev->mt76, MCU_WM_UNI_CMD(POWER_CTRL),
++				 &req, sizeof(req), true);
++}
++
+ int mt7996_mcu_rdd_resume_tx(struct mt7996_phy *phy)
+ {
+ 	struct {
+--- a/mt7996/mcu.h
++++ b/mt7996/mcu.h
+@@ -1141,6 +1141,7 @@ enum {
+ 
+ enum {
+ 	UNI_POWER_OFF,
++	UNI_POWER_GREEN_AP_CTRL = 3,
+ };
+ 
+ enum {
+--- a/mt7996/mt7996.h
++++ b/mt7996/mt7996.h
+@@ -548,6 +548,11 @@ struct mt7996_phy {
+ 	bool sku_limit_en;
+ 	bool sku_path_en;
+ 
++	struct {
++		bool policy;
++		bool active;
++	} green_ap;
++
+ #ifdef CONFIG_MTK_VENDOR
+ 	bool sr_enable:1;
+ 	bool enhanced_sr_enable:1;
+@@ -623,6 +628,8 @@ struct mt7996_dev {
+ 		unsigned int retries;
+ 	} power;
+ 
++	bool green_ap_hold;
++
+ 	/* protects coredump data */
+ 	struct mutex dump_mutex;
+ #ifdef CONFIG_DEV_COREDUMP
+@@ -949,6 +956,8 @@ void mt7996_led_apply(struct mt7996_phy
+ int mt7996_txbf_init(struct mt7996_dev *dev);
+ void mt7996_reset(struct mt7996_dev *dev);
+ int mt7996_run(struct mt7996_phy *phy);
++int mt7996_green_ap_update(struct mt7996_phy *phy);
++void mt7996_green_ap_update_all(struct mt7996_dev *dev);
+ int mt7996_mcu_init(struct mt7996_dev *dev);
+ int mt7996_mcu_init_firmware(struct mt7996_dev *dev);
+ int mt7996_mcu_twt_agrt_update(struct mt7996_dev *dev,
+@@ -1032,6 +1041,7 @@ int mt7996_mcu_set_pulse_th(struct mt799
+ int mt7996_mcu_set_radar_th(struct mt7996_dev *dev, int index,
+ 			    const struct mt7996_dfs_pattern *pattern);
+ int mt7996_mcu_set_radio_en(struct mt7996_phy *phy, bool enable);
++int mt7996_mcu_set_green_ap(struct mt7996_phy *phy, bool enable);
+ int mt7996_mcu_set_rts_thresh(struct mt7996_phy *phy, u32 val);
+ int mt7996_mcu_set_protection(struct mt7996_phy *phy, struct mt7996_vif_link *link,
+ 			      u8 ht_mode, bool use_cts_prot);
+@@ -1101,6 +1111,18 @@ static inline bool mt7996_chip_is_fenced
+ 	       READ_ONCE(dev->power.owner) != current;
+ }
+ 
++static inline bool mt7996_chip_is_ready(struct mt7996_dev *dev)
++{
++	return !mt7996_chip_is_off(dev) && !dev->recovery.hw_full_reset &&
++	       !test_bit(MT76_MCU_RESET, &dev->mphy.state);
++}
++
++/* a positive command result is a firmware status */
++static inline int mt7996_mcu_status_to_errno(int ret)
++{
++	return ret > 0 ? -EIO : ret;
++}
++
+ static inline u8 mt7996_max_interface_num(struct mt7996_dev *dev)
+ {
+ 	return min(MT7996_MAX_INTERFACES * (1 + mt7996_band_valid(dev, MT_BAND1) +
+--- a/mt7996/mtk_debugfs.c
++++ b/mt7996/mtk_debugfs.c
+@@ -2843,6 +2843,47 @@ mt7996_sr_scene_cond_show(struct seq_fil
+ }
+ DEFINE_SHOW_ATTRIBUTE(mt7996_sr_scene_cond);
+ 
++static int
++mt7996_green_ap_get(void *data, u64 *val)
++{
++	struct mt7996_phy *phy = data;
++
++	*val = phy->green_ap.policy;
++
++	return 0;
++}
++
++static int
++mt7996_green_ap_set(void *data, u64 val)
++{
++	struct mt7996_phy *phy = data;
++	int ret;
++
++	if (val > 1)
++		return -EINVAL;
++
++	mutex_lock(&phy->dev->mt76.mutex);
++	phy->green_ap.policy = val;
++	ret = mt7996_green_ap_update(phy);
++	mutex_unlock(&phy->dev->mt76.mutex);
++
++	return ret;
++}
++DEFINE_DEBUGFS_ATTRIBUTE(fops_green_ap, mt7996_green_ap_get,
++			 mt7996_green_ap_set, "%lld\n");
++
++static int
++mt7996_green_ap_active_get(void *data, u64 *val)
++{
++	struct mt7996_phy *phy = data;
++
++	*val = phy->green_ap.active;
++
++	return 0;
++}
++DEFINE_DEBUGFS_ATTRIBUTE(fops_green_ap_active, mt7996_green_ap_active_get,
++			 NULL, "%lld\n");
++
+ int mt7996_mtk_init_debugfs(struct mt7996_dev *dev, struct dentry *dir)
+ {
+ 	struct ieee80211_hw *hw = mt76_hw(dev);
+@@ -2943,6 +2984,12 @@ int mt7996_mtk_init_debugfs(struct mt799
+ 
+ 		snprintf(buf, sizeof(buf), "sr_scene_cond%d", i);
+ 		debugfs_create_file(buf, 0400, dir, phy, &mt7996_sr_scene_cond_fops);
++
++		snprintf(buf, sizeof(buf), "green_ap%d", i);
++		debugfs_create_file(buf, 0600, dir, phy, &fops_green_ap);
++
++		snprintf(buf, sizeof(buf), "green_ap_active%d", i);
++		debugfs_create_file(buf, 0400, dir, phy, &fops_green_ap_active);
+ 	}
+ 
+ 	return 0;
