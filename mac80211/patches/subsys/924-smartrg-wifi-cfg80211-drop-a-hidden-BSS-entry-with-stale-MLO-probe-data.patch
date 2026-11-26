@@ -1,0 +1,152 @@
+From: Oskar Maroszek <oskar.maroszek@adtran.com>
+Date: Wed, 25 Nov 2026 11:30:00 +0100
+Subject: [PATCH] wifi: cfg80211: drop a hidden BSS entry with stale MLO probe data
+
+For a hidden SSID, the entry with the SSID takes its beacon data and
+its timestamp from the beacon entry of its group, but only a probe
+response replaces its probe response data, and only a probe with the
+SSID gets one. wpa_supplicant and mac80211 prefer the probe response
+data.
+
+When an AP MLD takes over the BSSID of an AP without MLO, for instance
+a mesh backhaul AP that moves to MLO with the BSSID of the former
+6 GHz AP, the beacons carry a Basic Multi-Link element and keep the
+entry current, while its probe response data still describe the old
+AP, without the element. A station MLD that selects this entry before
+a probe with the SSID refreshed it connects to the AP MLD without MLO,
+with one link. A probe that the AP does not answer keeps the entry as
+it is. The retry of an authentication that cfg80211 refuses does not
+help either: wpa_supplicant scans and authenticates again with the
+same parameters, without MLO. When the backhaul moves back from MLO,
+the reverse happens: the probe response data still carry the element
+of an AP MLD that the AP no longer is.
+
+When a beacon of the group updates the entries with the SSID, drop
+each entry whose probe response data and the new beacon disagree on
+the Basic Multi-Link element. The station then finds no entry with the
+SSID for the BSSID and scans with the SSID, and the probe response of
+the AP adds an entry that matches its beacons. The log of a drop is
+rate limited.
+
+Keep an entry that more than the BSS list references: a connection, an
+authentication or association in progress, from the lookup of the
+entry on, or the non-transmitted BSSs of a multiple BSSID set. Out of
+the list, such an entry could still become the current BSS of a
+connection, which a channel switch would then rehash. The references
+change only under bss_lock, which the update holds, so an entry that
+nothing else references cannot be taken while it is dropped, and the
+unlink frees it.
+
+An entry that is kept because of a reference is logged with
+dev_dbg_ratelimited(), so that the logs tell it apart from a missing
+beacon.
+---
+ net/wireless/scan.c |   79 ++++++++++++++++++++++++++++++++++++++----
+ 1 file changed, 73 insertions(+), 6 deletions(-)
+
+--- a/net/wireless/scan.c
++++ b/net/wireless/scan.c
+@@ -1819,14 +1819,41 @@ static bool cfg80211_combine_bsses(struc
+ 	return true;
+ }
+ 
+-static void cfg80211_update_hidden_bsses(struct cfg80211_internal_bss *known,
+-					 const struct cfg80211_bss_ies *new_ies,
+-					 const struct cfg80211_bss_ies *old_ies)
++static bool cfg80211_ies_have_basic_mle(const struct cfg80211_bss_ies *ies)
+ {
+-	struct cfg80211_internal_bss *bss;
++	const struct element *elem;
++
++	if (!ies)
++		return false;
++
++	for_each_element_extid(elem, WLAN_EID_EXT_EHT_MULTI_LINK,
++			       ies->data, ies->len) {
++		if (ieee80211_mle_type_ok(elem->data + 1,
++					  IEEE80211_ML_CONTROL_TYPE_BASIC,
++					  elem->datalen - 1))
++			return true;
++	}
++
++	return false;
++}
++
++static void
++cfg80211_update_hidden_bsses(struct cfg80211_registered_device *rdev,
++			     struct cfg80211_internal_bss *known,
++			     const struct cfg80211_bss_ies *new_ies,
++			     const struct cfg80211_bss_ies *old_ies)
++{
++	struct cfg80211_internal_bss *bss, *tmp;
++	bool unlinked = false;
++	bool mle;
++
++	if (list_empty(&known->hidden_list))
++		return;
++
++	mle = cfg80211_ies_have_basic_mle(new_ies);
+ 
+ 	/* Assign beacon IEs to all sub entries */
+-	list_for_each_entry(bss, &known->hidden_list, hidden_list) {
++	list_for_each_entry_safe(bss, tmp, &known->hidden_list, hidden_list) {
+ 		const struct cfg80211_bss_ies *ies;
+ 
+ 		ies = rcu_access_pointer(bss->pub.beacon_ies);
+@@ -1836,7 +1863,47 @@ static void cfg80211_update_hidden_bsses
+ 
+ 		bss->ts = known->ts;
+ 		bss->pub.ts_boottime = known->pub.ts_boottime;
++
++		/*
++		 * The beacons keep the entry current, but only a probe
++		 * response replaces its probe response data, and only a
++		 * probe with the SSID gets one. An AP MLD that took over the
++		 * BSSID of an AP without MLO (or the reverse) then leaves
++		 * data that describe the old AP, and a station connects to
++		 * the AP MLD without MLO. Drop such an entry, so that the
++		 * station scans with the SSID first.
++		 *
++		 * Keep an entry that is referenced by more than the BSS
++		 * list: by a connection, an authentication or association
++		 * in progress, from its lookup on, or by the non-transmitted
++		 * BSSs of a multiple BSSID set. Out of the list, it could
++		 * still become the current BSS of a connection, which a
++		 * channel switch would then rehash. Unreferenced, the entry
++		 * is freed by the unlink.
++		 */
++		ies = rcu_access_pointer(bss->pub.proberesp_ies);
++		if (!ies || cfg80211_ies_have_basic_mle(ies) == mle)
++			continue;
++
++		if (bss->refcount > 1) {
++			dev_dbg_ratelimited(&rdev->wiphy.dev,
++					    "keep the scan entry of hidden BSS %pM on %u MHz: its probe response data disagree with its beacon on the Basic Multi-Link element, but it is in use (refcount %lu)\n",
++					    bss->pub.bssid, bss->pub.channel->center_freq,
++					    bss->refcount);
++			continue;
++		}
++
++		dev_info_ratelimited(&rdev->wiphy.dev,
++				     "drop the scan entry of hidden BSS %pM on %u MHz: its probe response data %s Basic Multi-Link element, its beacon %s\n",
++				     bss->pub.bssid, bss->pub.channel->center_freq,
++				     mle ? "lack the" : "carry a",
++				     mle ? "carries one" : "does not");
++		if (__cfg80211_unlink_bss(rdev, bss))
++			unlinked = true;
+ 	}
++
++	if (unlinked)
++		rdev->bss_generation++;
+ }
+ 
+ static void cfg80211_check_stuck_ecsa(struct cfg80211_registered_device *rdev,
+@@ -1955,7 +2022,7 @@ cfg80211_update_known_bss(struct cfg8021
+ 			if (old == rcu_access_pointer(known->pub.ies))
+ 				rcu_assign_pointer(known->pub.ies, new->pub.beacon_ies);
+ 
+-			cfg80211_update_hidden_bsses(known,
++			cfg80211_update_hidden_bsses(rdev, known,
+ 						     rcu_access_pointer(new->pub.beacon_ies),
+ 						     old);
+ 
