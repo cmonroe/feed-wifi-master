@@ -191,6 +191,90 @@ on a unit.
   reason, instead of a BSS that does not start.
 - The web UI can refuse `|mac=` in a key.
 
+## A Station Key With a Newline Splits Its Line in the Station Files
+
+**Severity:** minor. Only a manual `uci set` can store such a key. Found in
+the review of SDG-13776 on 2026-11-27. The psk file facts come from the
+source and a host test, the SAE file facts from the source only. Not tested
+on a unit.
+
+### What happens
+
+- `iface_wpa_stations()` and `iface_sae_stations()` in
+  `files-ucode/usr/share/ucode/wifi/ap.uc` write the key of each
+  `wifi-station` section as it is. A newline in the key ends its line in the
+  psk file or the SAE password file. The text after the newline becomes a
+  line of its own.
+- In the psk file, `hostapd_config_read_wpa_psk()` removes the newline of a
+  line, and skips an empty line and a line that starts with `#`:
+  - It reads a key `<text>` and a newline at the end as `<text>`. It takes
+    the key only when `<text>` has 8 to 63 bytes or 64 hex digits.
+  - It takes a line `<address> <passphrase>` after the newline as an entry
+    of its own, without the `vlanid=` of the station.
+  - It refuses the whole file for most other text after the newline: a
+    first word that is not a valid address ("Invalid MAC address"), or an
+    unknown `name=value` ("Unrecognized"). The BSS then does not start.
+- `key_kind()` counts the newline as a byte, so patch 047 differs from
+  hostapd at the length limits:
+  - It keeps `abcdefg` and a newline, which hostapd refuses. The BSS then
+    does not start.
+  - It leaves out a key of 63 bytes or 64 hex digits and a newline, which
+    hostapd takes.
+  - `10-servicevlans-psks` of servicevlans reads the key without the
+    newlines at the end, so it agrees with hostapd when text comes before
+    them.
+  - For a key of newlines only, `10-servicevlans-psks` reads an empty key
+    and keeps the station. hostapd refuses the file with "No PSK", and
+    patch 047 leaves the station out.
+- In the SAE file, `parse_sae_password_file()` gives each line to
+  `parse_sae_password()`:
+  - The text before the newline becomes a password for any address, without
+    the VLAN of the station.
+  - The text after it keeps the address and the VLAN. For a key with a
+    newline at the end, that line is `|mac=<address>`, with `|vlanid=<vid>`
+    when the station has a VLAN. hostapd stores it as an empty password.
+    Not tested: whether a station can connect with an empty SAE password.
+- arc refuses a control byte in a key, so it cannot store such a key. On
+  smartrg-master and smartrg-B26_11, `value_clean()` of the generic uci path
+  refuses it with `text_clean()`. `psks_psk()` refuses it with
+  `text_clean()` on smartrg-master, and takes printable ASCII only on
+  smartrg-B26_11.
+
+### If it matters later
+
+- A check in `iface_wpa_stations()` and `iface_sae_stations()` can leave out
+  a key with a newline anywhere in it.
+- In the psk file, the check can instead remove one newline at the end and
+  give the rest to `key_kind()`, as hostapd does.
+
+## A Station MAC That hostapd Refuses Stops the BSS
+
+**Severity:** minor. Only a manual `uci set`, or a write through the
+generic uci path of arc, can store such an address. Found in the review of
+SDG-13776 on 2026-11-27, from the source; not tested on a unit.
+
+### What happens
+
+- `iface_wpa_stations()` and `iface_sae_stations()` in
+  `files-ucode/usr/share/ucode/wifi/ap.uc` write each `mac` of a
+  `wifi-station` section unchecked. The schema
+  `wireless.wifi-station.json` types it as an array of strings, with no
+  format rule.
+- `hostapd_config_read_wpa_psk()` refuses the whole psk file for an address
+  that `hwaddr_aton()` cannot read, and the BSS does not start. This is the
+  same effect as a key that hostapd refuses, which patch 047 leaves out.
+  `parse_sae_password()` refuses the SAE password file for such an address
+  too.
+- `do_ssid_set_psk()` of `wifi_psks.sh` takes only six pairs of hex digits
+  with colons, and `psks_psk()` of arc stores the address through it. The
+  generic uci path of arc has no rule for the `mac` of a `wifi-station`.
+
+### If it matters later
+
+- `iface_wpa_stations()` and `iface_sae_stations()` can leave out an
+  address that is not six pairs of hex digits with colons, as patch 047
+  does for a key in the psk file.
+
 ## A Backport of OpenWrt PR 24641 Would Turn Hairpin Off Under Patch 035
 
 **Severity:** none in the current tree. It becomes a fault at the first

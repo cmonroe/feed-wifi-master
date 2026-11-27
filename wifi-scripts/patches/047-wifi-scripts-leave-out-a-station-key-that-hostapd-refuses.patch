@@ -1,0 +1,32 @@
+From: Koral Ilgun <koral.ilgun@adtran.com>
+Date: Fri, 27 Nov 2026 08:30:00 -0800
+Subject: [PATCH] wifi-scripts: leave out a station key that hostapd refuses
+
+hostapd_config_read_wpa_psk() refuses the whole wpa_psk_file when
+one line has a key that is not a passphrase of 8 to 63 bytes or a
+PSK of 64 hex digits. hostapd then does not start the BSS, and the
+radio fails when that BSS is its first one. One bad wifi-station
+section thus stops each BSS that it applies to, and with it a mesh
+backhaul on the same radio.
+
+Leave such a station out of the file, and log why. The SAE password
+file keeps it, because hostapd puts no length limit on an SAE
+password.
+
+---
+--- a/src/usr/share/ucode/wifi/ap.uc
++++ b/src/usr/share/ucode/wifi/ap.uc
+@@ -564,6 +564,13 @@ function iface_wpa_stations(config, stas
+ 		if (!sta.config.mac || !sta.config.key)
+ 			continue;
+ 
++		/* hostapd refuses the whole file for one such line, and the BSS
++		 * does not start */
++		if (key_kind(sta.config.key) == 'invalid') {
++			log(`Ignoring station ${k} on ${config.ifname}: its key is not a WPA passphrase or PSK`);
++			continue;
++		}
++
+ 		for (let mac in sta.config.mac)
+ 			push(lines, (sta.config.vid ? `vlanid=${sta.config.vid} ` : '') + `${mac} ${sta.config.key}`);
+ 	}
