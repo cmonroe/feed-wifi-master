@@ -167,3 +167,11 @@ The release of a nontransmitted entry must also release the count on the
 hidden beacon entry of its transmitter. The upstream kernel has the same
 code, so the fix belongs upstream first. Patch 923 moves only the share that
 the beacon entry mirrors, so it does not depend on this fix.
+
+The comment in `cfg80211_regroup_hidden_bss()` of patch 923 is inexact. It
+says that the beacon entry does not mirror the references that the
+nontransmitted entries of the member hold on it. The beacon entry does mirror
+one count for each nontransmitted entry: the count of the `bss_ref_get()` at
+its creation. The regroup leaves that count on the old beacon entry; this is
+the leak above. The regroup computes the share correctly. When the fix comes,
+correct the comment too.
