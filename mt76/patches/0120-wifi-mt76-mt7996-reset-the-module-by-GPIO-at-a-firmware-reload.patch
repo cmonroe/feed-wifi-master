@@ -19,20 +19,25 @@ commands, and the core skips its ring accesses. After the last failed
 try, the driver marks the chip off, so that the next start resets the
 module and starts its radios again. A chip that refuses driver own at
 power-on gets a module reset, because register reads work after that
-reset.
+reset. A failed module reset leaves a function without its BARs, and
+the PCI core does not write them again at a bind. A bind restores
+config of such a function, and a bind of the main function also
+restores a bound second function. A bind fails if its function does
+not answer or its BAR stays lost. The main function starts without a
+second function in that state.
 
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- dma.c           |   36 +++-
+ dma.c           |   36 ++-
  mcu.c           |    2 
  mt76.h          |    5 
- mt7996/init.c   |   27 ++-
- mt7996/mac.c    |   72 ++++++++-
+ mt7996/init.c   |   27 +-
+ mt7996/mac.c    |   72 ++++++-
  mt7996/mmio.c   |   13 +
  mt7996/mt7996.h |    4 
- mt7996/pci.c    |  365 +++++++++++++++++++++++++++++++++++++++++++++-
+ mt7996/pci.c    |  441 +++++++++++++++++++++++++++++++++++++++++++++-
  npu.c           |    3 
- 9 files changed, 496 insertions(+), 31 deletions(-)
+ 9 files changed, 572 insertions(+), 31 deletions(-)
 
 --- a/mt7996/init.c
 +++ b/mt7996/init.c
@@ -302,7 +307,53 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #include <linux/kernel.h>
  #include <linux/module.h>
  #include <linux/pci.h>
-@@ -102,6 +105,356 @@ static int mt7996_pci_hif2_probe(struct
+@@ -29,6 +32,32 @@ static const struct pci_device_id mt7996
+ 	{ },
+ };
+ 
++static bool mt7996_pci_bar_valid(struct pci_dev *pdev)
++{
++	pci_bus_addr_t addr = pci_bus_address(pdev, 0);
++	u32 lo, hi = 0;
++
++	if (pci_read_config_dword(pdev, PCI_BASE_ADDRESS_0, &lo) ||
++	    PCI_POSSIBLE_ERROR(lo))
++		return false;
++
++	if ((lo & PCI_BASE_ADDRESS_MEM_TYPE_MASK) == PCI_BASE_ADDRESS_MEM_TYPE_64 &&
++	    pci_read_config_dword(pdev, PCI_BASE_ADDRESS_1, &hi))
++		return false;
++
++	return (lo & PCI_BASE_ADDRESS_MEM_MASK) == lower_32_bits(addr) &&
++	       hi == upper_32_bits(addr);
++}
++
++static bool mt7996_pci_mem_decoded(struct pci_dev *pdev)
++{
++	u16 cmd;
++
++	return mt7996_pci_bar_valid(pdev) &&
++	       !pci_read_config_word(pdev, PCI_COMMAND, &cmd) &&
++	       (cmd & PCI_COMMAND_MEMORY);
++}
++
+ static struct mt7996_hif *mt7996_pci_get_hif2(u32 idx)
+ {
+ 	struct mt7996_hif *hif;
+@@ -37,6 +66,12 @@ static struct mt7996_hif *mt7996_pci_get
+ 	spin_lock_bh(&hif_lock);
+ 
+ 	list_for_each_entry(hif, &hif_list, list) {
++		/* a register read aborts without memory decode at BAR0 */
++		if (!mt7996_pci_mem_decoded(to_pci_dev(hif->dev))) {
++			dev_warn(hif->dev, "second link not usable: no memory decode\n");
++			continue;
++		}
++
+ 		val = readl(hif->regs + MT_PCIE_RECOG_ID);
+ 		val &= MT_PCIE_RECOG_ID_MASK;
+ 		if (val != idx)
+@@ -102,6 +137,391 @@ static int mt7996_pci_hif2_probe(struct
  	return 0;
  }
  
@@ -656,10 +707,67 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	return ret;
 +}
 +
++/* a module reset that fails leaves a function at its reset values, and the
++ * PCI core does not write the BARs again at a bind
++ */
++static int mt7996_pci_config_recover(struct pci_dev *pdev)
++{
++	if (mt7996_pci_bar_valid(pdev))
++		return 0;
++
++	if (!pci_device_is_present(pdev)) {
++		pci_err(pdev, "no answer to a config read\n");
++		return -ENODEV;
++	}
++
++	pci_restore_state(pdev);
++	if (mt7996_pci_bar_valid(pdev))
++		return 0;
++
++	pci_err(pdev, "BAR0 lost and not restored\n");
++
++	return -EIO;
++}
++
++/* a second function can stay bound while the main function binds again */
++static int mt7996_pci_hif2_recover(struct device *dev, void *data)
++{
++	struct pci_dev *pdev = to_pci_dev(dev);
++
++	pci_dev_lock(pdev);
++	if (dev->driver == &mt7996_hif_driver.driver)
++		mt7996_pci_config_recover(pdev);
++	pci_dev_unlock(pdev);
++
++	return 0;
++}
++
  static int mt7996_pci_probe(struct pci_dev *pdev,
  			    const struct pci_device_id *id)
  {
-@@ -142,6 +495,10 @@ static int mt7996_pci_probe(struct pci_d
+@@ -111,6 +531,10 @@ static int mt7996_pci_probe(struct pci_d
+ 	int irq, hif2_irq, ret;
+ 	struct mt76_dev *mdev;
+ 
++	ret = mt7996_pci_config_recover(pdev);
++	if (ret)
++		return ret;
++
+ 	ret = pcim_enable_device(pdev);
+ 	if (ret)
+ 		return ret;
+@@ -136,12 +560,21 @@ static int mt7996_pci_probe(struct pci_d
+ 	    id->device == MT7990_DEVICE_ID_2)
+ 		return mt7996_pci_hif2_probe(pdev);
+ 
++	ret = driver_for_each_device(&mt7996_hif_driver.driver, NULL, NULL,
++				     mt7996_pci_hif2_recover);
++	if (ret)
++		return ret;
++
+ 	dev = mt7996_mmio_probe(&pdev->dev, pcim_iomap_table(pdev)[0],
+ 				id->device);
+ 	if (IS_ERR(dev))
  		return PTR_ERR(dev);
  
  	mdev = &dev->mt76;
@@ -670,7 +778,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mt7996_wfsys_reset(dev);
  	hif2 = mt7996_pci_init_hif2(pdev);
  	dev->hif2 = hif2;
-@@ -198,6 +555,10 @@ static int mt7996_pci_probe(struct pci_d
+@@ -198,6 +631,10 @@ static int mt7996_pci_probe(struct pci_d
  		mt76_wr(dev, MT_PCIE1_MAC_INT_ENABLE, 0xff);
  	}
  
@@ -681,7 +789,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	ret = mt7996_register_device(dev);
  	if (ret)
  		goto free_hif2_irq;
-@@ -238,13 +599,15 @@ static void mt7996_hif_remove(struct pci
+@@ -238,13 +675,15 @@ static void mt7996_hif_remove(struct pci
  
  static void mt7996_pci_remove(struct pci_dev *pdev)
  {
