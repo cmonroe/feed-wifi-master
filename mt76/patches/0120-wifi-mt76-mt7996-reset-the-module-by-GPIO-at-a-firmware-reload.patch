@@ -7,30 +7,32 @@ WiFi subsystem before they load firmware again. Some modules then
 answer init commands, but their first channel set times out, and a
 full reset repeats without end.
 
-Each firmware reload first resets the module through the reset GPIO
-of its PCIe controller; without it, a reload keeps the WFSYS reset
-only. The driver looks up that reset at run time, because the module
-must also load on a kernel without it. The driver stores config space
-of both PCI functions at probe, because a function that does not
-answer has no config to save. While a link is down, the driver fences
-register access, keeps TX in reset and refuses MCU commands, and the
-core skips its ring accesses. After the last failed try, the driver
-marks the chip off, so that the next start resets the module and
-starts its radios again. A chip that refuses driver own at power-on
-gets a module reset, because register reads work after that reset.
+A firmware reload first resets the module through the reset GPIO of
+its device node. Without that GPIO, or with another device below a
+port of the module, a reload keeps the WFSYS reset only. The driver
+sets Link Disable on each port for the pulse, because a link that
+drops without it raises a Surprise Down error. The driver stores
+config space of each PCI function at probe, because a function that
+does not answer has no config to save. While a link is down, the
+driver fences register access, keeps TX in reset and refuses MCU
+commands, and the core skips its ring accesses. After the last failed
+try, the driver marks the chip off, so that the next start resets the
+module and starts its radios again. A chip that refuses driver own at
+power-on gets a module reset, because register reads work after that
+reset.
 
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- dma.c           |   36 ++++++++++-----
+ dma.c           |   36 +++-
  mcu.c           |    2 
- mt76.h          |    5 ++
- mt7996/init.c   |   27 ++++++++---
- mt7996/mac.c    |   72 +++++++++++++++++++++++++++---
- mt7996/mmio.c   |   13 +++++
- mt7996/mt7996.h |    4 +
- mt7996/pci.c    |  131 +++++++++++++++++++++++++++++++++++++++++++++++++++++++-
- npu.c           |    3 -
- 9 files changed, 262 insertions(+), 31 deletions(-)
+ mt76.h          |    5 
+ mt7996/init.c   |   27 ++-
+ mt7996/mac.c    |   72 ++++++++-
+ mt7996/mmio.c   |   13 +
+ mt7996/mt7996.h |    4 
+ mt7996/pci.c    |  365 +++++++++++++++++++++++++++++++++++++++++++++-
+ npu.c           |    3 
+ 9 files changed, 496 insertions(+), 31 deletions(-)
 
 --- a/mt7996/init.c
 +++ b/mt7996/init.c
@@ -275,7 +277,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	struct mt7996_hif *hif2;
 +	struct pci_saved_state *pci_state[2];
-+	bool module_reset_absent;
++	struct gpio_desc *reset_gpio;
  	struct mt7996_reg_desc reg;
  	u8 q_id[MT7996_MAX_QUEUE];
  	u32 q_int_mask[MT7996_MAX_QUEUE];
@@ -290,14 +292,25 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int mt7996_register_device(struct mt7996_dev *dev);
 --- a/mt7996/pci.c
 +++ b/mt7996/pci.c
-@@ -102,6 +102,129 @@ static int mt7996_pci_hif2_probe(struct
+@@ -3,6 +3,9 @@
+  * Copyright (C) 2022 MediaTek Inc.
+  */
+ 
++#include <linux/delay.h>
++#include <linux/gpio/consumer.h>
++#include <linux/iopoll.h>
+ #include <linux/kernel.h>
+ #include <linux/module.h>
+ #include <linux/pci.h>
+@@ -102,6 +105,356 @@ static int mt7996_pci_hif2_probe(struct
  	return 0;
  }
  
-+/* the cascade kernel defines this export; a lookup at run time lets the
-+ * module load on a kernel without it
-+ */
-+int mtk_pcie_wifi_module_reset(struct pci_dev **pdevs, unsigned int count);
++#define MT7996_PCI_RESET_ASSERT_MS	100
++#define MT7996_PCI_RESET_RELEASE_MS	500
++#define MT7996_PCI_LINK_WAIT_MS		1000
++#define MT7996_PCI_CONFIG_WAIT_MS	100
++#define MT7996_PCI_FUNC_WAIT_MS		1000
 +
 +static unsigned int mt7996_pci_devs_get(struct mt7996_dev *dev,
 +					struct pci_dev **pdevs)
@@ -347,37 +360,278 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	return 0;
 +}
 +
-+static int mt7996_pci_chip_reset_absent(struct mt7996_dev *dev, int ret)
++static int mt7996_pci_reset_gpio_get(struct mt7996_dev *dev)
 +{
-+	dev_info(dev->mt76.dev, "no WiFi module reset (%d), WFSYS reset only\n",
-+		 ret);
-+	dev->module_reset_absent = true;
++	struct gpio_desc *gpio;
 +
-+	return -EOPNOTSUPP;
++	gpio = devm_gpiod_get_optional(dev->mt76.dev, "reset", GPIOD_OUT_LOW);
++	if (PTR_ERR_OR_ZERO(gpio) == -EPROBE_DEFER)
++		return -EPROBE_DEFER;
++
++	if (IS_ERR(gpio)) {
++		dev_warn(dev->mt76.dev, "no WiFi module reset: %ld\n",
++			 PTR_ERR(gpio));
++		return 0;
++	}
++
++	dev->reset_gpio = gpio;
++
++	return 0;
++}
++
++static bool mt7996_pci_port_resettable(struct pci_dev *port)
++{
++	int type;
++
++	if (!port || port->is_hotplug_bridge)
++		return false;
++
++	type = pci_pcie_type(port);
++
++	return type == PCI_EXP_TYPE_ROOT_PORT ||
++	       type == PCI_EXP_TYPE_DOWNSTREAM;
++}
++
++/* the reset takes down the link of each function of the module, so a port
++ * with another device below it rules the reset out, and so does a second
++ * function that this device does not hold
++ */
++static bool mt7996_pci_devs_resettable(struct mt7996_dev *dev,
++				       struct pci_dev **pdevs,
++				       unsigned int count)
++{
++	unsigned int i;
++
++	if (!dev->hif2 && pci_dev_present(mt7996_hif_device_table))
++		return false;
++
++	for (i = 0; i < count; i++) {
++		struct pci_dev *port = pci_upstream_bridge(pdevs[i]);
++
++		if (!mt7996_pci_port_resettable(port) ||
++		    !list_is_singular(&pdevs[i]->bus->devices))
++			return false;
++
++		if (i && port == pci_upstream_bridge(pdevs[0]))
++			return false;
++	}
++
++	return true;
++}
++
++/* the PCI core locks a port before the functions below it, and a driver
++ * removal calls in with the device lock of its function held
++ */
++static int mt7996_pci_cfg_lock(struct pci_dev **pdevs, unsigned int count)
++{
++	unsigned int i;
++
++	for (i = 0; i < count; i++) {
++		if (pci_cfg_access_trylock(pci_upstream_bridge(pdevs[i])))
++			continue;
++
++		while (i--)
++			pci_cfg_access_unlock(pci_upstream_bridge(pdevs[i]));
++
++		return -EBUSY;
++	}
++
++	for (i = 0; i < count; i++)
++		pci_cfg_access_lock(pdevs[i]);
++
++	return 0;
++}
++
++static void mt7996_pci_cfg_unlock(struct pci_dev **pdevs, unsigned int count)
++{
++	unsigned int i;
++
++	for (i = 0; i < count; i++)
++		pci_cfg_access_unlock(pdevs[i]);
++
++	for (i = 0; i < count; i++)
++		pci_cfg_access_unlock(pci_upstream_bridge(pdevs[i]));
++}
++
++/* a link that goes down without Link Disable raises a Surprise Down error
++ * at its port
++ */
++static int mt7996_pci_links_disable(struct pci_dev **pdevs, unsigned int count,
++				    unsigned long *disabled)
++{
++	unsigned int i;
++
++	for (i = 0; i < count; i++) {
++		struct pci_dev *port = pci_upstream_bridge(pdevs[i]);
++		u16 lnkctl;
++
++		if (pcie_capability_read_word(port, PCI_EXP_LNKCTL, &lnkctl))
++			return -EIO;
++
++		if (lnkctl & PCI_EXP_LNKCTL_LD)
++			continue;
++
++		__set_bit(i, disabled);
++		if (pcie_capability_set_word(port, PCI_EXP_LNKCTL,
++					     PCI_EXP_LNKCTL_LD) ||
++		    pcie_capability_read_word(port, PCI_EXP_LNKCTL, &lnkctl) ||
++		    !(lnkctl & PCI_EXP_LNKCTL_LD))
++			return -EIO;
++	}
++
++	return 0;
++}
++
++static void mt7996_pci_links_enable(struct pci_dev **pdevs,
++				    unsigned long disabled)
++{
++	unsigned int i;
++
++	for_each_set_bit(i, &disabled, BITS_PER_LONG)
++		pcie_capability_clear_word(pci_upstream_bridge(pdevs[i]),
++					   PCI_EXP_LNKCTL, PCI_EXP_LNKCTL_LD);
++}
++
++static int mt7996_pci_link_wait(struct pci_dev *port)
++{
++	u16 lnksta = 0;
++	int err;
++
++	if (!port->link_active_reporting)
++		return 0;
++
++	if (!read_poll_timeout(pcie_capability_read_word, err,
++			       err || (lnksta & PCI_EXP_LNKSTA_DLLLA),
++			       20 * USEC_PER_MSEC,
++			       MT7996_PCI_LINK_WAIT_MS * USEC_PER_MSEC, true,
++			       port, PCI_EXP_LNKSTA, &lnksta) && !err)
++		return 0;
++
++	pci_err(port, "link down after WiFi module reset: status %#x\n",
++		lnksta);
++
++	return -ETIMEDOUT;
++}
++
++static int mt7996_pci_func_wait(struct pci_dev *pdev)
++{
++	u32 expect = pdev->vendor | ((u32)pdev->device << 16);
++	u32 id = 0;
++	int err;
++
++	if (!read_poll_timeout(pci_read_config_dword, err,
++			       !err && id == expect, 20 * USEC_PER_MSEC,
++			       MT7996_PCI_FUNC_WAIT_MS * USEC_PER_MSEC, false,
++			       pdev, PCI_VENDOR_ID, &id))
++		return 0;
++
++	pci_err(pdev, "not ready after WiFi module reset: id %#x\n", id);
++
++	return -ENOTTY;
++}
++
++static int mt7996_pci_reset_pulse(struct mt7996_dev *dev)
++{
++	int ret;
++
++	ret = gpiod_set_value_cansleep(dev->reset_gpio, 1);
++	if (ret)
++		return ret;
++
++	msleep(MT7996_PCI_RESET_ASSERT_MS);
++	ret = gpiod_set_value_cansleep(dev->reset_gpio, 0);
++	msleep(MT7996_PCI_RESET_RELEASE_MS);
++
++	return ret;
++}
++
++static int mt7996_pci_state_load(struct mt7996_dev *dev,
++				 struct pci_dev **pdevs, unsigned int count)
++{
++	unsigned int i;
++	int ret;
++
++	for (i = 0; i < count; i++) {
++		ret = pci_load_saved_state(pdevs[i], dev->pci_state[i]);
++		if (!ret)
++			continue;
++
++		dev_warn(dev->mt76.dev, "no stored config for a WiFi module reset: %d\n",
++			 ret);
++
++		return -EOPNOTSUPP;
++	}
++
++	return 0;
++}
++
++static int mt7996_pci_module_reset(struct mt7996_dev *dev,
++				   struct pci_dev **pdevs, unsigned int count)
++{
++	unsigned long disabled = 0;
++	unsigned int i;
++	int err, ret;
++
++	dev_info(dev->mt76.dev, "reset WiFi module\n");
++
++	/* a link that went down for a failed step still lost the config of
++	 * its function, so each error leaves the bus hung
++	 */
++	err = mt7996_pci_links_disable(pdevs, count, &disabled);
++	if (!err)
++		err = mt7996_pci_reset_pulse(dev);
++	mt7996_pci_links_enable(pdevs, disabled);
++	if (err)
++		return err;
++
++	for (i = 0; i < count; i++) {
++		ret = mt7996_pci_link_wait(pci_upstream_bridge(pdevs[i]));
++		if (ret)
++			err = ret;
++	}
++	if (err)
++		return err;
++
++	msleep(MT7996_PCI_CONFIG_WAIT_MS);
++
++	for (i = 0; i < count; i++) {
++		ret = mt7996_pci_func_wait(pdevs[i]);
++		if (ret) {
++			err = ret;
++			continue;
++		}
++
++		pci_restore_state(pdevs[i]);
++	}
++
++	return err;
 +}
 +
 +int mt7996_pci_chip_reset(struct mt7996_dev *dev)
 +{
-+	int (*module_reset)(struct pci_dev **pdevs, unsigned int count);
-+	bool hung = atomic_read(&dev->mt76.bus_hung);
 +	struct pci_dev *pdevs[ARRAY_SIZE(dev->pci_state)];
-+	unsigned int i, count;
-+	int ret = 0;
++	unsigned int count;
++	int ret;
 +
-+	if (dev->module_reset_absent || !dev_is_pci(dev->mt76.dev))
++	if (!dev->reset_gpio)
 +		return -EOPNOTSUPP;
 +
-+	module_reset = symbol_get(mtk_pcie_wifi_module_reset);
-+	if (!module_reset)
-+		return mt7996_pci_chip_reset_absent(dev, -ENOENT);
-+
 +	count = mt7996_pci_devs_get(dev, pdevs);
-+	for (i = 0; i < count && !ret; i++)
-+		ret = pci_load_saved_state(pdevs[i], dev->pci_state[i]);
++	if (!mt7996_pci_devs_resettable(dev, pdevs, count))
++		return -EOPNOTSUPP;
++
++	/* another config access lock holds a port, and a reset of the PCI
++	 * core saves and restores config under that lock
++	 */
++	ret = mt7996_pci_cfg_lock(pdevs, count);
 +	if (ret) {
-+		symbol_put(mtk_pcie_wifi_module_reset);
-+		return mt7996_pci_chip_reset_absent(dev, ret);
++		dev_warn(dev->mt76.dev, "WiFi module reset busy\n");
++		return ret;
 +	}
++
++	ret = mt7996_pci_state_load(dev, pdevs, count);
++	if (ret)
++		goto unlock;
 +
 +	/* the link goes down, and the core refuses MCU commands while the
 +	 * bus is hung
@@ -385,42 +639,38 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	atomic_set(&dev->mt76.bus_hung, true);
 +	synchronize_rcu();
 +
-+	ret = module_reset(pdevs, count);
-+	symbol_put(mtk_pcie_wifi_module_reset);
-+
-+	switch (ret) {
-+	case 0:
-+		break;
-+	case -ENODEV:
-+	case -EOPNOTSUPP:
-+	case -EINVAL:
-+		/* the export returns these before it touches the hardware */
-+		atomic_set(&dev->mt76.bus_hung, false);
-+		return mt7996_pci_chip_reset_absent(dev, ret);
-+	case -EBUSY:
-+		/* another config access lock holds the root port, and the link
-+		 * keeps its state
-+		 */
-+		atomic_set(&dev->mt76.bus_hung, hung);
-+		dev_warn(dev->mt76.dev, "WiFi module reset busy\n");
-+		return ret;
-+	default:
++	ret = mt7996_pci_module_reset(dev, pdevs, count);
++	if (ret) {
 +		/* the link may stay down, so no access may reach the chip
 +		 * until a later reset succeeds
 +		 */
 +		dev_err(dev->mt76.dev, "WiFi module reset failed: %d\n", ret);
-+		return ret;
++		goto unlock;
 +	}
 +
 +	atomic_set(&dev->mt76.bus_hung, false);
 +
-+	return 0;
++unlock:
++	mt7996_pci_cfg_unlock(pdevs, count);
++
++	return ret;
 +}
 +
  static int mt7996_pci_probe(struct pci_dev *pdev,
  			    const struct pci_device_id *id)
  {
-@@ -198,6 +321,10 @@ static int mt7996_pci_probe(struct pci_d
+@@ -142,6 +495,10 @@ static int mt7996_pci_probe(struct pci_d
+ 		return PTR_ERR(dev);
+ 
+ 	mdev = &dev->mt76;
++	ret = mt7996_pci_reset_gpio_get(dev);
++	if (ret)
++		goto free_device;
++
+ 	mt7996_wfsys_reset(dev);
+ 	hif2 = mt7996_pci_init_hif2(pdev);
+ 	dev->hif2 = hif2;
+@@ -198,6 +555,10 @@ static int mt7996_pci_probe(struct pci_d
  		mt76_wr(dev, MT_PCIE1_MAC_INT_ENABLE, 0xff);
  	}
  
@@ -431,7 +681,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	ret = mt7996_register_device(dev);
  	if (ret)
  		goto free_hif2_irq;
-@@ -238,13 +365,15 @@ static void mt7996_hif_remove(struct pci
+@@ -238,13 +599,15 @@ static void mt7996_hif_remove(struct pci
  
  static void mt7996_pci_remove(struct pci_dev *pdev)
  {
