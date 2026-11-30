@@ -10,21 +10,17 @@ full reset repeats without end.
 A firmware reload first resets the module through the reset GPIO of
 its device node. Without that GPIO, or with another device below a
 port of the module, a reload keeps the WFSYS reset only. The driver
-sets Link Disable on each port for the pulse, because a link that
-drops without it raises a Surprise Down error. The driver stores
-config space of each PCI function at probe, because a function that
-does not answer has no config to save. While a link is down, the
-driver fences register access, keeps TX in reset and refuses MCU
-commands, and the core skips its ring accesses. After the last failed
-try, the driver marks the chip off, so that the next start resets the
-module and starts its radios again. A chip that refuses driver own at
-power-on gets a module reset, because register reads work after that
-reset. A failed module reset leaves a function without its BARs, and
-the PCI core does not write them again at a bind. A bind restores
-config of such a function, and a bind of the main function also
-restores a bound second function. A bind fails if its function does
-not answer or its BAR stays lost. The main function starts without a
-second function in that state.
+sets Link Disable on each port for the pulse because a link that
+drops without it raises a Surprise Down error. It stores config space
+of each PCI function at probe because a function that does not answer
+has no config to save. While a link is down, the driver fences
+register access, keeps TX in reset and refuses MCU commands. If a
+link stays down after the last try, the driver marks the chip off so
+that the next start resets the module again. A chip that refuses
+driver own at power-on also gets a module reset. A failed module
+reset leaves a function without its BARs, so a bind restores the
+stored config of such a function. A bind fails if its function does
+not answer or its BAR stays lost.
 
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
@@ -33,11 +29,11 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  mt76.h          |    5 
  mt7996/init.c   |   27 +-
  mt7996/mac.c    |   72 ++++++-
- mt7996/mmio.c   |   13 +
- mt7996/mt7996.h |    4 
- mt7996/pci.c    |  441 +++++++++++++++++++++++++++++++++++++++++++++-
+ mt7996/mmio.c   |   16 +
+ mt7996/mt7996.h |   10 -
+ mt7996/pci.c    |  459 +++++++++++++++++++++++++++++++++++++++++++++-
  npu.c           |    3 
- 9 files changed, 572 insertions(+), 31 deletions(-)
+ 9 files changed, 594 insertions(+), 36 deletions(-)
 
 --- a/mt7996/init.c
 +++ b/mt7996/init.c
@@ -275,6 +271,16 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (!mt7996_chip_is_fenced(dev) ||
  	    mt7996_reg_in_allowed_window(offset))
  		return false;
+@@ -760,7 +773,8 @@ void mt7996_dual_hif_set_irq_mask(struct
+ 			}
+ 		} else {
+ 			mt76_wr(dev, MT_INT_MASK_CSR, mdev->mmio.irqmask);
+-			mt76_wr(dev, MT_INT1_MASK_CSR, mdev->mmio.irqmask);
++			if (dev->hif2)
++				mt76_wr(dev, MT_INT1_MASK_CSR, mdev->mmio.irqmask);
+ 		}
+ 	}
+ 
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
 @@ -495,6 +495,8 @@ struct mt7996_dev {
@@ -295,6 +301,19 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  irqreturn_t mt7996_irq_handler(int irq, void *dev_instance);
  u64 __mt7996_get_tsf(struct ieee80211_hw *hw, struct mt7996_vif_link *link);
  int mt7996_register_device(struct mt7996_dev *dev);
+@@ -1019,10 +1023,8 @@ static inline void mt7996_irq_enable(str
+ 
+ static inline void mt7996_irq_disable(struct mt7996_dev *dev, u32 mask)
+ {
+-	if (dev->hif2)
+-		mt7996_dual_hif_set_irq_mask(dev, true, mask, 0);
+-	else
+-		mt76_set_irq_mask(&dev->mt76, MT_INT_MASK_CSR, mask, 0);
++	/* the mask helper of the core writes outside the register fence */
++	mt7996_dual_hif_set_irq_mask(dev, true, mask, 0);
+ }
+ 
+ void mt7996_memcpy_fromio(struct mt7996_dev *dev, void *buf, u32 offset,
 --- a/mt7996/pci.c
 +++ b/mt7996/pci.c
 @@ -3,6 +3,9 @@
@@ -334,7 +353,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +
 +	return mt7996_pci_bar_valid(pdev) &&
 +	       !pci_read_config_word(pdev, PCI_COMMAND, &cmd) &&
-+	       (cmd & PCI_COMMAND_MEMORY);
++	       !PCI_POSSIBLE_ERROR(cmd) && (cmd & PCI_COMMAND_MEMORY);
 +}
 +
  static struct mt7996_hif *mt7996_pci_get_hif2(u32 idx)
@@ -353,7 +372,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		val = readl(hif->regs + MT_PCIE_RECOG_ID);
  		val &= MT_PCIE_RECOG_ID_MASK;
  		if (val != idx)
-@@ -102,6 +137,391 @@ static int mt7996_pci_hif2_probe(struct
+@@ -102,6 +137,409 @@ static int mt7996_pci_hif2_probe(struct
  	return 0;
  }
  
@@ -507,8 +526,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +/* a link that goes down without Link Disable raises a Surprise Down error
 + * at its port
 + */
-+static int mt7996_pci_links_disable(struct pci_dev **pdevs, unsigned int count,
-+				    unsigned long *disabled)
++static int mt7996_pci_links_disable(struct pci_dev **pdevs, unsigned int count)
 +{
 +	unsigned int i;
 +
@@ -516,13 +534,6 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +		struct pci_dev *port = pci_upstream_bridge(pdevs[i]);
 +		u16 lnkctl;
 +
-+		if (pcie_capability_read_word(port, PCI_EXP_LNKCTL, &lnkctl))
-+			return -EIO;
-+
-+		if (lnkctl & PCI_EXP_LNKCTL_LD)
-+			continue;
-+
-+		__set_bit(i, disabled);
 +		if (pcie_capability_set_word(port, PCI_EXP_LNKCTL,
 +					     PCI_EXP_LNKCTL_LD) ||
 +		    pcie_capability_read_word(port, PCI_EXP_LNKCTL, &lnkctl) ||
@@ -533,14 +544,29 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	return 0;
 +}
 +
-+static void mt7996_pci_links_enable(struct pci_dev **pdevs,
-+				    unsigned long disabled)
++/* each port, so that a later reset also enables a link that an earlier one
++ * left disabled
++ */
++static int mt7996_pci_links_enable(struct pci_dev **pdevs, unsigned int count)
 +{
 +	unsigned int i;
++	int ret = 0;
 +
-+	for_each_set_bit(i, &disabled, BITS_PER_LONG)
-+		pcie_capability_clear_word(pci_upstream_bridge(pdevs[i]),
-+					   PCI_EXP_LNKCTL, PCI_EXP_LNKCTL_LD);
++	for (i = 0; i < count; i++) {
++		struct pci_dev *port = pci_upstream_bridge(pdevs[i]);
++		u16 lnkctl;
++
++		if (!pcie_capability_clear_word(port, PCI_EXP_LNKCTL,
++						PCI_EXP_LNKCTL_LD) &&
++		    !pcie_capability_read_word(port, PCI_EXP_LNKCTL, &lnkctl) &&
++		    !(lnkctl & PCI_EXP_LNKCTL_LD))
++			continue;
++
++		pci_err(port, "link not enabled after WiFi module reset\n");
++		ret = -EIO;
++	}
++
++	return ret;
 +}
 +
 +static int mt7996_pci_link_wait(struct pci_dev *port)
@@ -619,7 +645,6 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +static int mt7996_pci_module_reset(struct mt7996_dev *dev,
 +				   struct pci_dev **pdevs, unsigned int count)
 +{
-+	unsigned long disabled = 0;
 +	unsigned int i;
 +	int err, ret;
 +
@@ -628,10 +653,12 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	/* a link that went down for a failed step still lost the config of
 +	 * its function, so each error leaves the bus hung
 +	 */
-+	err = mt7996_pci_links_disable(pdevs, count, &disabled);
++	err = mt7996_pci_links_disable(pdevs, count);
 +	if (!err)
 +		err = mt7996_pci_reset_pulse(dev);
-+	mt7996_pci_links_enable(pdevs, disabled);
++	ret = mt7996_pci_links_enable(pdevs, count);
++	if (!err)
++		err = ret;
 +	if (err)
 +		return err;
 +
@@ -652,7 +679,13 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +			continue;
 +		}
 +
++		/* pci_restore_state() does not report a write that fails */
 +		pci_restore_state(pdevs[i]);
++		if (mt7996_pci_mem_decoded(pdevs[i]))
++			continue;
++
++		pci_err(pdevs[i], "config not restored after WiFi module reset\n");
++		err = -EIO;
 +	}
 +
 +	return err;
@@ -729,12 +762,16 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	return -EIO;
 +}
 +
-+/* a second function can stay bound while the main function binds again */
++/* a second function can stay bound while the main function binds again; an
++ * unbind of it holds its device lock and waits for the end of this iteration
++ */
 +static int mt7996_pci_hif2_recover(struct device *dev, void *data)
 +{
 +	struct pci_dev *pdev = to_pci_dev(dev);
 +
-+	pci_dev_lock(pdev);
++	if (!pci_dev_trylock(pdev))
++		return 0;
++
 +	if (dev->driver == &mt7996_hif_driver.driver)
 +		mt7996_pci_config_recover(pdev);
 +	pci_dev_unlock(pdev);
@@ -745,7 +782,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static int mt7996_pci_probe(struct pci_dev *pdev,
  			    const struct pci_device_id *id)
  {
-@@ -111,6 +531,10 @@ static int mt7996_pci_probe(struct pci_d
+@@ -111,6 +549,10 @@ static int mt7996_pci_probe(struct pci_d
  	int irq, hif2_irq, ret;
  	struct mt76_dev *mdev;
  
@@ -756,7 +793,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	ret = pcim_enable_device(pdev);
  	if (ret)
  		return ret;
-@@ -136,12 +560,21 @@ static int mt7996_pci_probe(struct pci_d
+@@ -136,12 +578,21 @@ static int mt7996_pci_probe(struct pci_d
  	    id->device == MT7990_DEVICE_ID_2)
  		return mt7996_pci_hif2_probe(pdev);
  
@@ -778,7 +815,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mt7996_wfsys_reset(dev);
  	hif2 = mt7996_pci_init_hif2(pdev);
  	dev->hif2 = hif2;
-@@ -198,6 +631,10 @@ static int mt7996_pci_probe(struct pci_d
+@@ -198,6 +649,10 @@ static int mt7996_pci_probe(struct pci_d
  		mt76_wr(dev, MT_PCIE1_MAC_INT_ENABLE, 0xff);
  	}
  
@@ -789,7 +826,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	ret = mt7996_register_device(dev);
  	if (ret)
  		goto free_hif2_irq;
-@@ -238,13 +675,15 @@ static void mt7996_hif_remove(struct pci
+@@ -238,13 +693,15 @@ static void mt7996_hif_remove(struct pci
  
  static void mt7996_pci_remove(struct pci_dev *pdev)
  {
