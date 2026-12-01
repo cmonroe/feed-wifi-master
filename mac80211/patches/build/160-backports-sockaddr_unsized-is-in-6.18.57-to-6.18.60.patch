@@ -1,5 +1,6 @@
 Linux 6.18.57 backported struct sockaddr_unsized to include/linux/socket.h,
-so only define it for older kernels.
+and Linux 6.18.61 reverted that backport. Define it for each kernel before
+6.19 that does not have it: all but 6.18.57 to 6.18.60.
 
 --- a/backport-include/linux/socket.h
 +++ b/backport-include/linux/socket.h
@@ -8,7 +9,7 @@ so only define it for older kernels.
  #endif
  
 -#if LINUX_VERSION_IS_LESS(6,19,0)
-+#if LINUX_VERSION_IS_LESS(6,18,57)
++#if LINUX_VERSION_IS_LESS(6,19,0) && !LINUX_VERSION_IN_RANGE(6,18,57, 6,18,61)
  /**
   * struct sockaddr_unsized - Unspecified size sockaddr for callbacks
   * @sa_family: Address family (AF_UNIX, AF_INET, AF_INET6, etc.)
@@ -17,7 +18,7 @@ so only define it for older kernels.
  	char			sa_data[];	/* flexible address data */
  };
 -#endif /* < 6.19 */
-+#endif /* < 6.18.57 */
++#endif /* < 6.19, not 6.18.57 to 6.18.60 */
  
  #ifndef __sockaddr_check_size
  #define __sockaddr_check_size(size)	\
