@@ -85,7 +85,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		     0 : mt76_connac_spe_idx(mphy->antenna_mask);
  
  	return mt7915_mcu_set_fixed_rate_ctrl(dev, vif, sta, &msta->wcid,
-@@ -3748,7 +3748,7 @@ int mt7915_mcu_set_txpower_sku(struct mt
+@@ -3742,7 +3742,7 @@ int mt7915_mcu_set_txpower_sku(struct mt
  	skb_put_data(skb, &hdr, sizeof(hdr));
  	skb_put_data(skb, &la.cck, len[SKU_CCK]);
  
@@ -94,7 +94,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	    !mt7915_get_psd_country(dev->mt76.alpha2)) {
  		switch (mphy->chandef.width) {
  		case NL80211_CHAN_WIDTH_20:
-@@ -3800,7 +3800,7 @@ int mt7915_mcu_set_txpower_sku(struct mt
+@@ -3794,7 +3794,7 @@ int mt7915_mcu_set_txpower_sku(struct mt
  	skb_put_data(skb, &hdr, sizeof(hdr));
  	skb_put_data(skb, &la.path.cck, sizeof(la.path.cck));
  
@@ -167,7 +167,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	NUM_MTK_VENDOR_ATTRS_TXPOWER_CTRL,
 --- a/mt7915/mtk_debugfs.c
 +++ b/mt7915/mtk_debugfs.c
-@@ -3901,7 +3901,7 @@ int mt7915_mtk_init_debugfs(struct mt791
+@@ -3910,7 +3910,7 @@ int mt7915_mtk_init_debugfs(struct mt791
  			    &fops_txpower_level);
  
  	debugfs_create_u8("sku_disable", 0600, dir, &dev->dbg.sku_disable);

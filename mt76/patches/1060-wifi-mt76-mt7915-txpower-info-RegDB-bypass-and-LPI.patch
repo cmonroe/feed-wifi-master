@@ -40,7 +40,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7915/debugfs.c
 +++ b/mt7915/debugfs.c
-@@ -987,10 +987,16 @@ mt7915_rate_txpower_get(struct file *fil
+@@ -983,10 +983,16 @@ mt7915_rate_txpower_get(struct file *fil
  {
  	struct mt7915_phy *phy = file->private_data;
  	struct mt7915_dev *dev = phy->dev;
@@ -58,7 +58,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	ssize_t ret;
  	char *buf;
  	u32 reg;
-@@ -1049,11 +1055,38 @@ mt7915_rate_txpower_get(struct file *fil
+@@ -1045,11 +1051,38 @@ mt7915_rate_txpower_get(struct file *fil
  	len += scnprintf(buf + len, sz - len, "BW160/");
  	mt7915_txpower_puts(HE_RU2x996, 17);
  
@@ -101,7 +101,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	ret = simple_read_from_buffer(user_buf, count, ppos, buf, len);
  
-@@ -1228,6 +1261,96 @@ mt7915_txpower_path_show(struct seq_file
+@@ -1224,6 +1257,96 @@ mt7915_txpower_path_show(struct seq_file
  DEFINE_SHOW_ATTRIBUTE(mt7915_txpower_path);
  
  static int
@@ -198,7 +198,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  mt7915_twt_stats(struct seq_file *s, void *data)
  {
  	struct mt7915_dev *dev = dev_get_drvdata(s->private);
-@@ -1315,6 +1438,8 @@ int mt7915_init_debugfs(struct mt7915_ph
+@@ -1311,6 +1434,8 @@ int mt7915_init_debugfs(struct mt7915_ph
  			    &mt7915_txpower_fops);
  	debugfs_create_file("txpower_path", 0400, dir, phy,
  			    &mt7915_txpower_path_fops);
@@ -219,7 +219,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	return mt7915_mcu_set_fixed_rate_ctrl(dev, vif, sta, &msta->wcid,
  					      &spe_idx, RATE_PARAM_SPE_UPDATE);
-@@ -3693,6 +3694,22 @@ mt7915_update_txpower(struct mt7915_phy
+@@ -3687,6 +3688,22 @@ mt7915_update_txpower(struct mt7915_phy
  		mphy->txpower_cur = e2p_power_limit;
  }
  
@@ -242,7 +242,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int mt7915_mcu_set_txpower_sku(struct mt7915_phy *phy)
  {
  #define TX_POWER_LIMIT_TABLE_RATE	0
-@@ -3723,14 +3740,37 @@ int mt7915_mcu_set_txpower_sku(struct mt
+@@ -3717,14 +3734,37 @@ int mt7915_mcu_set_txpower_sku(struct mt
  		mt7915_update_txpower(phy, tx_power);
  		return 0;
  	}
@@ -282,7 +282,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	skb_put_data(skb, &la.mcs[0], len[SKU_HT_BW20]);
  	skb_put_data(skb, &la.mcs[1], len[SKU_HT_BW40]);
  
-@@ -3759,8 +3799,34 @@ int mt7915_mcu_set_txpower_sku(struct mt
+@@ -3753,8 +3793,34 @@ int mt7915_mcu_set_txpower_sku(struct mt
  	hdr.limit_type = TX_POWER_LIMIT_TABLE_PATH;
  	skb_put_data(skb, &hdr, sizeof(hdr));
  	skb_put_data(skb, &la.path.cck, sizeof(la.path.cck));
@@ -319,7 +319,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	/* HT20 and HT40 */
  	skb_put_data(skb, &la.path.ru[3], sizeof(la.path.ru[3]));
-@@ -3837,6 +3903,12 @@ int mt7915_mcu_get_txpower_sku(struct mt
+@@ -3831,6 +3897,12 @@ int mt7915_mcu_get_txpower_sku(struct mt
  			return -EINVAL;
  		}
  		memcpy(txpower, skb->data + 4, len);
@@ -332,7 +332,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  
  	dev_kfree_skb(skb);
-@@ -3844,6 +3916,21 @@ int mt7915_mcu_get_txpower_sku(struct mt
+@@ -3838,6 +3910,21 @@ int mt7915_mcu_get_txpower_sku(struct mt
  	return 0;
  }
  
@@ -467,7 +467,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static void
 --- a/mt7915/mt7915.h
 +++ b/mt7915/mt7915.h
-@@ -733,6 +733,7 @@ int mt7915_mmio_wed_init(struct mt7915_d
+@@ -735,6 +735,7 @@ int mt7915_mmio_wed_init(struct mt7915_d
  void mt7915_vendor_register(struct mt7915_phy *phy);
  #endif
  
@@ -477,7 +477,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int mt7915_mcu_ipi_hist_ctrl(struct mt7915_phy *phy, void *data, u8 cmd, bool wait_resp);
 --- a/mt7915/mtk_debugfs.c
 +++ b/mt7915/mtk_debugfs.c
-@@ -3876,6 +3876,7 @@ int mt7915_mtk_init_debugfs(struct mt791
+@@ -3885,6 +3885,7 @@ int mt7915_mtk_init_debugfs(struct mt791
  			    &fops_txpower_level);
  
  	debugfs_create_u8("sku_disable", 0600, dir, &dev->dbg.sku_disable);

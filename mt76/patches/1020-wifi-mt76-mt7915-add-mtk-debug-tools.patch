@@ -8,6 +8,11 @@ WTBL/PLE/PSE/AGG/MIB/DMA state and WM firmware internals
 (mtk_debugfs.c), firmware log v2 and packet-log-to-host support, and
 assorted debug knobs.
 
+The debug level file refuses a module index outside the firmware
+table, because the firmware does not bound the index. The binary log
+state stays in its own mask, so the WM log mask holds firmware log
+bits only.
+
 Squash of the following MediaTek commits:
 - wifi: mt76: mt7915: add mtk internal debug tools for mt76
   (Shayne Chen, 2022-06-22)
@@ -26,18 +31,18 @@ Squash of the following MediaTek commits:
  mt76_connac_mcu.c     |   15 
  mt76_connac_mcu.h     |    8 
  mt7915/Makefile       |    2 
- mt7915/debugfs.c      |   78 +
- mt7915/mac.c          |   23
- mt7915/main.c         |    1
- mt7915/mcu.c          |   79
+ mt7915/debugfs.c      |   74 
+ mt7915/mac.c          |   23 
+ mt7915/main.c         |    1 
+ mt7915/mcu.c          |   73 
  mt7915/mcu.h          |    4 
  mt7915/mt7915.h       |   59 
  mt7915/mt7915_debug.h | 1442 ++++++++++++++++++
- mt7915/mtk_debugfs.c  | 3844 ++++++++++++++++++++++++++++++++++++++++++++++++++
+ mt7915/mtk_debugfs.c  | 3853 ++++++++++++++++++++++++++++++++++++++++++++++++++
  mt7915/mtk_mcu.c      |   51 
  mt7915/soc.c          |    7 
  tools/fwlog.c         |   45 
- 15 files changed, 5639 insertions(+), 22 deletions(-)
+ 15 files changed, 5638 insertions(+), 22 deletions(-)
 
 --- a/mt76_connac_mcu.h
 +++ b/mt76_connac_mcu.h
@@ -107,19 +112,7 @@ Squash of the following MediaTek commits:
  
  	ret = mt7915_mcu_fw_debug_set(dev, MCU_FW_LOG_WM, false);
  	if (ret)
-@@ -534,7 +540,11 @@ mt7915_fw_debug_wm_get(void *data, u64 *
- {
- 	struct mt7915_dev *dev = data;
- 
-+#ifdef MTK_DEBUG
-+	*val = dev->fw.debug_wm & ~BIT(7);
-+#else
- 	*val = dev->fw.debug_wm;
-+#endif
- 
- 	return 0;
- }
-@@ -603,16 +613,30 @@ mt7915_fw_debug_bin_set(void *data, u64
+@@ -603,16 +609,30 @@ mt7915_fw_debug_bin_set(void *data, u64
  	};
  	struct mt7915_dev *dev = data;
  
@@ -153,7 +146,7 @@ Squash of the following MediaTek commits:
  	return mt7915_fw_debug_wm_set(dev, dev->fw.debug_wm);
  }
  
-@@ -1309,6 +1333,11 @@ int mt7915_init_debugfs(struct mt7915_ph
+@@ -1309,6 +1329,11 @@ int mt7915_init_debugfs(struct mt7915_ph
  	if (!ext_phy)
  		dev->debugfs_dir = dir;
  
@@ -165,7 +158,7 @@ Squash of the following MediaTek commits:
  	return 0;
  }
  
-@@ -1321,6 +1350,12 @@ mt7915_debugfs_write_fwlog(struct mt7915
+@@ -1321,6 +1346,12 @@ mt7915_debugfs_write_fwlog(struct mt7915
  	void *dest;
  
  	spin_lock_irqsave(&lock, flags);
@@ -178,7 +171,7 @@ Squash of the following MediaTek commits:
  	dest = relay_reserve(dev->relay_fwlog, hdrlen + len + 4);
  	if (dest) {
  		*(u32 *)dest = hdrlen + len;
-@@ -1349,17 +1384,50 @@ void mt7915_debugfs_rx_fw_monitor(struct
+@@ -1349,17 +1380,50 @@ void mt7915_debugfs_rx_fw_monitor(struct
  		.msg_type = cpu_to_le16(PKT_TYPE_RX_FW_MONITOR),
  	};
  
@@ -202,7 +195,7 @@ Squash of the following MediaTek commits:
  
 +#ifdef MTK_DEBUG
 +	/* old magic num */
-+	if (!(dev->fw.debug_wm & BIT(7))) {
++	if (!(dev->fw.debug_bin & BIT(3))) {
 +		hdr.timestamp = mt76_rr(dev, MT_LPON_FRCR(0));
 +		hdr.len = *(__le16 *)data;
 +		mt7915_debugfs_write_fwlog(dev, &hdr, sizeof(hdr), data, len);
@@ -332,20 +325,7 @@ Squash of the following MediaTek commits:
  
  	mt76_clear(dev, MT_CPU_UTIL_CTRL, BIT(0));
  	mt76_wr(dev, MT_DIC_CMD_REG_CMD, BIT(2) | BIT(13) |
-@@ -2408,6 +2416,12 @@ int mt7915_mcu_fw_debug_set(struct mt791
- 	mt76_wr(dev, MT_MCU_WM_CIRQ_IRQ_MASK_CLR_ADDR, BIT(5));
- 	mt76_wr(dev, MT_MCU_WM_CIRQ_IRQ_SOFT_ADDR, BIT(5));
- 
-+#ifdef MTK_DEBUG
-+	if (dev->fw.debug_bin & BIT(3))
-+		/* use bit 7 to indicate v2 magic number */
-+		dev->fw.debug_wm |= BIT(7);
-+#endif
-+
- 	return 0;
- }
- 
-@@ -2585,7 +2599,10 @@ static int mt7915_red_set_watermark(stru
+@@ -2585,7 +2593,10 @@ static int mt7915_red_set_watermark(stru
  				 sizeof(req), false);
  }
  
@@ -357,7 +337,7 @@ Squash of the following MediaTek commits:
  {
  #define RED_DISABLE		0
  #define RED_BY_WA_ENABLE	2
-@@ -3861,7 +3878,9 @@ int mt7915_mcu_set_sku_en(struct mt7915_
+@@ -3861,7 +3872,9 @@ int mt7915_mcu_set_sku_en(struct mt7915_
  	};
  	int ret;
  
@@ -368,7 +348,7 @@ Squash of the following MediaTek commits:
  	req.format_id = TX_POWER_LIMIT_ENABLE;
  
  	ret = mt76_mcu_send_msg(&dev->mt76,
-@@ -3870,7 +3889,7 @@ int mt7915_mcu_set_sku_en(struct mt7915_
+@@ -3870,7 +3883,7 @@ int mt7915_mcu_set_sku_en(struct mt7915_
  	if (ret)
  		return ret;
  
@@ -377,7 +357,7 @@ Squash of the following MediaTek commits:
  	req.format_id = TX_POWER_LIMIT_PATH_ENABLE;
  
  	return mt76_mcu_send_msg(&dev->mt76,
-@@ -4070,8 +4089,7 @@ int mt7915_mcu_set_txbf(struct mt7915_de
+@@ -4070,8 +4083,7 @@ int mt7915_mcu_set_txbf(struct mt7915_de
  				 sizeof(req), true);
  }
  
@@ -387,7 +367,7 @@ Squash of the following MediaTek commits:
  {
  	struct mt7915_dev *dev = phy->dev;
  	struct mt7915_mcu_sr_ctrl req = {
-@@ -4696,6 +4714,23 @@ int mt7915_mcu_wed_wa_tx_stats(struct mt
+@@ -4696,6 +4708,23 @@ int mt7915_mcu_wed_wa_tx_stats(struct mt
  				 MT76_MCU_CMD_READ, &req, len, false);
  }
  
@@ -411,7 +391,7 @@ Squash of the following MediaTek commits:
  int mt7915_mcu_rf_regval(struct mt7915_dev *dev, u32 regidx, u32 *val, bool set)
  {
  	struct {
-@@ -4730,3 +4765,37 @@ int mt7915_mcu_rf_regval(struct mt7915_d
+@@ -4730,3 +4759,37 @@ int mt7915_mcu_rf_regval(struct mt7915_d
  
  	return 0;
  }
@@ -1996,7 +1976,7 @@ Squash of the following MediaTek commits:
 +#endif
 --- /dev/null
 +++ b/mt7915/mtk_debugfs.c
-@@ -0,0 +1,3844 @@
+@@ -0,0 +1,3853 @@
 +#include<linux/inet.h>
 +#include "mt7915.h"
 +#include "mt7915_debug.h"
@@ -2117,6 +2097,15 @@ Squash of the following MediaTek commits:
 +mt7915_fw_debug_module_set(void *data, u64 module)
 +{
 +	struct mt7915_dev *dev = data;
++	u32 last = is_mt7915(&dev->mt76) ? 0x4e : 0x52;
++	bool all = module <= U32_MAX &&
++		   (module & GENMASK(23, 0)) == GENMASK(23, 0);
++
++	/* the firmware does not bound the index of its level table, and an
++	 * index whose low 24 bits are all set selects every module
++	 */
++	if (module > last && !all)
++		return -EINVAL;
 +
 +	dev->dbg.fw_dbg_module = module;
 +	return 0;

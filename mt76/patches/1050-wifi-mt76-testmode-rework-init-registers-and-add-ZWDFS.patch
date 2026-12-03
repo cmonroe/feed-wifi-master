@@ -7,38 +7,33 @@ register backup/restore list for ATE mode, plus ZWDFS validation
 (background chain parking on an operator-selected channel) and IPI
 histogram sampling with channel load reporting.
 
+The background chain starts only on a radio that offers background
+radar, and never on a chain that normal operation owns. A refused or
+failed start fails the command, and testmode exit stops the chain
+and the IPI work. The RX counter query runs only while testmode is
+active, because it clears MIB counters that the MAC work reads.
+
 Squash of the following MediaTek commits:
 - wifi: mt76: testmode: rework testmode init registers
   (Shayne Chen, 2022-06-06)
 - wifi: mt76: testmode: add ZWDFS test mode support
   (StanleyYP Wang, 2022-10-27)
 ---
- mac80211.c        |    3
- mt76.h            |   14 ++
- mt76_connac_mcu.h |    3
- mt7915/mcu.h      |   47 +++++++
- mt7915/mmio.c     |    2
- mt7915/regs.h     |   18 ++
- mt7915/testmode.c |  422 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++----
- mt7915/testmode.h |   28 ++++
- testmode.c        |   31 ++++
- testmode.h        |   48 +++++++
- mt7915/mcu.c      |   66 +++++++++
- mt7915/mt7915.h   |    3
  mac80211.c        |    3 
  mt76.h            |   14 +
  mt76_connac_mcu.h |    3 
- mt7915/mcu.c      |   66 ++++++++
+ mt7915/main.c     |    3 
+ mt7915/mcu.c      |   66 +++++++
  mt7915/mcu.h      |   47 +++++
  mt7915/mmio.c     |    2 
- mt7915/mt7915.h   |    3 
- mt7915/regs.h     |   18 ++
- mt7915/testmode.c |  429 ++++++++++++++++++++++++++++++++++++++++++++++++++----
+ mt7915/mt7915.h   |    5 
+ mt7915/regs.h     |   18 +
+ mt7915/testmode.c |  501 ++++++++++++++++++++++++++++++++++++++++++++++++++----
  mt7915/testmode.h |   28 +++
  testmode.c        |   31 +++
- testmode.h        |   48 ++++++
+ testmode.h        |   48 +++++
  tools/fields.c    |   22 ++
- 13 files changed, 678 insertions(+), 36 deletions(-)
+ 14 files changed, 750 insertions(+), 41 deletions(-)
 
 --- a/mac80211.c
 +++ b/mac80211.c
@@ -304,7 +299,7 @@ Squash of the following MediaTek commits:
  mt7915_tm_set_slot_time(struct mt7915_phy *phy, u8 slot_time, u8 sifs)
  {
  	struct mt7915_dev *dev = phy->dev;
-@@ -167,6 +194,279 @@ mt7915_tm_set_tam_arb(struct mt7915_phy
+@@ -167,6 +194,318 @@ mt7915_tm_set_tam_arb(struct mt7915_phy
  	return mt7915_mcu_set_muru_ctrl(dev, MURU_SET_ARB_OP_MODE, op_mode);
  }
  
@@ -349,6 +344,30 @@ Squash of the following MediaTek commits:
 +	return first_control + offset;
 +}
 +
++static bool
++mt7915_tm_offchan_owned(struct mt7915_phy *phy)
++{
++	struct mt7915_dev *dev = phy->dev;
++
++	return dev->rdd2_phy == phy && phy->test.offchan_chandef.chan;
++}
++
++static int
++mt7915_tm_offchan_stop(struct mt7915_phy *phy)
++{
++	struct mt7915_dev *dev = phy->dev;
++	int ret;
++
++	ret = mt7915_mcu_rdd_background_enable(phy, NULL);
++	if (ret)
++		return ret;
++
++	dev->rdd2_phy = NULL;
++	memset(&phy->test.offchan_chandef, 0, sizeof(phy->test.offchan_chandef));
++
++	return 0;
++}
++
 +static int
 +mt7915_tm_set_offchan(struct mt7915_phy *phy, bool no_center)
 +{
@@ -372,6 +391,17 @@ Squash of the following MediaTek commits:
 +	if (!mphy->cap.has_5ghz || !freq) {
 +		ret = -EINVAL;
 +		dev_info(dev->mt76.dev, "Failed to set offchan (invalid band or channel)!\n");
++		goto out;
++	}
++
++	if (!wiphy_ext_feature_isset(hw->wiphy,
++				     NL80211_EXT_FEATURE_RADAR_BACKGROUND)) {
++		ret = -EOPNOTSUPP;
++		goto out;
++	}
++
++	if (dev->rdd2_phy && !mt7915_tm_offchan_owned(phy)) {
++		ret = -EBUSY;
 +		goto out;
 +	}
 +
@@ -399,10 +429,14 @@ Squash of the following MediaTek commits:
 +
 +	ret = mt7915_mcu_rdd_background_enable(phy, &chandef);
 +
-+	if (ret)
-+		goto out;
-+
++	/* a partial start stays owned until a stop succeeds */
 +	dev->rdd2_phy = phy;
++	phy->test.offchan_chandef = chandef;
++	if (ret) {
++		mt7915_tm_offchan_stop(phy);
++		goto out;
++	}
++
 +	dev->rdd2_chandef = chandef;
 +
 +	return ret;
@@ -584,7 +618,7 @@ Squash of the following MediaTek commits:
  static int
  mt7915_tm_set_wmm_qid(struct mt7915_phy *phy, u8 qid, u8 aifs, u8 cw_min,
  		      u16 cw_max, u16 txop)
-@@ -336,7 +636,7 @@ mt7915_tm_reg_backup_restore(struct mt79
+@@ -336,7 +675,7 @@ mt7915_tm_reg_backup_restore(struct mt79
  {
  	int n_regs = ARRAY_SIZE(reg_backup_list);
  	struct mt7915_dev *dev = phy->dev;
@@ -593,7 +627,7 @@ Squash of the following MediaTek commits:
  	u8 band = phy->mt76->band_idx;
  	int i;
  
-@@ -349,18 +649,28 @@ mt7915_tm_reg_backup_restore(struct mt79
+@@ -349,18 +688,28 @@ mt7915_tm_reg_backup_restore(struct mt79
  	REG_BAND(reg_backup_list[6], AGG_MRCR);
  	REG_BAND(reg_backup_list[7], TMAC_TFCR0);
  	REG_BAND(reg_backup_list[8], TMAC_TCR0);
@@ -632,7 +666,7 @@ Squash of the following MediaTek commits:
  		return;
  	}
  
-@@ -380,8 +690,13 @@ mt7915_tm_reg_backup_restore(struct mt79
+@@ -380,8 +729,13 @@ mt7915_tm_reg_backup_restore(struct mt79
  		   MT_AGG_PCR0_BW40_PROT | MT_AGG_PCR0_BW80_PROT);
  	mt76_set(dev, MT_AGG_PCR0(band, 0), MT_AGG_PCR0_PTA_WIN_DIS);
  
@@ -648,7 +682,7 @@ Squash of the following MediaTek commits:
  
  	mt76_clear(dev, MT_AGG_MRCR(band), MT_AGG_MRCR_BAR_CNT_LIMIT |
  		   MT_AGG_MRCR_LAST_RTS_CTS_RN | MT_AGG_MRCR_RTS_FAIL_LIMIT |
-@@ -394,10 +709,19 @@ mt7915_tm_reg_backup_restore(struct mt79
+@@ -394,10 +748,19 @@ mt7915_tm_reg_backup_restore(struct mt79
  
  	mt76_wr(dev, MT_TMAC_TFCR0(band), 0);
  	mt76_clear(dev, MT_TMAC_TCR0(band), MT_TMAC_TCR0_TBTT_STOP_CTRL);
@@ -668,7 +702,7 @@ Squash of the following MediaTek commits:
  }
  
  static void
-@@ -419,8 +743,12 @@ mt7915_tm_init(struct mt7915_phy *phy, b
+@@ -419,8 +782,20 @@ mt7915_tm_init(struct mt7915_phy *phy, b
  	state = en ? CONN_STATE_PORT_SECURE : CONN_STATE_DISCONNECT;
  	mt7915_mcu_add_sta(dev, phy->monitor_vif, NULL, state, true);
  
@@ -678,10 +712,18 @@ Squash of the following MediaTek commits:
  		mt7915_tm_set_tam_arb(phy, en, 0);
 +	else
 +		INIT_DELAYED_WORK(&phy->ipi_work, mt7915_tm_ipi_work);
++
++	if (en)
++		return;
++
++	cancel_delayed_work_sync(&phy->ipi_work);
++
++	if (mt7915_tm_offchan_owned(phy))
++		mt7915_tm_offchan_stop(phy);
  }
  
  static void
-@@ -481,18 +809,63 @@ mt7915_tm_set_tx_frames(struct mt7915_ph
+@@ -481,18 +856,63 @@ mt7915_tm_set_tx_frames(struct mt7915_ph
  	mt7915_tm_set_trx(phy, TM_MAC_TX, en);
  }
  
@@ -748,22 +790,76 @@ Squash of the following MediaTek commits:
  		mt7915_tm_set_trx(phy, TM_MAC_RX_RXV, en);
  	}
  }
-@@ -644,6 +1017,14 @@ mt7915_tm_update_params(struct mt7915_ph
+@@ -634,16 +1054,34 @@ out:
+ 				 sizeof(req), true);
+ }
+ 
+-static void
++static int
+ mt7915_tm_update_params(struct mt7915_phy *phy, u32 changed)
+ {
+ 	struct mt76_testmode_data *td = &phy->mt76->test;
+ 	bool en = phy->mt76->test.state != MT76_TM_STATE_OFF;
++	int ret;
+ 
+ 	if (changed & BIT(TM_CHANGED_FREQ_OFFSET))
  		mt7915_tm_set_freq_offset(phy, en, en ? td->freq_offset : 0);
  	if (changed & BIT(TM_CHANGED_TXPOWER))
  		mt7915_tm_set_tx_power(phy);
-+	if ((changed & BIT(TM_CHANGED_OFF_CHAN_CH)) &&
-+	    (changed & BIT(TM_CHANGED_OFF_CHAN_BW)))
-+		mt7915_tm_set_offchan(phy, !(changed & BIT(TM_CHANGED_OFF_CHAN_CENTER_CH)));
++	/* the exit does not start again what mt7915_tm_init() stopped */
++	if (!en)
++		return 0;
++	/* a refused request leaves channel 0 and is not sent again */
++	if (td->offchan_ch && (changed & BIT(TM_CHANGED_OFF_CHAN_CH)) &&
++	    (changed & BIT(TM_CHANGED_OFF_CHAN_BW))) {
++		ret = mt7915_tm_set_offchan(phy, !(changed & BIT(TM_CHANGED_OFF_CHAN_CENTER_CH)));
++		if (ret)
++			return ret;
++	}
 +	if ((changed & BIT(TM_CHANGED_IPI_THRESHOLD)) &&
 +	    (changed & BIT(TM_CHANGED_IPI_PERIOD)))
 +		mt7915_tm_set_ipi(phy);
 +	if (changed & BIT(TM_CHANGED_IPI_RESET))
 +		mt7915_tm_reset_ipi(phy);
++
++	return 0;
  }
  
  static int
-@@ -720,12 +1101,8 @@ static int
+@@ -652,6 +1090,7 @@ mt7915_tm_set_state(struct mt76_phy *mph
+ 	struct mt76_testmode_data *td = &mphy->test;
+ 	struct mt7915_phy *phy = mphy->priv;
+ 	enum mt76_testmode_state prev_state = td->state;
++	int ret = 0;
+ 
+ 	/* mac80211 adds no virtual monitor while another interface is up */
+ 	if (prev_state == MT76_TM_STATE_OFF && !phy->monitor_vif)
+@@ -686,10 +1125,12 @@ mt7915_tm_set_state(struct mt76_phy *mph
+ 				changed |= BIT(i);
+ 		}
+ 
+-		mt7915_tm_update_params(phy, changed);
++		ret = mt7915_tm_update_params(phy, changed);
++		if (ret)
++			mt7915_tm_set_state(mphy, MT76_TM_STATE_OFF);
+ 	}
+ 
+-	return 0;
++	return ret;
+ }
+ 
+ static int
+@@ -715,21 +1156,15 @@ mt7915_tm_set_params(struct mt76_phy *mp
+ 			changed |= BIT(i);
+ 	}
+ 
+-	mt7915_tm_update_params(phy, changed);
+-
+-	return 0;
++	return mt7915_tm_update_params(phy, changed);
+ }
+ 
+ static int
  mt7915_tm_dump_stats(struct mt76_phy *mphy, struct sk_buff *msg)
  {
  	struct mt7915_phy *phy = mphy->priv;
@@ -776,7 +872,7 @@ Squash of the following MediaTek commits:
  
  	rx = nla_nest_start(msg, MT76_TM_STATS_ATTR_LAST_RX);
  	if (!rx)
-@@ -769,15 +1146,7 @@ mt7915_tm_dump_stats(struct mt76_phy *mp
+@@ -773,15 +1208,11 @@ mt7915_tm_dump_stats(struct mt76_phy *mp
  
  	nla_nest_end(msg, rx);
  
@@ -787,7 +883,10 @@ Squash of the following MediaTek commits:
 -	q = phy->mt76->band_idx ? MT_RXQ_BAND1 : MT_RXQ_MAIN;
 -	mphy->test.rx_stats.packets[q] += fcs_err;
 -	mphy->test.rx_stats.fcs_error[q] += fcs_err;
--
++	/* the firmware query clears MIB counters that the MAC work reads */
++	if (mphy->test.state == MT76_TM_STATE_OFF)
++		return 0;
+ 
 -	return 0;
 +	return mt7915_tm_get_rx_stats(phy, false);
  }
@@ -1006,7 +1105,7 @@ Squash of the following MediaTek commits:
  #endif
 --- a/mt7915/mcu.c
 +++ b/mt7915/mcu.c
-@@ -2959,6 +2959,7 @@ mt7915_mcu_background_chain_ctrl(struct
+@@ -2953,6 +2953,7 @@ mt7915_mcu_background_chain_ctrl(struct
  		req.monitor_chan = chandef->chan->hw_value;
  		req.monitor_central_chan =
  			ieee80211_frequency_to_channel(chandef->center_freq1);
@@ -1014,7 +1113,7 @@ Squash of the following MediaTek commits:
  		req.band_idx = phy->mt76->band_idx;
  		req.scan_mode = 2;
  		break;
-@@ -4785,6 +4786,71 @@ int mt7915_mcu_set_amsdu_algo(struct mt7
+@@ -4779,6 +4780,71 @@ int mt7915_mcu_set_amsdu_algo(struct mt7
  }
  #endif
  
@@ -1096,7 +1195,16 @@ Squash of the following MediaTek commits:
  
  	bool counter_reset;
  	bool sku_limit_en:1;
-@@ -734,6 +735,8 @@ void mt7915_vendor_register(struct mt791
+@@ -258,6 +259,8 @@ struct mt7915_phy {
+ 		u8 last_snr;
+ 
+ 		u8 spe_idx;
++
++		struct cfg80211_chan_def offchan_chandef;
+ 	} test;
+ #endif
+ };
+@@ -734,6 +737,8 @@ void mt7915_vendor_register(struct mt791
  
  int mt7915_mcu_set_edcca(struct mt7915_phy *phy, int mode, u8 *value, s8 compensation);
  int mt7915_mcu_get_edcca(struct mt7915_phy *phy, u8 mode, s8 *value);
@@ -1150,3 +1258,15 @@ Squash of the following MediaTek commits:
  };
  
  const struct tm_field msg_field = {
+--- a/mt7915/main.c
++++ b/mt7915/main.c
+@@ -1879,6 +1879,9 @@ update_phy:
+ 	dev->rdd2_phy = chandef ? phy : NULL;
+ 	if (chandef)
+ 		dev->rdd2_chandef = *chandef;
++#ifdef CONFIG_NL80211_TESTMODE
++	memset(&phy->test.offchan_chandef, 0, sizeof(phy->test.offchan_chandef));
++#endif
+ out:
+ 	mutex_unlock(&dev->mt76.mutex);
+ 

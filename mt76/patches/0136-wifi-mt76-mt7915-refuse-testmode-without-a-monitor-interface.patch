@@ -1,0 +1,33 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Wed, 02 Dec 2026 21:35:32 -0800
+Subject: [PATCH] wifi: mt76: mt7915: refuse testmode without a monitor interface
+
+mac80211 sets the monitor flag of the hardware when a monitor
+interface opens, but it gives the driver a virtual monitor interface
+only while no other interface is up. The testmode core admits a
+state change on the monitor flag alone, so testmode entry beside a
+running AP builds the BSS and station commands of the monitor
+interface from a NULL pointer.
+
+Refuse the entry with the error that the core returns for a missing
+monitor flag, before the driver changes any firmware or register
+state, because the testmode transmit path also needs that interface.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ mt7915/testmode.c |    4 ++++
+ 1 file changed, 4 insertions(+)
+
+--- a/mt7915/testmode.c
++++ b/mt7915/testmode.c
+@@ -653,6 +653,10 @@ mt7915_tm_set_state(struct mt76_phy *mph
+ 	struct mt7915_phy *phy = mphy->priv;
+ 	enum mt76_testmode_state prev_state = td->state;
+ 
++	/* mac80211 adds no virtual monitor while another interface is up */
++	if (prev_state == MT76_TM_STATE_OFF && !phy->monitor_vif)
++		return -ENOTCONN;
++
+ 	mphy->test.state = state;
+ 
+ 	if (prev_state == MT76_TM_STATE_TX_FRAMES ||

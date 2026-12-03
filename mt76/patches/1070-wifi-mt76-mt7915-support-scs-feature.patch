@@ -133,7 +133,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  		mt76_connac_mcu_set_pm(&dev->mt76, dev->phy.mt76->band_idx, 1);
  		mt7915_mcu_set_mac(dev, dev->phy.mt76->band_idx, false, false);
  	}
-@@ -1926,11 +1939,16 @@ static void
+@@ -1929,11 +1942,16 @@ static void
  mt7915_reconfig_complete(struct ieee80211_hw *hw,
  			 enum ieee80211_reconfig_type reconfig_type)
  {
@@ -152,7 +152,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  const struct ieee80211_ops mt7915_ops = {
 --- a/mt7915/mcu.c
 +++ b/mt7915/mcu.c
-@@ -5016,6 +5016,128 @@ int mt7915_mcu_get_edcca(struct mt7915_p
+@@ -5010,6 +5010,128 @@ int mt7915_mcu_get_edcca(struct mt7915_p
  	return 0;
  }
  
@@ -309,8 +309,8 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  struct mt7915_phy {
  	struct mt76_phy *mt76;
  	struct mt7915_dev *dev;
-@@ -261,6 +269,8 @@ struct mt7915_phy {
- 		u8 spe_idx;
+@@ -263,6 +271,8 @@ struct mt7915_phy {
+ 		struct cfg80211_chan_def offchan_chandef;
  	} test;
  #endif
 +	bool scs_enable;
@@ -318,7 +318,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  };
  
  #ifdef MTK_DEBUG
-@@ -316,6 +326,7 @@ struct mt7915_dev {
+@@ -318,6 +328,7 @@ struct mt7915_dev {
  		struct mt7915_crash_data *crash_data;
  	} coredump;
  #endif
@@ -326,7 +326,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  
  	struct list_head sta_rc_list;
  	struct list_head twt_list;
-@@ -739,6 +750,8 @@ int mt7915_mcu_get_edcca(struct mt7915_p
+@@ -741,6 +752,8 @@ int mt7915_mcu_get_edcca(struct mt7915_p
  int mt7915_mcu_ipi_hist_ctrl(struct mt7915_phy *phy, void *data, u8 cmd, bool wait_resp);
  int mt7915_mcu_ipi_hist_scan(struct mt7915_phy *phy, void *data, u8 mode, bool wait_resp);
  int mt7915_mcu_enable_obss_spr(struct mt7915_phy *phy, u8 action, u8 val);
@@ -337,7 +337,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  #ifdef MTK_DEBUG
 --- a/mt7915/mtk_debugfs.c
 +++ b/mt7915/mtk_debugfs.c
-@@ -3781,6 +3781,32 @@ DEFINE_DEBUGFS_ATTRIBUTE(fops_sr_enable,
+@@ -3790,6 +3790,32 @@ DEFINE_DEBUGFS_ATTRIBUTE(fops_sr_enable,
  			 mt7915_sr_enable_set, "%llx\n");
  
  static int
@@ -370,7 +370,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  mt7915_thermal_recal_set(void *data, u64 val)
  {
  #define THERMAL_DEBUG_OPERATION_MANUAL_TRIGGER 2
-@@ -3796,7 +3822,6 @@ mt7915_thermal_recal_set(void *data, u64
+@@ -3805,7 +3831,6 @@ mt7915_thermal_recal_set(void *data, u64
  DEFINE_DEBUGFS_ATTRIBUTE(fops_thermal_recal, NULL,
  			 mt7915_thermal_recal_set, "%llu\n");
  
@@ -378,7 +378,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  int mt7915_mtk_init_debugfs(struct mt7915_phy *phy, struct dentry *dir)
  {
  	struct mt7915_dev *dev = phy->dev;
-@@ -3883,6 +3908,7 @@ int mt7915_mtk_init_debugfs(struct mt791
+@@ -3892,6 +3917,7 @@ int mt7915_mtk_init_debugfs(struct mt791
  	debugfs_create_file("sw_aci", 0600, dir, dev,
  			    &fops_sw_aci);
  	debugfs_create_file("sr_enable", 0200, dir, phy, &fops_sr_enable);
