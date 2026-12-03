@@ -219,7 +219,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	return mt7915_mcu_set_fixed_rate_ctrl(dev, vif, sta, &msta->wcid,
  					      &spe_idx, RATE_PARAM_SPE_UPDATE);
-@@ -3692,6 +3693,22 @@ mt7915_update_txpower(struct mt7915_phy
+@@ -3693,6 +3694,22 @@ mt7915_update_txpower(struct mt7915_phy
  		mphy->txpower_cur = e2p_power_limit;
  }
  
@@ -242,7 +242,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int mt7915_mcu_set_txpower_sku(struct mt7915_phy *phy)
  {
  #define TX_POWER_LIMIT_TABLE_RATE	0
-@@ -3722,14 +3739,37 @@ int mt7915_mcu_set_txpower_sku(struct mt
+@@ -3723,14 +3740,37 @@ int mt7915_mcu_set_txpower_sku(struct mt
  		mt7915_update_txpower(phy, tx_power);
  		return 0;
  	}
@@ -282,7 +282,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	skb_put_data(skb, &la.mcs[0], len[SKU_HT_BW20]);
  	skb_put_data(skb, &la.mcs[1], len[SKU_HT_BW40]);
  
-@@ -3758,8 +3798,34 @@ int mt7915_mcu_set_txpower_sku(struct mt
+@@ -3759,8 +3799,34 @@ int mt7915_mcu_set_txpower_sku(struct mt
  	hdr.limit_type = TX_POWER_LIMIT_TABLE_PATH;
  	skb_put_data(skb, &hdr, sizeof(hdr));
  	skb_put_data(skb, &la.path.cck, sizeof(la.path.cck));
@@ -319,7 +319,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	/* HT20 and HT40 */
  	skb_put_data(skb, &la.path.ru[3], sizeof(la.path.ru[3]));
-@@ -3836,6 +3902,12 @@ int mt7915_mcu_get_txpower_sku(struct mt
+@@ -3837,6 +3903,12 @@ int mt7915_mcu_get_txpower_sku(struct mt
  			return -EINVAL;
  		}
  		memcpy(txpower, skb->data + 4, len);
@@ -332,7 +332,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  
  	dev_kfree_skb(skb);
-@@ -3843,6 +3915,21 @@ int mt7915_mcu_get_txpower_sku(struct mt
+@@ -3844,6 +3916,21 @@ int mt7915_mcu_get_txpower_sku(struct mt
  	return 0;
  }
  

@@ -268,7 +268,7 @@ Squash of the following MediaTek commits:
  	return 0;
  }
  
-@@ -1590,6 +1604,9 @@ void mt7915_mac_reset_work(struct work_s
+@@ -1596,6 +1610,9 @@ void mt7915_mac_reset_work(struct work_s
  	if (!(READ_ONCE(dev->recovery.state) & MT_MCU_CMD_STOP_DMA))
  		return;
  
@@ -278,7 +278,7 @@ Squash of the following MediaTek commits:
  	ieee80211_stop_queues(mt76_hw(dev));
  	if (ext_phy)
  		ieee80211_stop_queues(ext_phy->hw);
-@@ -1657,6 +1674,9 @@ void mt7915_mac_reset_work(struct work_s
+@@ -1663,6 +1680,9 @@ void mt7915_mac_reset_work(struct work_s
  		ieee80211_queue_delayed_work(ext_phy->hw,
  					     &phy2->mt76->mac_work,
  					     MT7915_WATCHDOG_TIME);
@@ -288,7 +288,7 @@ Squash of the following MediaTek commits:
  	return;
  
  abort:
-@@ -1735,6 +1755,9 @@ skip_coredump:
+@@ -1741,6 +1761,9 @@ skip_coredump:
  
  void mt7915_reset(struct mt7915_dev *dev)
  {
@@ -357,7 +357,7 @@ Squash of the following MediaTek commits:
  {
  #define RED_DISABLE		0
  #define RED_BY_WA_ENABLE	2
-@@ -3860,7 +3877,9 @@ int mt7915_mcu_set_sku_en(struct mt7915_
+@@ -3861,7 +3878,9 @@ int mt7915_mcu_set_sku_en(struct mt7915_
  	};
  	int ret;
  
@@ -368,7 +368,7 @@ Squash of the following MediaTek commits:
  	req.format_id = TX_POWER_LIMIT_ENABLE;
  
  	ret = mt76_mcu_send_msg(&dev->mt76,
-@@ -3869,7 +3888,7 @@ int mt7915_mcu_set_sku_en(struct mt7915_
+@@ -3870,7 +3889,7 @@ int mt7915_mcu_set_sku_en(struct mt7915_
  	if (ret)
  		return ret;
  
@@ -377,7 +377,7 @@ Squash of the following MediaTek commits:
  	req.format_id = TX_POWER_LIMIT_PATH_ENABLE;
  
  	return mt76_mcu_send_msg(&dev->mt76,
-@@ -4069,8 +4088,7 @@ int mt7915_mcu_set_txbf(struct mt7915_de
+@@ -4070,8 +4089,7 @@ int mt7915_mcu_set_txbf(struct mt7915_de
  				 sizeof(req), true);
  }
  
@@ -387,7 +387,7 @@ Squash of the following MediaTek commits:
  {
  	struct mt7915_dev *dev = phy->dev;
  	struct mt7915_mcu_sr_ctrl req = {
-@@ -4695,6 +4713,23 @@ int mt7915_mcu_wed_wa_tx_stats(struct mt
+@@ -4696,6 +4714,23 @@ int mt7915_mcu_wed_wa_tx_stats(struct mt
  				 MT76_MCU_CMD_READ, &req, len, false);
  }
  
@@ -411,7 +411,7 @@ Squash of the following MediaTek commits:
  int mt7915_mcu_rf_regval(struct mt7915_dev *dev, u32 regidx, u32 *val, bool set)
  {
  	struct {
-@@ -4729,3 +4764,37 @@ int mt7915_mcu_rf_regval(struct mt7915_d
+@@ -4730,3 +4765,37 @@ int mt7915_mcu_rf_regval(struct mt7915_d
  
  	return 0;
  }

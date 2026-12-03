@@ -1,0 +1,37 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Wed, 02 Dec 2026 20:56:25 -0800
+Subject: [PATCH] wifi: mt76: mt7915: load the group pre-calibration at a full reset
+
+A firmware reload clears the group pre-calibration store and its
+flag. The full reset reloads the firmware and sends the EEPROM buffer
+command, which starts the PHY init, but it does not send the group
+calibration chunks again. The power-on calibration and each later
+channel calibration then run without the factory data until the
+driver is loaded again.
+
+Send the group chunks after the firmware load and before the EEPROM
+buffer command, as the first hardware init does, because the firmware
+uses group data that arrives after the PHY init for the channel
+calibrations alone.
+
+Fixes: 19a954edec63 ("wifi: mt76: mt7915: add mt7986, mt7916 and mt7981 pre-calibration")
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ mt7915/mac.c |    6 ++++++
+ 1 file changed, 6 insertions(+)
+
+--- a/mt7915/mac.c
++++ b/mt7915/mac.c
+@@ -1402,6 +1402,12 @@ mt7915_mac_restart(struct mt7915_dev *de
+ 	if (ret)
+ 		goto out;
+ 
++	if (dev->cal) {
++		ret = mt7915_mcu_apply_group_cal(dev);
++		if (ret)
++			goto out;
++	}
++
+ 	/* set the necessary init items */
+ 	ret = mt7915_mcu_set_eeprom(dev);
+ 	if (ret)

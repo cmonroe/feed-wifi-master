@@ -1,0 +1,37 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Wed, 02 Dec 2026 20:56:25 -0800
+Subject: [PATCH] wifi: mt76: mt7915: fix the DPD slot of units above index 255
+
+The firmware stores a DPD pre-calibration unit in the slot that the
+index of the command selects: the index modulo 3 on mt7986 and mt7981.
+The driver sends the flash unit number as the index, but the index
+field is one byte. With three units per channel, the unit number
+passes 255 at 5720 MHz and above on 5 GHz and at each 2.4 GHz channel,
+so the byte wraps. The units of these channels then land in rotated
+slots, or two units share a slot and the third slot keeps the data of
+an earlier channel.
+
+Send the unit number modulo 255 as the index. 255 is a multiple of the
+slot count that fits the field, so each unit keeps its slot, and each
+index below 255 reaches the firmware as it is. The flash offset uses
+the full unit number.
+
+Fixes: 19a954edec63 ("wifi: mt76: mt7915: add mt7986, mt7916 and mt7981 pre-calibration")
+Fixes: 2b660ee10a0c ("wifi: mt76: mt7915: fix mt7981 pre-calibration")
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ mt7915/mcu.c |    3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+--- a/mt7915/mcu.c
++++ b/mt7915/mcu.c
+@@ -3396,7 +3396,8 @@ int mt7915_mcu_apply_tx_dpd(struct mt791
+ 	while (cal_num--) {
+ 		int ret;
+ 
+-		ret = mt7915_mcu_set_pre_cal(dev, idx, cal, MT_EE_CAL_UNIT,
++		/* 255 fits the u8 index and keeps the slot of a three-unit layout */
++		ret = mt7915_mcu_set_pre_cal(dev, idx % 255, cal, MT_EE_CAL_UNIT,
+ 					     MCU_EXT_CMD(DPD_PRE_CAL_INFO));
+ 		if (ret)
+ 			return ret;

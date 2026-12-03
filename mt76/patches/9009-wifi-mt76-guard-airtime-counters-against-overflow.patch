@@ -197,7 +197,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			break;
  		default:
  			break;
-@@ -3494,6 +3517,7 @@ int mt7915_mcu_get_chan_mib_info(struct
+@@ -3495,6 +3518,7 @@ int mt7915_mcu_get_chan_mib_info(struct
  	struct sk_buff *skb;
  	static const u32 *offs;
  	int i, ret, len, offs_cc;
@@ -205,7 +205,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	u64 cc_tx;
  
  	/* strict order */
-@@ -3549,11 +3573,16 @@ int mt7915_mcu_get_chan_mib_info(struct
+@@ -3550,11 +3574,16 @@ int mt7915_mcu_get_chan_mib_info(struct
  	if (chan_switch)
  		goto out;
  
@@ -428,7 +428,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	u16 orig_antenna_mask;
 --- a/mt7915/mac.c
 +++ b/mt7915/mac.c
-@@ -1415,6 +1415,7 @@ mt7915_mac_full_reset(struct mt7915_dev
+@@ -1421,6 +1421,7 @@ mt7915_mac_full_reset(struct mt7915_dev
  		phy2->omac_mask = 0;
  
  	mt76_reset_device(&dev->mt76);
@@ -436,7 +436,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	spin_lock_bh(&dev->mt76.sta_poll_lock);
  	while (!list_empty(&dev->sta_rc_list))
-@@ -2114,6 +2115,17 @@ void mt7915_mac_sta_ps_transition(struct
+@@ -2120,6 +2121,17 @@ void mt7915_mac_sta_ps_transition(struct
  				     &dev->rc_work);
  }
  
@@ -454,7 +454,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  void mt7915_mac_work(struct work_struct *work)
  {
  	struct mt7915_phy *phy;
-@@ -2134,6 +2146,7 @@ void mt7915_mac_work(struct work_struct
+@@ -2140,6 +2152,7 @@ void mt7915_mac_work(struct work_struct
  
  	mutex_lock(&mphy->dev->mutex);
  
