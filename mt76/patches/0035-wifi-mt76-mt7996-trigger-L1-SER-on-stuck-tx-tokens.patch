@@ -11,22 +11,25 @@ once per device and not once per band. It writes a SER enable word
 before each trigger on MT7996 and MT7992, with offsets and a value
 from a field workaround. MT7990 has no known offset, so the driver
 warns once and still sends a trigger. A request sends only a trigger,
-because a SER mask command replaces the firmware recovery mask. The
-driver gives the check a hardware power-save bit of each station, so
-that it tells a sleeping station from a leak. The TX path copies
-frame control into its token record for the stale token log.
+because a SER mask command replaces the firmware recovery mask. A
+trigger that meets a reset in progress starts no full chip reset,
+because that reset takes its place. The driver gives the check a
+hardware power-save bit of each station, so that it tells a sleeping
+station from a leak. The TX path copies frame control into its token
+record for the stale token log.
 
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
  mt7996/mac.c    |   42 ++++++++++++++++++++++++++++++++++++++++++
+ mt7996/mcu.c    |    3 ++-
  mt7996/mmio.c   |    1 +
  mt7996/mt7996.h |    1 +
  mt7996/regs.h   |    9 +++++++++
- 4 files changed, 53 insertions(+)
+ 5 files changed, 55 insertions(+), 1 deletion(-)
 
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -1104,6 +1104,7 @@ int mt7996_tx_prepare_skb(struct mt76_de
+@@ -1120,6 +1120,7 @@ int mt7996_tx_prepare_skb(struct mt76_de
  	t = (struct mt76_txwi_cache *)(txwi + mdev->drv->txwi_size);
  	t->skb = tx_info->skb;
  	t->wcid = wcid->idx;
@@ -34,7 +37,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	t->jiffies = jiffies;
  
  	id = mt76_token_consume(mdev, &t, wcid->phy_idx);
-@@ -2960,6 +2961,43 @@ void mt7996_mac_update_stats(struct mt79
+@@ -3086,6 +3087,43 @@ void mt7996_mac_update_stats(struct mt79
  	}
  }
  
@@ -78,7 +81,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  void mt7996_mac_sta_rc_work(struct work_struct *work)
  {
  	struct mt7996_dev *dev = container_of(work, struct mt7996_dev, rc_work);
-@@ -3033,6 +3071,10 @@ void mt7996_mac_work(struct work_struct
+@@ -3159,6 +3197,10 @@ void mt7996_mac_work(struct work_struct
  			mt7996_mcu_get_all_sta_info(phy, UNI_ALL_STA_TXRX_ADM_STAT);
  			mt7996_mcu_get_all_sta_info(phy, UNI_ALL_STA_TXRX_MSDU_COUNT);
  		}
@@ -99,7 +102,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  /* AGG: band 0(0x820e2000), band 1(0x820f2000), band 2(0x830e2000) */
  #define MT_WF_AGG_BASE(_band)			__BASE(WF_AGG_BASE, (_band))
-@@ -715,6 +716,14 @@ enum offs_rev {
+@@ -716,6 +717,14 @@ enum offs_rev {
  #define MT_SWDEF_LAMC_WISR7_BN1_STATS		MT_SWDEF(0x068)
  #define MT_SWDEF_LAMC_WISR7_BN2_STATS		MT_SWDEF(0x06c)
  
@@ -126,11 +129,23 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		.update_survey = mt7996_update_channel,
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -987,6 +987,7 @@ static inline bool mt7996_has_ext_eeprom
+@@ -1008,6 +1008,7 @@ static inline bool mt7996_has_ext_eeprom
  void mt7996_mac_init(struct mt7996_dev *dev);
  u32 mt7996_mac_wtbl_lmac_addr(struct mt7996_dev *dev, u16 wcid, u8 dw);
  bool mt7996_mac_wtbl_update(struct mt7996_dev *dev, int idx, u32 mask);
 +bool mt7996_wcid_ps_get(struct mt76_dev *mdev, u16 idx);
+ void mt7996_sta_link_airtime_clear(struct mt7996_dev *dev,
+ 				   struct mt7996_sta_link *msta_link);
  void mt7996_mac_reset_counters(struct mt7996_phy *phy);
- void mt7996_mac_cca_stats_reset(struct mt7996_phy *phy);
- void mt7996_mac_enable_nf(struct mt7996_dev *dev, u8 band);
+--- a/mt7996/mcu.c
++++ b/mt7996/mcu.c
+@@ -5494,7 +5494,8 @@ int mt7996_mcu_set_ser(struct mt7996_dev
+ 	case UNI_CMD_SER_TRIGGER:
+ 		req.trigger.method = val;
+ 		req.trigger.band = band;
+-		if (val == UNI_CMD_SER_SET_RECOVER_FROM_ETH)
++		if (val == UNI_CMD_SER_SET_RECOVER_FROM_ETH ||
++		    val == UNI_CMD_SER_SET_RECOVER_L1)
+ 			cmd |= MT7996_MCU_CMD_L1_TRIGGER;
+ 		break;
+ 	default:

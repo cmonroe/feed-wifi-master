@@ -17,7 +17,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7615/mcu.c
 +++ b/mt7615/mcu.c
-@@ -399,7 +399,10 @@ mt7615_mcu_rx_radar_detected(struct mt76
+@@ -400,7 +400,10 @@ mt7615_mcu_rx_radar_detected(struct mt76
  
  	if (!dev->radar_pattern.n_pulses && !r->long_detected &&
  	    !r->constant_prf_detected && !r->staggered_prf_detected)
@@ -28,7 +28,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	if (r->band_idx && dev->mt76.phys[MT_BAND1])
  		mphy = dev->mt76.phys[MT_BAND1];
-@@ -407,6 +410,12 @@ mt7615_mcu_rx_radar_detected(struct mt76
+@@ -408,6 +411,12 @@ mt7615_mcu_rx_radar_detected(struct mt76
  	if (mt76_phy_dfs_state(mphy) < MT_DFS_STATE_CAC)
  		return;
  
@@ -43,7 +43,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
 --- a/mt7915/mcu.c
 +++ b/mt7915/mcu.c
-@@ -344,6 +344,12 @@ mt7915_mcu_rx_radar_detected(struct mt79
+@@ -357,6 +357,12 @@ mt7915_mcu_rx_radar_detected(struct mt79
  	if (!mphy)
  		return;
  
@@ -58,7 +58,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  						&dev->rdd2_chandef,
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
-@@ -604,6 +604,14 @@ mt7996_mcu_rx_radar_detected(struct mt79
+@@ -654,6 +654,14 @@ mt7996_mcu_rx_radar_detected(struct mt79
  	if (!mphy)
  		goto err;
  

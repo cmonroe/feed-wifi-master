@@ -11,12 +11,12 @@ struct mt76_dev but are only used by mt7915.
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
  mt76.h       |    3 +++
- mt7915/mcu.c |   29 +++++++++++++++++++++++++++--
- 2 files changed, 30 insertions(+), 2 deletions(-)
+ mt7915/mcu.c |   30 +++++++++++++++++++++++++++---
+ 2 files changed, 30 insertions(+), 3 deletions(-)
 
 --- a/mt7915/mcu.c
 +++ b/mt7915/mcu.c
-@@ -162,8 +162,19 @@ mt7915_mcu_parse_response(struct mt76_de
+@@ -177,8 +177,19 @@ mt7915_mcu_parse_response(struct mt76_de
  	int ret = 0;
  
  	if (!skb) {
@@ -36,9 +36,9 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +		if (!mdev->first_failed_mcu_cmd)
 +			mdev->first_failed_mcu_cmd = cmd;
  
- 		if (!test_and_set_bit(MT76_MCU_RESET, &dev->mphy.state)) {
- 			dev->recovery.restart = true;
-@@ -180,11 +191,25 @@ mt7915_mcu_parse_response(struct mt76_de
+ 		spin_lock_bh(&dev->mt76.lock);
+ 		if (dev->recovery.hw_init_done &&
+@@ -194,9 +205,22 @@ mt7915_mcu_parse_response(struct mt76_de
  	if (cmd != MCU_CMD(PATCH_SEM_CONTROL) && skb->len < sizeof(*rxd))
  		return -EINVAL;
  
@@ -52,10 +52,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	}
 +
  	rxd = (struct mt76_connac2_mcu_rxd *)skb->data;
- 	if (seq != rxd->seq &&
- 	    !(rxd->eid == MCU_CMD_EXT_CID &&
- 	      rxd->ext_eid == MCU_EXT_EVENT_WA_TX_STAT))
-+	{
+-	if (seq != rxd->seq)
++	if (seq != rxd->seq) {
 +		dev_dbg(mdev->dev, "ERROR: MCU: Sequence mismatch in response, seq: %d rxd->seq: %d cmd: %0x\n",
 +			seq, rxd->seq, cmd);
 +
@@ -66,7 +64,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		skb_pull(skb, sizeof(*rxd) - 4);
 --- a/mt76.h
 +++ b/mt76.h
-@@ -1056,6 +1056,9 @@ struct mt76_dev {
+@@ -1087,6 +1087,9 @@ struct mt76_dev {
  	};
  
  	atomic_t bus_hung;

@@ -9,21 +9,21 @@ status.
 Each radio start failure names its band, step and result, and a
 failed hardware restart logs its result. A channel set failure names
 its request. The reset loop ends when two consecutive radio starts
-fail with the same firmware status at the same band and step. A
-reload does not change such a status. A timeout, a send failure or a
-failed hardware restart keeps the ten tries.
+fail with a firmware status at the same band and step. A reload does
+not change such a status. A timeout, a send failure or a failed
+hardware restart keeps the ten tries.
 
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- mt7996/mac.c    |   36 ++++++++++++++++++++++++++++--------
+ mt7996/mac.c    |   37 +++++++++++++++++++++++++++++--------
  mt7996/main.c   |   22 ++++++++++++++++++++--
- mt7996/mcu.c    |   12 ++++++++++--
+ mt7996/mcu.c    |    5 +++++
  mt7996/mt7996.h |    7 +++++++
- 4 files changed, 65 insertions(+), 12 deletions(-)
+ 4 files changed, 61 insertions(+), 10 deletions(-)
 
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -2464,8 +2464,10 @@ mt7996_mac_restart(struct mt7996_dev *de
+@@ -2503,8 +2503,10 @@ mt7996_mac_restart(struct mt7996_dev *de
  	int ret;
  
  	ret = __mt7996_mac_restart_hw(dev);
@@ -35,7 +35,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	mt7996_for_each_phy(dev, phy) {
  		if (!test_bit(MT76_STATE_RUNNING, &phy->mt76->state))
-@@ -2582,12 +2584,25 @@ mt7996_mac_reset_vif_iter(void *data, u8
+@@ -2644,13 +2646,27 @@ mt7996_mac_reset_vif_iter(void *data, u8
  	rcu_read_unlock();
  }
  
@@ -43,11 +43,12 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +mt7996_start_fail_repeated(const struct mt7996_start_fail *fail,
 +			   const struct mt7996_start_fail *prev)
 +{
-+	/* a positive value is a firmware status; a reload does not change it,
++	/* -EREMOTEIO is a firmware status; a reload does not change it,
 +	 * but only a radio start names the command that returned it
 +	 */
-+	return fail->step && fail->ret > 0 && fail->step == prev->step &&
-+	       fail->band == prev->band && fail->ret == prev->ret;
++	return fail->step && fail->ret == -EREMOTEIO &&
++	       fail->step == prev->step && fail->band == prev->band &&
++	       fail->ret == prev->ret;
 +}
 +
  static void
@@ -55,6 +56,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  {
 +	struct mt7996_start_fail *fail = &dev->recovery.start_fail;
  	struct ieee80211_hw *hw = mt76_hw(dev);
+ 	struct mt7996_twt_flow *flow, *tmp;
 +	struct mt7996_start_fail prev;
  	struct mt7996_phy *phy;
 -	int i;
@@ -62,7 +64,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	dev->recovery.hw_full_reset = true;
  
-@@ -2607,13 +2622,18 @@ mt7996_mac_full_reset(struct mt7996_dev
+@@ -2670,13 +2686,18 @@ mt7996_mac_full_reset(struct mt7996_dev
  	mt76_abort_scan(&dev->mt76);
  
  	mutex_lock(&dev->mt76.mutex);
@@ -85,8 +87,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +		dev_err(dev->mt76.dev,
 +			"chip full reset failed after %d tries: %d\n", i, ret);
  
- 	mt7996_mac_restart_state_reset(dev);
- 
+ 	if (dev->rdd2_phy)
+ 		cfg80211_background_cac_abort(dev->rdd2_phy->mt76->hw->wiphy);
 --- a/mt7996/main.c
 +++ b/mt7996/main.c
 @@ -13,36 +13,44 @@
@@ -175,35 +177,21 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
-@@ -4928,6 +4928,7 @@ int mt7996_mcu_set_chan_info(struct mt79
- 	struct cfg80211_chan_def *chandef = &phy->mt76->chandef;
- 	int freq1 = chandef->center_freq1;
- 	u8 band_idx = phy->mt76->band_idx;
-+	int ret;
- 	struct {
- 		/* fixed field */
- 		u8 __rsv[4];
-@@ -4982,8 +4983,15 @@ int mt7996_mcu_set_chan_info(struct mt79
- 		req.center_ch2 = ieee80211_frequency_to_channel(freq2);
- 	}
- 
--	return mt76_mcu_send_msg(&dev->mt76, MCU_WMWA_UNI_CMD(CHANNEL_SWITCH),
--				 &req, sizeof(req), true);
-+	ret = mt76_mcu_send_msg(&dev->mt76, MCU_WMWA_UNI_CMD(CHANNEL_SWITCH),
-+				&req, sizeof(req), true);
+@@ -5174,6 +5174,11 @@ int mt7996_mcu_set_chan_info(struct mt79
+ 				&req, sizeof(req), true);
+ 	if (!ret && tag == UNI_CHANNEL_SWITCH && !scan)
+ 		phy->fw_offchannel = false;
 +	if (ret)
 +		dev_err(dev->mt76.dev,
 +			"band%u: channel set failed: tag %u ctrl %u center %u bw %u reason %u: %d\n",
 +			band_idx, tag, req.control_ch, req.center_ch, req.bw,
 +			req.switch_reason, ret);
-+
-+	return ret;
- }
  
- int mt7996_mcu_set_punct(struct mt7996_phy *phy)
+ 	return ret;
+ }
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -560,6 +560,12 @@ struct mt7996_phy {
+@@ -564,6 +564,12 @@ struct mt7996_phy {
  	struct mt7996_scs_ctrl scs_ctrl;
  };
  
@@ -216,11 +204,11 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  struct mt7996_dev {
  	union { /* must be first */
  		struct mt76_dev mt76;
-@@ -602,6 +608,7 @@ struct mt7996_dev {
+@@ -606,6 +612,7 @@ struct mt7996_dev {
  		u32 wa_reset_count;
  		u32 wm_reset_count;
  		u32 l1_fail_count;
 +		struct mt7996_start_fail start_fail;
- 		bool hw_full_reset:1;
- 		bool hw_init_done:1;
- 		bool restart:1;
+ 		bool hw_full_reset;
+ 		bool hw_init_done;
+ 		bool restart;

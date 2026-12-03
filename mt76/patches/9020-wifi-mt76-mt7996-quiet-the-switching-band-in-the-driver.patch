@@ -21,14 +21,14 @@ until the CAC ends.
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
  mt7996/init.c   |    1 
- mt7996/mac.c    |   32 +++++++++++++++++++----
+ mt7996/mac.c    |   29 ++++++++++++++++++---
  mt7996/main.c   |   76 +++++++++++++++++++++++++++++++++++++++++++++++++++++---
  mt7996/mt7996.h |    4 ++
- 4 files changed, 105 insertions(+), 8 deletions(-)
+ 4 files changed, 103 insertions(+), 7 deletions(-)
 
 --- a/mt7996/init.c
 +++ b/mt7996/init.c
-@@ -697,6 +697,7 @@ mt7996_init_wiphy(struct ieee80211_hw *h
+@@ -695,6 +695,7 @@ mt7996_init_wiphy(struct ieee80211_hw *h
  	ieee80211_hw_set(hw, CHANCTX_STA_CSA);
  	ieee80211_hw_set(hw, CONNECTION_MONITOR);
  	ieee80211_hw_set(hw, SINGLE_SCAN_ON_ALL_BANDS);
@@ -38,16 +38,16 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	wiphy->txq_memory_limit = 32 << 20; /* 32 MiB */
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -2486,6 +2486,8 @@ mt7996_mac_restart_state_reset(struct mt
- 	mt7996_for_each_phy(dev, phy) {
+@@ -2538,6 +2538,8 @@ mt7996_mac_restart_state_reset(struct mt
  		phy->omac_mask = 0;
  		phy->rxfilter |= MT_WF_RFCR_DROP_OTHER_UC;
+ 		phy->beacon_rate = -1;
 +		phy->csa_quiet_links = 0;
 +		mt76_phy_tx_unblock(phy->mt76, MT76_TX_BLOCK_CSA);
  	}
  	dev->mld_idx_mask = 0;
  	dev->mld_remap_idx_mask = 0;
-@@ -2519,10 +2521,14 @@ static void
+@@ -2589,10 +2591,14 @@ static void
  mt7996_mac_reset_vif_iter(void *data, u8 *mac, struct ieee80211_vif *vif)
  {
  	struct mt76_vif_link *mlink = (struct mt76_vif_link *)vif->drv_priv;
@@ -62,7 +62,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	/* the reloaded firmware has no BSS for this link until mac80211
  	 * assigns the channel context again, so nothing may resolve a phy
  	 * through it and send BSS commands before that
-@@ -3612,6 +3618,21 @@ static int mt7996_dfs_start_radar_detect
+@@ -3707,6 +3713,21 @@ static int mt7996_dfs_start_radar_detect
  	return err;
  }
  
@@ -84,7 +84,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int mt7996_dfs_init_radar_detector(struct mt7996_phy *phy)
  {
  	struct mt7996_dev *dev = phy->dev;
-@@ -3635,7 +3656,7 @@ int mt7996_dfs_init_radar_detector(struc
+@@ -3730,7 +3751,7 @@ int mt7996_dfs_init_radar_detector(struc
  		if (err < 0)
  			return err;
  
@@ -93,7 +93,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  
  	if (dfs_state == MT_DFS_STATE_CAC)
-@@ -3643,11 +3664,11 @@ int mt7996_dfs_init_radar_detector(struc
+@@ -3738,11 +3759,11 @@ int mt7996_dfs_init_radar_detector(struc
  
  	err = mt7996_mcu_rdd_cmd(dev, RDD_CAC_END, rdd_idx, 0);
  	if (err < 0) {
@@ -107,7 +107,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	return 0;
  
  stop:
-@@ -3656,7 +3677,7 @@ stop:
+@@ -3751,7 +3772,7 @@ stop:
  		return err;
  
  	mt7996_dfs_stop_radar_detector(phy);
@@ -128,7 +128,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	clear_bit(MT76_STATE_RUNNING, &phy->mt76->state);
  
  	mutex_unlock(&dev->mt76.mutex);
-@@ -607,6 +610,31 @@ mt7996_vif_links_destroy(struct mt7996_d
+@@ -618,6 +621,31 @@ mt7996_vif_links_destroy(struct mt7996_d
  	}
  }
  
@@ -160,7 +160,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  void mt7996_vif_link_remove(struct mt76_phy *mphy, struct ieee80211_vif *vif,
  			    struct ieee80211_bss_conf *link_conf,
  			    struct mt76_vif_link *mlink)
-@@ -617,6 +645,8 @@ void mt7996_vif_link_remove(struct mt76_
+@@ -628,6 +656,8 @@ void mt7996_vif_link_remove(struct mt76_
  	unsigned int link_id = msta_link->wcid.link_id;
  	struct mt7996_phy *phy = mphy->priv;
  
@@ -169,7 +169,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	/* Hw requires to destroy active links tearing down the interface, so
  	 * postpone it removing the interface.
  	 */
-@@ -1172,6 +1202,9 @@ mt7996_link_beacon_update(struct ieee802
+@@ -1238,6 +1268,9 @@ mt7996_link_beacon_update(struct ieee802
  		return;
  	}
  
@@ -179,7 +179,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	/* each upload of the CSA beacon restarts the firmware countdown */
  	if (link->csa_bcn_uploaded)
  		return;
-@@ -1289,9 +1322,21 @@ mt7996_pre_channel_switch(struct ieee802
+@@ -1354,9 +1387,21 @@ mt7996_pre_channel_switch(struct ieee802
  	struct mt7996_dev *dev = mt7996_hw_dev(hw);
  	struct cfg80211_chan_def *c = &ch_switch->chandef, *rdd2_chandef;
  	struct mt7996_phy *phy = mt7996_band_phy(dev, c->chan->band);
@@ -201,7 +201,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (phy != dev->rdd2_phy)
  		goto out;
  
-@@ -1339,10 +1384,34 @@ mt7996_post_channel_switch(struct ieee80
+@@ -1406,10 +1451,34 @@ mt7996_post_channel_switch(struct ieee80
  out:
  	mutex_unlock(&dev->mt76.mutex);
  
@@ -239,7 +239,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
  
  static void
-@@ -3834,6 +3903,7 @@ const struct ieee80211_ops mt7996_ops =
+@@ -3941,6 +4010,7 @@ const struct ieee80211_ops mt7996_ops =
  	.get_txpower = mt7996_get_txpower,
  	.pre_channel_switch = mt7996_pre_channel_switch,
  	.post_channel_switch = mt7996_post_channel_switch,
@@ -249,7 +249,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	.get_et_sset_count = mt7996_get_et_sset_count,
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -382,6 +382,9 @@ struct mt7996_vif_link {
+@@ -386,6 +386,9 @@ struct mt7996_vif_link {
  	u8 bmc_bssid[ETH_ALEN];
  	bool bmc_sta_added;
  	bool csa_bcn_uploaded;
@@ -259,10 +259,10 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  };
  
  struct mt7996_vif_link_info {
-@@ -536,6 +539,7 @@ struct mt7996_phy {
- 	bool counter_reset;
+@@ -540,6 +543,7 @@ struct mt7996_phy {
  	bool rdd_tx_paused;
  	bool offchan_bcn_stopped;
+ 	bool fw_offchannel;
 +	u8 csa_quiet_links;
  
  	bool sku_limit_en;

@@ -8,46 +8,32 @@ because the vif's links carry the chanctx and deflink carries none.
 Since the phy pointer was removed from mt7996_vif_link, every caller
 that reaches the device through deflink silently does nothing for an
 MLD station: rate control updates from link_sta_rc_update and
-set_bitrate_mask are dropped, the per-link fixed_rate debugfs file
-fails, and ethtool stats are empty.
+set_bitrate_mask are dropped, and ethtool stats are empty.
 
 Resolve the phy from the link the caller works on: the station link
-for rate control and fixed_rate, and the vif's default link for
-ethtool stats. Link 0 stays on deflink, as in mt76_vif_link().
+for rate control, and the vif's default link for ethtool stats. Link
+0 stays on deflink, as in mt76_vif_link().
 
 Fixes: a87f63e269e4 ("wifi: mt76: mt7996: Remove unnecessary phy filed in mt7996_vif_link struct")
 Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
 ---
- mt7996/debugfs.c |    3 ++-
- mt7996/main.c    |    6 ++++--
- mt7996/mt7996.h  |   19 +++++++++++++++++++
- 3 files changed, 25 insertions(+), 3 deletions(-)
+ mt7996/main.c   |    5 +++--
+ mt7996/mt7996.h |   19 +++++++++++++++++++
+ 2 files changed, 22 insertions(+), 2 deletions(-)
 
---- a/mt7996/debugfs.c
-+++ b/mt7996/debugfs.c
-@@ -1210,7 +1210,8 @@ static ssize_t mt7996_link_sta_fixed_rat
- #define LONG_PREAMBLE 1
- 	struct ieee80211_link_sta *link_sta = file->private_data;
- 	struct mt7996_sta *msta = (struct mt7996_sta *)link_sta->sta->drv_priv;
--	struct mt7996_phy *link_phy = mt7996_vif_link_phy(&msta->vif->deflink);
-+	struct mt7996_phy *link_phy = mt7996_vif_link_id_phy(msta->vif,
-+							     link_sta->link_id);
- 	struct mt7996_sta_link *msta_link;
- 	struct ra_rate phy = {};
- 	struct mt7996_dev *dev;
 --- a/mt7996/main.c
 +++ b/mt7996/main.c
-@@ -2568,7 +2568,8 @@ static void mt7996_link_rate_ctrl_update
+@@ -2678,8 +2678,8 @@ static void mt7996_link_rate_ctrl_update
  					 struct mt7996_sta_link *msta_link)
  {
  	struct mt7996_sta *msta = msta_link->sta;
 -	struct mt7996_phy *phy = mt7996_vif_link_phy(&msta->vif->deflink);
-+	struct mt7996_phy *phy = mt7996_vif_link_id_phy(msta->vif,
-+							msta_link->wcid.link_id);
+ 	u8 link_id = msta_link->wcid.link_id;
++	struct mt7996_phy *phy = mt7996_vif_link_id_phy(msta->vif, link_id);
  	struct mt7996_dev *dev;
  	u32 *changed = data;
  
-@@ -2988,7 +2989,8 @@ void mt7996_get_et_stats(struct ieee8021
+@@ -3100,7 +3100,8 @@ void mt7996_get_et_stats(struct ieee8021
  {
  	struct mt7996_dev *dev = mt7996_hw_dev(hw);
  	struct mt7996_vif *mvif = (struct mt7996_vif *)vif->drv_priv;
@@ -59,7 +45,7 @@ Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
  		.data = data,
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -711,6 +711,25 @@ mt7996_vif_link_phy(struct mt7996_vif_li
+@@ -716,6 +716,25 @@ mt7996_vif_link_phy(struct mt7996_vif_li
  	return mphy->priv;
  }
  

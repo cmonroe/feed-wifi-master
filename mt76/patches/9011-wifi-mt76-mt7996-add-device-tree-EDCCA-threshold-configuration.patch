@@ -92,7 +92,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  {
 --- a/mt76.h
 +++ b/mt76.h
-@@ -1269,6 +1269,11 @@ struct mt76_power_limits {
+@@ -1300,6 +1300,11 @@ struct mt76_power_limits {
  	} path;
  };
  
@@ -104,7 +104,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  struct mt76_ethtool_worker_info {
  	u64 *data;
  	int idx;
-@@ -2201,6 +2206,9 @@ s8 mt76_get_rate_power_limits(struct mt7
+@@ -2311,6 +2316,9 @@ s8 mt76_get_rate_power_limits(struct mt7
  			      struct ieee80211_channel *chan,
  			      struct mt76_power_limits *dest,
  			      s8 target_power);
@@ -116,7 +116,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  {
 --- a/mt7996/init.c
 +++ b/mt7996/init.c
-@@ -454,6 +454,82 @@ void mt7996_init_txpower(struct mt7996_p
+@@ -452,6 +452,82 @@ void mt7996_init_txpower(struct mt7996_p
  		__mt7996_init_txpower(phy, &phy->mt76->sband_6g.sband);
  }
  
@@ -199,7 +199,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static void
  mt7996_regd_notifier(struct wiphy *wiphy,
  		     struct regulatory_request *request)
-@@ -477,6 +553,7 @@ mt7996_regd_notifier(struct wiphy *wiphy
+@@ -475,6 +551,7 @@ mt7996_regd_notifier(struct wiphy *wiphy
  		if (dev->mt76.region == NL80211_DFS_UNSET)
  			mt7996_mcu_rdd_background_enable(phy, NULL);
  
@@ -209,7 +209,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mutex_unlock(&dev->mt76.mutex);
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -2404,8 +2404,10 @@ __mt7996_mac_restart_hw(struct mt7996_de
+@@ -2445,8 +2445,10 @@ __mt7996_mac_restart_hw(struct mt7996_de
  		return ret;
  
  	mt7996_mac_init(dev);
@@ -242,7 +242,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	set_bit(MT76_STATE_RUNNING, &phy->mt76->state);
  
-@@ -846,14 +849,9 @@ int mt7996_set_channel(struct mt76_phy *
+@@ -896,14 +899,9 @@ int mt7996_set_channel(struct mt76_phy *
  	mt7996_mac_cca_stats_reset(phy);
  
  	mt7996_mac_reset_counters(phy);
@@ -261,7 +261,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	 */
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -546,6 +546,8 @@ struct mt7996_phy {
+@@ -550,6 +550,8 @@ struct mt7996_phy {
  #endif
  
  	u8 user_edcca_threshold[EDCCA_MAX_BW_NUM];
@@ -270,7 +270,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	struct mt7996_scs_ctrl scs_ctrl;
  };
-@@ -927,6 +929,7 @@ void mt7996_dma_start(struct mt7996_dev
+@@ -932,6 +934,7 @@ void mt7996_dma_start(struct mt7996_dev
  int mt7996_init_tx_queues(struct mt7996_phy *phy, int idx,
  			  int n_desc, int ring_base, struct mtk_wed_device *wed);
  void mt7996_init_txpower(struct mt7996_phy *phy);

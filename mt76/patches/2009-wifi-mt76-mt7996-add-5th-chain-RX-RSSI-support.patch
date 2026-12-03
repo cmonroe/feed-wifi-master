@@ -26,7 +26,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt76.h
 +++ b/mt76.h
-@@ -396,6 +396,8 @@ enum mt76_wcid_flags {
+@@ -403,6 +403,8 @@ enum mt76_wcid_flags {
  	MT_WCID_FLAG_4ADDR,
  	MT_WCID_FLAG_HDR_TRANS,
  	MT_WCID_FLAG_TDLS_PEER,
@@ -37,7 +37,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #define MT76_N_WCIDS 1088
 --- a/mt7996/debugfs.c
 +++ b/mt7996/debugfs.c
-@@ -1335,11 +1335,247 @@ static const struct file_operations fops
+@@ -1300,11 +1300,247 @@ static const struct file_operations fops
  	.llseek = default_llseek,
  };
  
@@ -287,7 +287,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #endif
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -334,6 +334,7 @@ mt7996_mac_fill_rx(struct mt7996_dev *de
+@@ -338,6 +338,7 @@ mt7996_mac_fill_rx(struct mt7996_dev *de
  	int idx;
  	u8 hw_aggr = false;
  	struct mt7996_sta *msta = NULL;
@@ -295,7 +295,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	hw_aggr = status->aggr;
  	memset(status, 0, sizeof(*status));
-@@ -368,8 +369,6 @@ mt7996_mac_fill_rx(struct mt7996_dev *de
+@@ -374,8 +375,6 @@ mt7996_mac_fill_rx(struct mt7996_dev *de
  	status->wcid = mt7996_rx_get_wcid(dev, idx, band_idx);
  
  	if (status->wcid) {
@@ -304,7 +304,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		msta_link = container_of(status->wcid, struct mt7996_sta_link,
  					 wcid);
  		msta = msta_link->sta;
-@@ -489,12 +488,33 @@ mt7996_mac_fill_rx(struct mt7996_dev *de
+@@ -498,12 +497,33 @@ mt7996_mac_fill_rx(struct mt7996_dev *de
  
  		v3 = le32_to_cpu(rxv[3]);
  
@@ -341,11 +341,11 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			rxd += 24;
 --- a/mt7996/main.c
 +++ b/mt7996/main.c
-@@ -1412,6 +1412,7 @@ mt7996_mac_sta_init_link(struct mt7996_d
+@@ -1471,6 +1471,7 @@ mt7996_mac_sta_init_link(struct mt7996_d
  	for (i = 0; i < IEEE80211_MAX_CHAINS; ++i)
  		ewma_avg_signal_init(msta_link->chain_signal_avg + i);
  	ewma_avg_signal_init(&msta_link->signal_avg);
 +	msta_link->chain_signal_wf4 = -128;
  
  	rcu_assign_pointer(msta->link[link_id], msta_link);
- 	msta->seclink_id = mt7996_sta_seclink_get(dev, msta);
+ 

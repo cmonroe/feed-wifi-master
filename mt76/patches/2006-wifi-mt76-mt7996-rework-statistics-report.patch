@@ -14,16 +14,16 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  mt76.h            |   31 ++++
  mt76_connac_mcu.h |   17 ++
  mt7996/init.c     |    5 
- mt7996/mac.c      |  339 ++++++++++++-----------------------------------
- mt7996/main.c     |   87 ++++++++++++
- mt7996/mcu.c      |  387 ++++++++++++++++++++++++++++++++++++++++++++++++++----
+ mt7996/mac.c      |  343 ++++++++++++-----------------------------------
+ mt7996/main.c     |   89 +++++++++++-
+ mt7996/mcu.c      |  388 ++++++++++++++++++++++++++++++++++++++++++++++++++----
  mt7996/mcu.h      |   73 ++++++++++
- mt7996/mt7996.h   |   17 ++
- 8 files changed, 675 insertions(+), 281 deletions(-)
+ mt7996/mt7996.h   |   19 ++
+ 8 files changed, 676 insertions(+), 289 deletions(-)
 
 --- a/mt76.h
 +++ b/mt76.h
-@@ -348,6 +348,7 @@ enum mt76_phy_type {
+@@ -355,6 +355,7 @@ enum mt76_phy_type {
  	MT_PHY_TYPE_HT_GF,
  	MT_PHY_TYPE_VHT,
  	MT_PHY_TYPE_HE_REMAP,
@@ -31,7 +31,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  	MT_PHY_TYPE_HE_SU = 8,
  	MT_PHY_TYPE_HE_EXT_SU,
  	MT_PHY_TYPE_HE_TB,
-@@ -356,6 +357,7 @@ enum mt76_phy_type {
+@@ -363,6 +364,7 @@ enum mt76_phy_type {
  	MT_PHY_TYPE_EHT_TRIG,
  	MT_PHY_TYPE_EHT_MU,
  	__MT_PHY_TYPE_MAX,
@@ -39,7 +39,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  };
  
  struct mt76_sta_stats {
-@@ -364,16 +366,27 @@ struct mt76_sta_stats {
+@@ -371,16 +373,27 @@ struct mt76_sta_stats {
  	u64 tx_nss[4];		/* 1, 2, 3, 4 */
  	u64 tx_mcs[16];		/* mcs idx */
  	u64 tx_bytes;
@@ -67,7 +67,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  	u64 last_rx_bytes;
  };
  
-@@ -408,6 +421,8 @@ struct mt76_wcid {
+@@ -420,6 +433,8 @@ struct mt76_wcid {
  	int inactive_count;
  
  	struct rate_info rate;
@@ -76,7 +76,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  	unsigned long ampdu_state;
  
  	u16 idx;
-@@ -1516,6 +1531,22 @@ static inline int mt76_decr(int val, int
+@@ -1547,6 +1562,22 @@ static inline int mt76_decr(int val, int
  
  u8 mt76_ac_to_hwq(u8 ac);
  
@@ -101,7 +101,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  {
 --- a/mt76_connac_mcu.h
 +++ b/mt76_connac_mcu.h
-@@ -1472,6 +1472,21 @@ enum {
+@@ -1476,6 +1476,21 @@ enum {
  	UNI_OFFLOAD_OFFLOAD_BMC_RPY_DETECT,
  };
  
@@ -123,7 +123,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  enum UNI_ALL_STA_INFO_TAG {
  	UNI_ALL_STA_TXRX_RATE,
  	UNI_ALL_STA_TX_STAT,
-@@ -1480,6 +1495,8 @@ enum UNI_ALL_STA_INFO_TAG {
+@@ -1484,6 +1499,8 @@ enum UNI_ALL_STA_INFO_TAG {
  	UNI_ALL_STA_DATA_TX_RETRY_COUNT,
  	UNI_ALL_STA_GI_MODE,
  	UNI_ALL_STA_TXRX_MSDU_COUNT,
@@ -134,7 +134,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  
 --- a/mt7996/init.c
 +++ b/mt7996/init.c
-@@ -653,11 +653,6 @@ mt7996_mac_init_band(struct mt7996_dev *
+@@ -652,11 +652,6 @@ mt7996_mac_init_band(struct mt7996_dev *
  	      FIELD_PREP(MT_WTBLOFF_RSCR_RCPI_PARAM, 0x3);
  	mt76_rmw(dev, MT_WTBLOFF_RSCR(band), mask, set);
  
@@ -148,7 +148,22 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  }
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -72,119 +72,6 @@ u32 mt7996_mac_wtbl_lmac_addr(struct mt7
+@@ -64,14 +64,6 @@ bool mt7996_mac_wtbl_update(struct mt799
+ 			 0, 5000);
+ }
+ 
+-void mt7996_sta_link_airtime_clear(struct mt7996_dev *dev,
+-				   struct mt7996_sta_link *msta_link)
+-{
+-	mt7996_mac_wtbl_update(dev, msta_link->wcid.idx,
+-			       MT_WTBL_UPDATE_ADM_COUNT_CLEAR);
+-	memset(msta_link->airtime_ac, 0, sizeof(msta_link->airtime_ac));
+-}
+-
+ u32 mt7996_mac_wtbl_lmac_addr(struct mt7996_dev *dev, u16 wcid, u8 dw)
+ {
+ 	mt76_wr(dev, MT_WTBLON_TOP_WDUCR,
+@@ -80,115 +72,6 @@ u32 mt7996_mac_wtbl_lmac_addr(struct mt7
  	return MT_WTBL_LMAC_OFFS(wcid, dw);
  }
  
@@ -215,12 +230,8 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
 -			addr += 8;
 -		}
 -
--		if (clear) {
--			mt7996_mac_wtbl_update(dev, idx,
--					       MT_WTBL_UPDATE_ADM_COUNT_CLEAR);
--			memset(msta_link->airtime_ac, 0,
--			       sizeof(msta_link->airtime_ac));
--		}
+-		if (clear)
+-			mt7996_sta_link_airtime_clear(dev, msta_link);
 -
 -		if (!wcid->sta)
 -			continue;
@@ -268,7 +279,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  /* The HW does not translate the mac header to 802.3 for mesh point */
  static int mt7996_reverse_frag0_hdr_trans(struct sk_buff *skb, u16 hdr_gap)
  {
-@@ -1484,8 +1371,6 @@ next:
+@@ -1500,8 +1383,6 @@ next:
  		}
  	}
  
@@ -277,7 +288,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  	if (wake)
  		mt76_set_tx_blocked(&dev->mt76, false);
  
-@@ -1499,25 +1384,25 @@ next:
+@@ -1515,25 +1396,25 @@ next:
  
  static bool
  mt7996_mac_add_txs_skb(struct mt7996_dev *dev, struct mt76_wcid *wcid,
@@ -312,7 +323,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  		skb = mt76_tx_status_skb_get(mdev, wcid, pid, &list);
  		if (skb) {
  			info = IEEE80211_SKB_CB(skb);
-@@ -1530,120 +1415,33 @@ mt7996_mac_add_txs_skb(struct mt7996_dev
+@@ -1546,120 +1427,33 @@ mt7996_mac_add_txs_skb(struct mt7996_dev
  
  			info->status.rates[0].idx = -1;
  		}
@@ -405,20 +416,12 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
 -	default:
 -		goto out;
 -	}
+-
+-	stats->tx_mode[mode]++;
 +	mcs = FIELD_GET(MT_TX_RATE_IDX, txrate);
 +	nss = FIELD_GET(MT_TX_RATE_NSS, txrate) + 1;
 +	if (le32_get_bits(txs_data[3], MT_TXS3_RATE_STBC) && nss > 1)
 +		nss >>= 1;
- 
--	stats->tx_mode[mode]++;
-+	if (nss - 1 < ARRAY_SIZE(stats->tx_nss))
-+		stats->tx_nss[nss - 1]++;
-+	if (mcs < ARRAY_SIZE(stats->tx_mcs))
-+		stats->tx_mcs[mcs]++;
-+	if (mode < ARRAY_SIZE(stats->tx_mode))
-+		stats->tx_mode[mode]++;
-+	if (bw < ARRAY_SIZE(stats->tx_bw))
-+		stats->tx_bw[bw]++;
  
 -	switch (FIELD_GET(MT_TXS0_BW, txs)) {
 -	case IEEE80211_STA_RX_BW_320:
@@ -443,7 +446,15 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
 -		break;
 -	}
 -	wcid->rate = rate;
--
++	if (nss - 1 < ARRAY_SIZE(stats->tx_nss))
++		stats->tx_nss[nss - 1]++;
++	if (mcs < ARRAY_SIZE(stats->tx_mcs))
++		stats->tx_mcs[mcs]++;
++	if (mode < ARRAY_SIZE(stats->tx_mode))
++		stats->tx_mode[mode]++;
++	if (bw < ARRAY_SIZE(stats->tx_bw))
++		stats->tx_bw[bw]++;
+ 
 -out:
  	if (skb)
  		mt76_tx_status_skb_done(mdev, skb, &list);
@@ -451,7 +462,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  	mt76_tx_status_unlock(mdev, &list);
  
  	return !!skb;
-@@ -1651,13 +1449,13 @@ out:
+@@ -1667,13 +1461,13 @@ out:
  
  static void mt7996_mac_add_txs(struct mt7996_dev *dev, void *data)
  {
@@ -468,7 +479,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  	pid = le32_get_bits(txs_data[3], MT_TXS3_PID);
  
  	if (pid < MT_PACKET_ID_NO_SKB)
-@@ -1669,14 +1467,16 @@ static void mt7996_mac_add_txs(struct mt
+@@ -1685,14 +1479,16 @@ static void mt7996_mac_add_txs(struct mt
  	if (!wcid)
  		goto out;
  
@@ -490,7 +501,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  out:
  	rcu_read_unlock();
  }
-@@ -3584,14 +3384,49 @@ void mt7996_mac_sta_rc_work(struct work_
+@@ -3684,14 +3480,49 @@ void mt7996_mac_sta_rc_work(struct work_
  	mutex_unlock(&dev->mt76.mutex);
  }
  
@@ -539,9 +550,9 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
 +	mdev = mphy->dev;
  
  	/* reset, reconfig and channel set queue this work without a test
- 	 * of the radio state, and removal must not run it again
-@@ -3600,18 +3435,30 @@ void mt7996_mac_work(struct work_struct
- 	    test_bit(MT76_REMOVED, &mphy->dev->phy.state))
+ 	 * of the radio state
+@@ -3699,18 +3530,30 @@ void mt7996_mac_work(struct work_struct
+ 	if (!test_bit(MT76_STATE_RUNNING, &mphy->state))
  		return;
  
 -	mutex_lock(&mphy->dev->mutex);
@@ -578,7 +589,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  		}
  
  		if (!phy->dev->recovery.restart &&
-@@ -3619,10 +3466,10 @@ void mt7996_mac_work(struct work_struct
+@@ -3718,10 +3561,10 @@ void mt7996_mac_work(struct work_struct
  			mt7996_mac_token_check(phy);
  	}
  
@@ -593,7 +604,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  				     MT7996_WATCHDOG_TIME);
 --- a/mt7996/main.c
 +++ b/mt7996/main.c
-@@ -1362,7 +1362,7 @@ mt7996_mac_sta_init_link(struct mt7996_d
+@@ -1420,7 +1420,7 @@ mt7996_mac_sta_init_link(struct mt7996_d
  	struct mt7996_sta *msta = (struct mt7996_sta *)sta->drv_priv;
  	struct mt7996_phy *phy = mt7996_vif_link_phy(link);
  	struct mt7996_sta_link *msta_link;
@@ -602,7 +613,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  
  	if (!phy)
  		return -EINVAL;
-@@ -1402,6 +1402,9 @@ mt7996_mac_sta_init_link(struct mt7996_d
+@@ -1461,11 +1461,12 @@ mt7996_mac_sta_init_link(struct mt7996_d
  
  	ewma_avg_signal_init(&msta_link->avg_ack_signal);
  	ewma_signal_init(&msta_link->wcid.rssi);
@@ -611,8 +622,13 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
 +	ewma_avg_signal_init(&msta_link->signal_avg);
  
  	rcu_assign_pointer(msta->link[link_id], msta_link);
- 	msta->seclink_id = mt7996_sta_seclink_get(dev, msta);
-@@ -2592,6 +2595,87 @@ out:
+ 
+-	memset(msta_link->airtime_ac, 0, sizeof(msta_link->airtime_ac));
+-
+ 	rcu_assign_pointer(dev->mt76.wcid[idx], &msta_link->wcid);
+ 	mt76_wcid_init(&msta_link->wcid, phy->mt76->band_idx);
+ 
+@@ -2702,6 +2703,87 @@ out:
  	rcu_read_unlock();
  }
  
@@ -700,7 +716,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  static void mt7996_link_rate_ctrl_update(void *data,
  					 struct mt7996_sta_link *msta_link)
  {
-@@ -3541,6 +3625,7 @@ const struct ieee80211_ops mt7996_ops =
+@@ -3653,6 +3735,7 @@ const struct ieee80211_ops mt7996_ops =
  	.set_bitrate_mask = mt7996_set_bitrate_mask,
  	.set_coverage_class = mt7996_set_coverage_class,
  	.sta_statistics = mt7996_sta_statistics,
@@ -710,7 +726,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  	.update_vif_offload = mt7996_update_vif_offload,
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
-@@ -703,42 +703,167 @@ out:
+@@ -765,42 +765,167 @@ out:
  }
  
  static int
@@ -780,13 +796,13 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
 +
 +		tmp_rate.flags |= RATE_INFO_FLAGS_EHT_MCS;
 +		tmp_rate.eht_gi = gi;
-+		break;
+ 		break;
 +	case MT_PHY_TYPE_UNKNOWN:
 +		return 0;
-+	default:
-+		return -EINVAL;
-+	}
-+
+ 	default:
+ 		return -EINVAL;
+ 	}
+ 
 +	switch (bw) {
 +	case IEEE80211_STA_RX_BW_20:
 +		tmp_rate.bw = RATE_INFO_BW_20;
@@ -802,11 +818,11 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
 +		break;
 +	case IEEE80211_STA_RX_BW_320:
 +		tmp_rate.bw = RATE_INFO_BW_320;
- 		break;
- 	default:
- 		return -EINVAL;
- 	}
- 
++		break;
++	default:
++		return -EINVAL;
++	}
++
 +	if (mode == MT_PHY_TYPE_HE_EXT_SU && mcs & MT_PRXV_TX_ER_SU_106T) {
 +		tmp_rate.bw = RATE_INFO_BW_HE_RU;
 +		tmp_rate.he_ru_alloc = NL80211_RATE_INFO_HE_RU_ALLOC_106;
@@ -888,7 +904,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  static void
  mt7996_mcu_rx_all_sta_info_event(struct mt7996_dev *dev, struct sk_buff *skb)
  {
-@@ -762,11 +887,26 @@ mt7996_mcu_rx_all_sta_info_event(struct
+@@ -824,11 +949,26 @@ mt7996_mcu_rx_all_sta_info_event(struct
  		elem_size = sizeof(res->rate[0]);
  		break;
  	case UNI_ALL_STA_TXRX_ADM_STAT:
@@ -916,7 +932,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  	default:
  		return;
  	}
-@@ -776,8 +916,13 @@ mt7996_mcu_rx_all_sta_info_event(struct
+@@ -838,8 +978,13 @@ mt7996_mcu_rx_all_sta_info_event(struct
  
  	for (i = 0; i < sta_num; i++) {
  		u8 ac;
@@ -930,7 +946,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  
  		switch (le16_to_cpu(res->tag)) {
  		case UNI_ALL_STA_TXRX_RATE:
-@@ -787,21 +932,39 @@ mt7996_mcu_rx_all_sta_info_event(struct
+@@ -849,21 +994,39 @@ mt7996_mcu_rx_all_sta_info_event(struct
  			if (!wcid)
  				break;
  
@@ -978,7 +994,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  			}
  			break;
  		case UNI_ALL_STA_TXRX_MSDU_COUNT:
-@@ -811,10 +974,59 @@ mt7996_mcu_rx_all_sta_info_event(struct
+@@ -873,10 +1036,59 @@ mt7996_mcu_rx_all_sta_info_event(struct
  			if (!wcid)
  				break;
  
@@ -1042,7 +1058,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  			break;
  		default:
  			break;
-@@ -6028,9 +6240,132 @@ int mt7996_mcu_set_rro(struct mt7996_dev
+@@ -6223,9 +6435,133 @@ int mt7996_mcu_set_rro(struct mt7996_dev
  				 sizeof(req), true);
  }
  
@@ -1079,8 +1095,9 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
 +	for (i = 0; i < sta_num; ++i)
 +		req.sta_list[i] = cpu_to_le16(sta_list[i]);
 +
-+	ret = mt76_mcu_send_and_get_msg(dev, MCU_WM_UNI_CMD(PER_STA_INFO),
-+	                                &req, sizeof(req), true, &skb);
++	ret = mt76_mcu_send_and_get_msg(dev, MCU_WM_UNI_CMD(PER_STA_INFO) |
++					MT76_MCU_CMD_READ,
++					&req, sizeof(req), true, &skb);
 +	if (ret)
 +		return ret;
 +
@@ -1177,18 +1194,18 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  	struct {
  		u8 _rsv[4];
  
-@@ -6041,7 +6376,7 @@ int mt7996_mcu_get_all_sta_info(struct m
+@@ -6236,7 +6572,7 @@ int mt7996_mcu_get_all_sta_info(struct m
  		.len = cpu_to_le16(sizeof(req) - 4),
  	};
  
--	return mt76_mcu_send_msg(&dev->mt76, MCU_WM_UNI_CMD(ALL_STA_INFO),
-+	return mt76_mcu_send_msg(dev, MCU_WM_UNI_CMD(ALL_STA_INFO),
+-	return mt76_mcu_send_msg(&dev->mt76,
++	return mt76_mcu_send_msg(dev,
+ 				 MCU_WM_UNI_CMD(ALL_STA_INFO) |
+ 				 MT76_MCU_CMD_READ,
  				 &req, sizeof(req), false);
- }
- 
 --- a/mt7996/mcu.h
 +++ b/mt7996/mcu.h
-@@ -210,6 +210,39 @@ struct mt7996_mcu_mib {
+@@ -215,6 +215,39 @@ struct mt7996_mcu_mib {
  	__le64 data;
  } __packed;
  
@@ -1228,7 +1245,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  struct all_sta_trx_rate {
  	__le16 wlan_idx;
  	u8 __rsv1[2];
-@@ -231,6 +264,8 @@ struct all_sta_trx_rate {
+@@ -236,6 +269,8 @@ struct all_sta_trx_rate {
  	u8 __rsv2;
  } __packed;
  
@@ -1237,7 +1254,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  struct mt7996_mcu_all_sta_info_event {
  	u8 rsv[4];
  	__le16 tag;
-@@ -247,7 +282,15 @@ struct mt7996_mcu_all_sta_info_event {
+@@ -252,7 +287,15 @@ struct mt7996_mcu_all_sta_info_event {
  			u8 rsv[2];
  			__le32 tx_bytes[IEEE80211_NUM_ACS];
  			__le32 rx_bytes[IEEE80211_NUM_ACS];
@@ -1254,7 +1271,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  
  		DECLARE_FLEX_ARRAY(struct {
  			__le16 wlan_idx;
-@@ -255,6 +298,34 @@ struct mt7996_mcu_all_sta_info_event {
+@@ -260,6 +303,34 @@ struct mt7996_mcu_all_sta_info_event {
  			__le32 tx_msdu_cnt;
  			__le32 rx_msdu_cnt;
  		} __packed, msdu_cnt);
@@ -1291,7 +1308,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -151,6 +151,8 @@
+@@ -155,6 +155,8 @@
  #define MT7996_RRO_MSDU_PG_CR_CNT	8
  #define MT7996_RRO_MSDU_PG_SIZE_PER_CR	0x10000
  
@@ -1300,7 +1317,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  struct mt7996_vif;
  struct mt7996_sta;
  struct mt7996_dfs_pulse;
-@@ -302,11 +304,20 @@ struct mt7996_sta_link {
+@@ -306,11 +308,20 @@ struct mt7996_sta_link {
  	bool connected;
  
  	struct list_head rc_list;
@@ -1322,7 +1339,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  	unsigned long changed;
  
  	struct mt76_connac_sta_key_conf bip;
-@@ -960,7 +971,9 @@ void mt7996_mcu_rx_event(struct mt7996_d
+@@ -968,7 +979,9 @@ void mt7996_mcu_rx_event(struct mt7996_d
  int mt7996_mcu_power_off(struct mt7996_dev *dev);
  int mt7996_mcu_driver_own(struct mt7996_dev *dev);
  void mt7996_mcu_exit(struct mt7996_dev *dev);
@@ -1333,3 +1350,12 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  int mt7996_mcu_wed_rro_reset_sessions(struct mt7996_dev *dev, u16 id);
  int mt7996_mcu_set_sniffer_mode(struct mt7996_phy *phy, bool enabled);
  int mt7996_mcu_set_dup_wtbl(struct mt7996_dev *dev);
+@@ -1081,8 +1094,6 @@ void mt7996_mac_init(struct mt7996_dev *
+ u32 mt7996_mac_wtbl_lmac_addr(struct mt7996_dev *dev, u16 wcid, u8 dw);
+ bool mt7996_mac_wtbl_update(struct mt7996_dev *dev, int idx, u32 mask);
+ bool mt7996_wcid_ps_get(struct mt76_dev *mdev, u16 idx);
+-void mt7996_sta_link_airtime_clear(struct mt7996_dev *dev,
+-				   struct mt7996_sta_link *msta_link);
+ void mt7996_mac_reset_counters(struct mt7996_phy *phy);
+ void mt7996_mac_cca_stats_reset(struct mt7996_phy *phy);
+ void mt7996_mac_enable_nf(struct mt7996_dev *dev, u8 band);

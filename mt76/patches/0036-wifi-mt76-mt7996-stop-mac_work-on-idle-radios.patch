@@ -8,36 +8,30 @@ radio that is not running, so an idle radio polls its counters
 forever. At removal, its timer can fire after mac80211 destroys the
 workqueue.
 
-The work now ends on a radio that is not running, and the stop
-callback cancels it on every radio. Removal first stops the MCU
-interrupt from queueing a reset, then cancels the work on every radio
-before the workqueue goes away. A reset that runs during removal
-keeps its wakeups, and later MCU commands fail at once instead of
-timing out into a full restart.
+End the work on a radio that is not running, and cancel it on every
+radio in the stop callback. Removal cancels it on every radio after
+it cancels the reset work, because the reset work queues the MAC work
+again. Removal also sets MT76_REMOVED first, so that a periodic path
+can test it and not start again.
 
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- mt7996/init.c |   10 ++++++++++
- mt7996/mac.c  |   20 ++++++++++++++++++++
+ mt7996/init.c |    4 ++++
+ mt7996/mac.c  |    6 ++++++
  mt7996/main.c |    5 +++++
- 3 files changed, 35 insertions(+)
+ 3 files changed, 15 insertions(+)
 
 --- a/mt7996/init.c
 +++ b/mt7996/init.c
-@@ -1835,12 +1835,22 @@ error:
+@@ -1841,13 +1841,17 @@ error:
  
  void mt7996_unregister_device(struct mt7996_dev *dev)
  {
 +	struct mt7996_phy *phy;
  	int i;
  
-+	/* stop the MCU interrupt from queueing a reset, which would queue
-+	 * mac_work again after the cancel below
-+	 */
 +	set_bit(MT76_REMOVED, &dev->mphy.state);
-+	tasklet_disable(&dev->mt76.irq_tasklet);
-+	tasklet_enable(&dev->mt76.irq_tasklet);
-+
+ 	mt7996_set_hw_init_done(dev, false);
  	cancel_work_sync(&dev->dump_work);
  	cancel_work_sync(&dev->wed_rro.work);
  	cancel_work_sync(&dev->reset_work);
@@ -49,42 +43,14 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mt7996_unregister_thermal(&dev->phy);
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -2568,6 +2568,9 @@ void mt7996_mac_reset_work(struct work_s
- 	dev = container_of(work, struct mt7996_dev, reset_work);
- 	hw = mt76_hw(dev);
- 
-+	if (test_bit(MT76_REMOVED, &dev->mphy.state))
-+		return;
-+
- 	/* chip full reset */
- 	if (dev->recovery.restart) {
- 		/* disable WA/WM WDT */
-@@ -2796,6 +2799,16 @@ void mt7996_reset(struct mt7996_dev *dev
- 	if (!dev->recovery.hw_init_done)
- 		return;
- 
-+	/* a reset that runs still needs its wakeups, and later MCU commands
-+	 * must fail at once instead of timing out into a full restart
-+	 */
-+	if (test_bit(MT76_REMOVED, &dev->mphy.state)) {
-+		set_bit(MT76_MCU_RESET, &dev->mphy.state);
-+		wake_up(&dev->mt76.mcu.wait);
-+		wake_up(&dev->reset_wait);
-+		return;
-+	}
-+
- 	if (dev->recovery.hw_full_reset)
- 		return;
- 
-@@ -3058,6 +3071,13 @@ void mt7996_mac_work(struct work_struct
+@@ -3184,6 +3184,12 @@ void mt7996_mac_work(struct work_struct
  					       mac_work.work);
  	phy = mphy->priv;
  
 +	/* reset, reconfig and channel set queue this work without a test
-+	 * of the radio state, and removal must not run it again
++	 * of the radio state
 +	 */
-+	if (!test_bit(MT76_STATE_RUNNING, &mphy->state) ||
-+	    test_bit(MT76_REMOVED, &mphy->dev->phy.state))
++	if (!test_bit(MT76_STATE_RUNNING, &mphy->state))
 +		return;
 +
  	mutex_lock(&mphy->dev->mutex);

@@ -18,7 +18,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt76.h
 +++ b/mt76.h
-@@ -946,8 +946,6 @@ struct mt76_phy {
+@@ -973,8 +973,6 @@ struct mt76_phy {
  	u8 macaddr[ETH_ALEN];
  
  	int txpower_cur;
@@ -27,7 +27,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	u8 antenna_mask;
  	u16 chainmask;
  
-@@ -1086,6 +1084,10 @@ struct mt76_dev {
+@@ -1117,6 +1115,10 @@ struct mt76_dev {
  		bool aborted;
  	} scan;
  
@@ -40,7 +40,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	struct {
 --- a/mt76_connac_mac.c
 +++ b/mt76_connac_mac.c
-@@ -613,7 +613,9 @@ void mt76_connac2_mac_write_txwi(struct
+@@ -612,7 +612,9 @@ void mt76_connac2_mac_write_txwi(struct
  		u32 val = MT_TXD6_FIXED_BW;
  		u8 spe_idx = mt76_connac_spe_idx(mphy->antenna_mask);
  
@@ -51,7 +51,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			val |= MT_TX_BW_IDX_80;
  		/* hardware won't add HTC for mgmt/ctrl frame */
  		txwi[2] |= cpu_to_le32(MT_TXD2_HTC_VLD);
-@@ -634,7 +636,7 @@ void mt76_connac2_mac_write_txwi(struct
+@@ -633,7 +635,7 @@ void mt76_connac2_mac_write_txwi(struct
  		if (!spe_idx && hweight8(mphy->antenna_mask) > 1)
  			spe_idx = 24 + phy_idx;
  		txwi[7] |= cpu_to_le32(FIELD_PREP(MT_TXD7_SPE_IDX,
@@ -76,7 +76,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static void
 --- a/mt7915/mcu.c
 +++ b/mt7915/mcu.c
-@@ -1512,7 +1512,7 @@ mt7915_mcu_set_spe_idx(struct mt7915_dev
+@@ -1602,7 +1602,7 @@ mt7915_mcu_set_spe_idx(struct mt7915_dev
  	struct mt7915_vif *mvif = (struct mt7915_vif *)vif->drv_priv;
  	struct mt7915_sta *msta = (struct mt7915_sta *)sta->drv_priv;
  	struct mt76_phy *mphy = mvif->phy->mt76;
@@ -85,7 +85,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		     0 : mt76_connac_spe_idx(mphy->antenna_mask);
  
  	return mt7915_mcu_set_fixed_rate_ctrl(dev, vif, sta, &msta->wcid,
-@@ -3581,7 +3581,7 @@ int mt7915_mcu_set_txpower_sku(struct mt
+@@ -3747,7 +3747,7 @@ int mt7915_mcu_set_txpower_sku(struct mt
  	skb_put_data(skb, &hdr, sizeof(hdr));
  	skb_put_data(skb, &la.cck, len[SKU_CCK]);
  
@@ -94,7 +94,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	    !mt7915_get_psd_country(dev->mt76.alpha2)) {
  		switch (mphy->chandef.width) {
  		case NL80211_CHAN_WIDTH_20:
-@@ -3633,7 +3633,7 @@ int mt7915_mcu_set_txpower_sku(struct mt
+@@ -3799,7 +3799,7 @@ int mt7915_mcu_set_txpower_sku(struct mt
  	skb_put_data(skb, &hdr, sizeof(hdr));
  	skb_put_data(skb, &la.path.cck, sizeof(la.path.cck));
  

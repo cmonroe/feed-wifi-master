@@ -71,7 +71,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  {
 --- a/mt76.h
 +++ b/mt76.h
-@@ -1085,6 +1085,9 @@ struct mt76_dev {
+@@ -1116,6 +1116,9 @@ struct mt76_dev {
  
  	atomic_t bus_hung;
  
@@ -81,7 +81,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	int first_failed_mcu_cmd;
  	int last_successful_mcu_cmd;
  };
-@@ -1416,6 +1419,7 @@ int mt76_eeprom_override(struct mt76_phy
+@@ -1447,6 +1450,7 @@ int mt76_eeprom_override(struct mt76_phy
  int mt76_get_of_data_from_mtd(struct mt76_dev *dev, void *eep, int offset, int len);
  int mt76_get_of_data_from_nvmem(struct mt76_dev *dev, void *eep,
  				const char *cell_name, int len);
@@ -470,7 +470,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	       ETH_ALEN);
 --- a/mt7915/eeprom.h
 +++ b/mt7915/eeprom.h
-@@ -110,6 +110,13 @@ enum mt7915_sku_rate_group {
+@@ -112,6 +112,13 @@ enum mt7915_sku_rate_group {
  	MAX_SKU_RATE_GROUP_NUM,
  };
  
@@ -486,7 +486,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  {
 --- a/mt7915/mt7915.h
 +++ b/mt7915/mt7915.h
-@@ -322,8 +322,11 @@ struct mt7915_dev {
+@@ -323,8 +323,11 @@ struct mt7915_dev {
  	u32 hw_pattern;
  	u32 ple1_sts;
  
@@ -498,7 +498,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	bool muru_debug;
  	bool ibf;
  
-@@ -626,7 +629,11 @@ void mt7915_mcu_exit(struct mt7915_dev *
+@@ -630,7 +633,11 @@ void mt7915_mcu_exit(struct mt7915_dev *
  
  static inline u16 mt7915_wtbl_size(struct mt7915_dev *dev)
  {
@@ -511,7 +511,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
  
  static inline u16 mt7915_eeprom_size(struct mt7915_dev *dev)
-@@ -732,6 +739,7 @@ void mt7915_dump_tmac_info(u8 *tmac_info
+@@ -738,6 +745,7 @@ void mt7915_dump_tmac_info(u8 *tmac_info
  int mt7915_mcu_set_txpower_level(struct mt7915_phy *phy, u8 drop_level);
  void mt7915_packet_log_to_host(struct mt7915_dev *dev, const void *data, int len, int type, int des_len);
  int mt7915_mcu_set_amsdu_algo(struct mt7915_dev *dev, u16 wcid, u8 enable);

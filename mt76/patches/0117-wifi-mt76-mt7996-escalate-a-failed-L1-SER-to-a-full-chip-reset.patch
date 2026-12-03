@@ -8,20 +8,21 @@ firmware that answers nothing. Only a later command timeout starts the
 full chip reset.
 
 On a missing reset state, the driver hands over to a full chip reset
-at once. It keeps the reset bits set, so that no command waits for
-the firmware. A timeout log includes the chip command register,
-because its value shows if the host lost an event or the firmware
-sent none. A separate counter records each hand-over, and the WM
-counter counts only resets with a WM watchdog bit. The recovery state
-file gets a larger buffer, because its output with the counters does
-not fit in 1024 bytes.
+at once. The hand-over uses the locked gate of every reset request,
+so a device in removal starts none. It keeps the reset bits set, so
+that no command waits for the firmware. A timeout log includes the
+chip command register, because its value shows if the host lost an
+event or the firmware sent none. A separate counter records each
+hand-over, and the WM counter counts only resets with a WM watchdog
+bit. The recovery state file gets a larger buffer, because its output
+with the counters does not fit in 1024 bytes.
 
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- mt7996/debugfs.c |    7 ++++---
- mt7996/mac.c     |   55 +++++++++++++++++++++++++++++++++++++++----------------
- mt7996/mt7996.h  |    1 +
- 3 files changed, 44 insertions(+), 19 deletions(-)
+ mt7996/debugfs.c |    7 +++---
+ mt7996/mac.c     |   59 ++++++++++++++++++++++++++++++++++++++++---------------
+ mt7996/mt7996.h  |    1 
+ 3 files changed, 48 insertions(+), 19 deletions(-)
 
 --- a/mt7996/debugfs.c
 +++ b/mt7996/debugfs.c
@@ -49,7 +50,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	kfree(buff);
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -2233,7 +2233,12 @@ mt7996_wait_reset_state(struct mt7996_de
+@@ -2249,7 +2249,12 @@ mt7996_wait_reset_state(struct mt7996_de
  				 (READ_ONCE(dev->recovery.state) & state),
  				 MT7996_RESET_TIMEOUT);
  
@@ -63,7 +64,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	return ret;
  }
  
-@@ -2720,7 +2725,7 @@ void mt7996_mac_reset_work(struct work_s
+@@ -2821,7 +2826,7 @@ void mt7996_mac_reset_work(struct work_s
  
  		if (READ_ONCE(dev->recovery.state) & MT_MCU_CMD_WA_WDT)
  			dev->recovery.wa_reset_count++;
@@ -72,7 +73,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			dev->recovery.wm_reset_count++;
  
  		mt7996_mac_full_reset(dev);
-@@ -2796,28 +2801,31 @@ void mt7996_mac_reset_work(struct work_s
+@@ -2892,28 +2897,32 @@ void mt7996_mac_reset_work(struct work_s
  	dev_info(dev->mt76.dev,"%s L1 SER dma stop done",
  		 wiphy_name(dev->mt76.hw->wiphy));
  
@@ -88,25 +89,25 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 -		mt7996_tx_token_put(dev);
 +	dev_info(dev->mt76.dev,"%s L1 SER dma reset done",
 +		wiphy_name(dev->mt76.hw->wiphy));
++
++	mt7996_tx_token_put(dev);
  
 -		dev_info(dev->mt76.dev,"%s L1 SER token put done",
 -			wiphy_name(dev->mt76.hw->wiphy));
-+	mt7996_tx_token_put(dev);
- 
--		idr_init(&dev->mt76.token);
 +	dev_info(dev->mt76.dev,"%s L1 SER token put done",
 +		wiphy_name(dev->mt76.hw->wiphy));
  
+-		idr_init(&dev->mt76.token);
++	idr_init(&dev->mt76.token);
+ 
 -		dev_info(dev->mt76.dev,"%s L1 SER idr init done",
 -			wiphy_name(dev->mt76.hw->wiphy));
-+	idr_init(&dev->mt76.token);
++	dev_info(dev->mt76.dev,"%s L1 SER idr init done",
++		wiphy_name(dev->mt76.hw->wiphy));
  
 -		mt76_wr(dev, MT_MCU_INT_EVENT, MT_MCU_INT_EVENT_DMA_INIT);
 -		mt7996_wait_reset_state(dev, MT_MCU_CMD_RECOVERY_DONE);
 -	}
-+	dev_info(dev->mt76.dev,"%s L1 SER idr init done",
-+		wiphy_name(dev->mt76.hw->wiphy));
-+
 +	mt76_wr(dev, MT_MCU_INT_EVENT, MT_MCU_INT_EVENT_DMA_INIT);
 +	if (!mt7996_wait_reset_state(dev, MT_MCU_CMD_RECOVERY_DONE))
 +		goto l1_failed;
@@ -115,10 +116,11 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 -	mt7996_wait_reset_state(dev, MT_MCU_CMD_NORMAL_STATE);
 +	if (!mt7996_wait_reset_state(dev, MT_MCU_CMD_NORMAL_STATE))
 +		goto l1_failed;
++
+ 	mt7996_mac_reset_sta_ps(dev);
  
  	/* enable DMA Rx/Tx and interrupt */
- 	mt7996_dma_start(dev, false, false);
-@@ -2886,6 +2894,21 @@ void mt7996_mac_reset_work(struct work_s
+@@ -2981,6 +2990,24 @@ void mt7996_mac_reset_work(struct work_s
  					     MT7996_WATCHDOG_TIME);
  	dev_info(dev->mt76.dev,"==== %s L1 SER recovery completed ====",
  		 wiphy_name(dev->mt76.hw->wiphy));
@@ -129,24 +131,27 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +		wiphy_name(dev->mt76.hw->wiphy));
 +
 +	dev->recovery.l1_fail_count++;
-+	dev->recovery.restart = true;
 +
 +	/* the full reset disables them again and needs them enabled */
 +	mt7996_napi_enable(dev, false);
 +	mt76_worker_enable(&dev->mt76.tx_worker);
 +
 +	mutex_unlock(&dev->mt76.mutex);
-+	queue_work(dev->mt76.wq, &dev->reset_work);
++
++	spin_lock_bh(&dev->mt76.lock);
++	if (dev->recovery.hw_init_done)
++		mt7996_mac_full_reset_queue(dev);
++	spin_unlock_bh(&dev->mt76.lock);
  }
  
  static void
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -523,6 +523,7 @@ struct mt7996_dev {
+@@ -528,6 +528,7 @@ struct mt7996_dev {
  		u32 state;
  		u32 wa_reset_count;
  		u32 wm_reset_count;
 +		u32 l1_fail_count;
- 		bool hw_full_reset:1;
- 		bool hw_init_done:1;
- 		bool restart:1;
+ 		bool hw_full_reset;
+ 		bool hw_init_done;
+ 		bool restart;

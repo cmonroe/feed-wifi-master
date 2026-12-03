@@ -2,14 +2,10 @@ From: StanleyYP Wang <StanleyYP.Wang@mediatek.com>
 Date: Wed, 10 Dec 2025 19:01:09 +0800
 Subject: [PATCH] wifi: mt76: mt7996: fix spatial reuse manual mode
 
-The SRG bitmap request held two entries for each bitmap, while the
-firmware takes one record of four bitmaps for each of three bands.
-Band 2 wrote past the end of the request on the stack, and bands 1
-and 2 put their bitmaps where the firmware reads other fields. The PD
-threshold request also differed from the firmware in the width of the
-power mode fields and in the sign of the thresholds.
+The PD threshold request differs from the firmware in the width of
+the power mode fields and in the sign of the thresholds.
 
-Use the firmware layouts, with each PD threshold as a signed dBm
+Use the firmware layout, with each PD threshold as a signed dBm
 value of -82 dBm plus the offset, and send the PD threshold and SIGA
 requests without a wait for a response. This code runs only when a
 module parameter turns firmware scene detection off.
@@ -18,12 +14,12 @@ Fixes: 2a41e7a82f86 ("wifi: mt76: mt7996: add support to configure spatial reuse
 Signed-off-by: StanleyYP Wang <StanleyYP.Wang@mediatek.com>
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- mt7996/mcu.c |   80 +++++++++++++++++++++++++++++++++++------------------------
- 1 file changed, 48 insertions(+), 32 deletions(-)
+ mt7996/mcu.c |   59 +++++++++++++++++++++++++++++++++++------------------------
+ 1 file changed, 35 insertions(+), 24 deletions(-)
 
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
-@@ -5404,8 +5404,11 @@ static int
+@@ -5594,8 +5594,11 @@ static int
  mt7996_mcu_set_obss_spr_pd(struct mt7996_phy *phy,
  			   struct ieee80211_he_obss_pd *he_obss_pd)
  {
@@ -36,7 +32,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	struct {
  		u8 band_idx;
  		u8 __rsv[3];
-@@ -5413,45 +5416,45 @@ mt7996_mcu_set_obss_spr_pd(struct mt7996
+@@ -5603,45 +5606,45 @@ mt7996_mcu_set_obss_spr_pd(struct mt7996
  		__le16 tag;
  		__le16 len;
  
@@ -98,7 +94,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
  
  static int
-@@ -5459,6 +5462,9 @@ mt7996_mcu_set_obss_spr_siga(struct mt79
+@@ -5649,6 +5652,9 @@ mt7996_mcu_set_obss_spr_siga(struct mt79
  			     struct mt7996_vif_link *link,
  			     struct ieee80211_he_obss_pd *he_obss_pd)
  {
@@ -108,7 +104,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	struct mt7996_dev *dev = phy->dev;
  	u8 omac = link->mt76.omac_idx;
  	struct {
-@@ -5470,27 +5476,32 @@ mt7996_mcu_set_obss_spr_siga(struct mt79
+@@ -5660,27 +5666,32 @@ mt7996_mcu_set_obss_spr_siga(struct mt79
  
  		u8 omac;
  		u8 __rsv2[3];
@@ -148,45 +144,3 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
  
  static int
-@@ -5505,10 +5516,12 @@ mt7996_mcu_set_obss_spr_bitmap(struct mt
- 		__le16 tag;
- 		__le16 len;
- 
--		__le32 color_l[2];
--		__le32 color_h[2];
--		__le32 bssid_l[2];
--		__le32 bssid_h[2];
-+		struct {
-+			__le32 color_l;
-+			__le32 color_h;
-+			__le32 bssid_l;
-+			__le32 bssid_h;
-+		} spr_bitmap[__MT_MAX_BAND];
- 	} __packed req = {
- 		.band_idx = phy->mt76->band_idx,
- 		.tag = cpu_to_le16(UNI_CMD_SR_SET_SRG_BITMAP),
-@@ -5516,17 +5529,20 @@ mt7996_mcu_set_obss_spr_bitmap(struct mt
- 	};
- 	u32 bitmap;
- 
-+	/* the firmware takes one bitmap record for each of three bands */
-+	BUILD_BUG_ON(sizeof(req) != 8 + 3 * sizeof(req.spr_bitmap[0]));
-+
- 	memcpy(&bitmap, he_obss_pd->bss_color_bitmap, sizeof(bitmap));
--	req.color_l[req.band_idx] = cpu_to_le32(bitmap);
-+	req.spr_bitmap[req.band_idx].color_l = cpu_to_le32(bitmap);
- 
- 	memcpy(&bitmap, he_obss_pd->bss_color_bitmap + 4, sizeof(bitmap));
--	req.color_h[req.band_idx] = cpu_to_le32(bitmap);
-+	req.spr_bitmap[req.band_idx].color_h = cpu_to_le32(bitmap);
- 
- 	memcpy(&bitmap, he_obss_pd->partial_bssid_bitmap, sizeof(bitmap));
--	req.bssid_l[req.band_idx] = cpu_to_le32(bitmap);
-+	req.spr_bitmap[req.band_idx].bssid_l = cpu_to_le32(bitmap);
- 
- 	memcpy(&bitmap, he_obss_pd->partial_bssid_bitmap + 4, sizeof(bitmap));
--	req.bssid_h[req.band_idx] = cpu_to_le32(bitmap);
-+	req.spr_bitmap[req.band_idx].bssid_h = cpu_to_le32(bitmap);
- 
- 	return mt76_mcu_send_msg(&dev->mt76, MCU_WM_UNI_CMD(SR), &req,
- 				 sizeof(req), true);

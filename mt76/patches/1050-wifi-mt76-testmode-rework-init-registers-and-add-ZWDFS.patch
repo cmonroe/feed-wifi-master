@@ -42,7 +42,7 @@ Squash of the following MediaTek commits:
 
 --- a/mac80211.c
 +++ b/mac80211.c
-@@ -996,7 +996,8 @@ void mt76_rx(struct mt76_dev *dev, enum
+@@ -1084,7 +1084,8 @@ void mt76_rx(struct mt76_dev *dev, enum
  	}
  
  #ifdef CONFIG_NL80211_TESTMODE
@@ -54,7 +54,7 @@ Squash of the following MediaTek commits:
  			phy->test.rx_stats.fcs_error[q]++;
 --- a/mt76.h
 +++ b/mt76.h
-@@ -809,6 +809,8 @@ struct mt76_testmode_ops {
+@@ -835,6 +835,8 @@ struct mt76_testmode_ops {
  	int (*dump_stats)(struct mt76_phy *phy, struct sk_buff *msg);
  };
  
@@ -63,7 +63,7 @@ Squash of the following MediaTek commits:
  struct mt76_testmode_data {
  	enum mt76_testmode_state state;
  
-@@ -840,6 +842,8 @@ struct mt76_testmode_data {
+@@ -866,6 +868,8 @@ struct mt76_testmode_data {
  
  	u8 addr[3][ETH_ALEN];
  
@@ -72,7 +72,7 @@ Squash of the following MediaTek commits:
  	u32 tx_pending;
  	u32 tx_queued;
  	u16 tx_queued_limit;
-@@ -847,7 +851,17 @@ struct mt76_testmode_data {
+@@ -873,7 +877,17 @@ struct mt76_testmode_data {
  	struct {
  		u64 packets[__MT_RXQ_MAX];
  		u64 fcs_error[__MT_RXQ_MAX];
@@ -92,7 +92,7 @@ Squash of the following MediaTek commits:
  struct mt76_vif_link {
 --- a/mt76_connac_mcu.h
 +++ b/mt76_connac_mcu.h
-@@ -1316,6 +1316,8 @@ enum {
+@@ -1318,6 +1318,8 @@ enum {
  	MCU_EXT_CMD_OFFCH_SCAN_CTRL = 0x9a,
  	MCU_EXT_CMD_SET_RDD_TH = 0x9d,
  	MCU_EXT_CMD_MURU_CTRL = 0x9f,
@@ -101,7 +101,7 @@ Squash of the following MediaTek commits:
  	MCU_EXT_CMD_SET_SPR = 0xa8,
  	MCU_EXT_CMD_GROUP_PRE_CAL_INFO = 0xab,
  	MCU_EXT_CMD_DPD_PRE_CAL_INFO = 0xac,
-@@ -1324,6 +1326,7 @@ enum {
+@@ -1326,6 +1328,7 @@ enum {
  	MCU_EXT_CMD_EDCCA = 0xba,
  	MCU_EXT_CMD_WF_RF_PIN_CTRL = 0xbd,
  	MCU_EXT_CMD_SWLNA_ACI_CTRL = 0xc0,
@@ -111,7 +111,7 @@ Squash of the following MediaTek commits:
  enum {
 --- a/mt7915/mcu.h
 +++ b/mt7915/mcu.h
-@@ -9,6 +9,7 @@
+@@ -14,6 +14,7 @@
  enum {
  	MCU_ATE_SET_TRX = 0x1,
  	MCU_ATE_SET_FREQ_OFFSET = 0xa,
@@ -119,7 +119,7 @@ Squash of the following MediaTek commits:
  	MCU_ATE_SET_SLOT_TIME = 0x13,
  	MCU_ATE_CLEAN_TXQUEUE = 0x1c,
  };
-@@ -605,6 +606,52 @@ enum {
+@@ -625,6 +626,52 @@ enum {
  	MCU_GET_TX_RATE = 4
  };
  
@@ -1006,7 +1006,7 @@ Squash of the following MediaTek commits:
  #endif
 --- a/mt7915/mcu.c
 +++ b/mt7915/mcu.c
-@@ -2798,6 +2798,7 @@ mt7915_mcu_background_chain_ctrl(struct
+@@ -2959,6 +2959,7 @@ mt7915_mcu_background_chain_ctrl(struct
  		req.monitor_chan = chandef->chan->hw_value;
  		req.monitor_central_chan =
  			ieee80211_frequency_to_channel(chandef->center_freq1);
@@ -1014,7 +1014,7 @@ Squash of the following MediaTek commits:
  		req.band_idx = phy->mt76->band_idx;
  		req.scan_mode = 2;
  		break;
-@@ -4649,6 +4650,71 @@ int mt7915_mcu_set_amsdu_algo(struct mt7
+@@ -4784,6 +4785,71 @@ int mt7915_mcu_set_amsdu_algo(struct mt7
  }
  #endif
  
@@ -1094,9 +1094,9 @@ Squash of the following MediaTek commits:
  	struct mt76_channel_state state_ts;
 +	struct delayed_work ipi_work;
  
+ 	bool counter_reset;
  	bool sku_limit_en:1;
- 	bool sku_path_en:1;
-@@ -728,6 +729,8 @@ void mt7915_vendor_register(struct mt791
+@@ -734,6 +735,8 @@ void mt7915_vendor_register(struct mt791
  
  int mt7915_mcu_set_edcca(struct mt7915_phy *phy, int mode, u8 *value, s8 compensation);
  int mt7915_mcu_get_edcca(struct mt7915_phy *phy, u8 mode, s8 *value);

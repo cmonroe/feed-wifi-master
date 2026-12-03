@@ -15,21 +15,16 @@ wed_stop during L1 SER").
 Signed-off-by: Rex Lu <rex.lu@mediatek.com>
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- mt7996/mac.c |    6 ------
- 1 file changed, 6 deletions(-)
+ mt7996/mac.c |    1 -
+ 1 file changed, 1 deletion(-)
 
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -2801,12 +2801,6 @@ void mt7996_mac_reset_work(struct work_s
+@@ -2902,7 +2902,6 @@ void mt7996_mac_reset_work(struct work_s
  	dev_info(dev->mt76.dev,"==== %s L1 SER recovery start ====",
  		 wiphy_name(hw->wiphy));
  
--	if (mtk_wed_device_active(&dev->mt76.mmio.wed_hif2))
--		mtk_wed_device_stop(&dev->mt76.mmio.wed_hif2);
--
--	if (mtk_wed_device_active(&dev->mt76.mmio.wed))
--		mtk_wed_device_stop(&dev->mt76.mmio.wed);
--
+-	mt7996_wed_stop(dev);
  	mt7996_npu_hw_stop(dev);
  	ieee80211_stop_queues(mt76_hw(dev));
  

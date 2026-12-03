@@ -26,7 +26,7 @@ Signed-off-by: Peter Chiu <chui-hao.chiu@mediatek.com>
 
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -806,6 +806,31 @@ struct mt76_wcid *mt7996_get_tx_wcid(str
+@@ -818,6 +818,31 @@ struct mt76_wcid *mt7996_get_tx_wcid(str
  	return wcid;
  }
  
@@ -58,7 +58,7 @@ Signed-off-by: Peter Chiu <chui-hao.chiu@mediatek.com>
  void mt7996_mac_write_txwi(struct mt7996_dev *dev, __le32 *txwi,
  			   struct sk_buff *skb, struct mt76_wcid *wcid,
  			   struct ieee80211_key_conf *key, int pid,
-@@ -826,6 +851,8 @@ void mt7996_mac_write_txwi(struct mt7996
+@@ -838,6 +863,8 @@ void mt7996_mac_write_txwi(struct mt7996
  					 BSS_CHANGED_FILS_DISCOVERY));
  	bool beacon = !!(changed & (BSS_CHANGED_BEACON |
  				    BSS_CHANGED_BEACON_ENABLED)) && (!inband_disc);
@@ -67,7 +67,7 @@ Signed-off-by: Peter Chiu <chui-hao.chiu@mediatek.com>
  
  	mvif = vif ? (struct mt7996_vif *)vif->drv_priv : NULL;
  	if (mvif) {
-@@ -861,7 +888,9 @@ void mt7996_mac_write_txwi(struct mt7996
+@@ -873,7 +900,9 @@ void mt7996_mac_write_txwi(struct mt7996
  	      FIELD_PREP(MT_TXD0_Q_IDX, q_idx);
  	txwi[0] = cpu_to_le32(val);
  
@@ -78,7 +78,7 @@ Signed-off-by: Peter Chiu <chui-hao.chiu@mediatek.com>
  	      FIELD_PREP(MT_TXD1_OWN_MAC, omac_idx);
  
  	if (band_idx)
-@@ -970,6 +999,7 @@ int mt7996_tx_prepare_skb(struct mt76_de
+@@ -982,6 +1011,7 @@ int mt7996_tx_prepare_skb(struct mt76_de
  	struct mt76_txwi_cache *t;
  	int id, i, pid, nbuf = tx_info->nbuf - 1;
  	bool is_8023 = info->flags & IEEE80211_TX_CTL_HW_80211_ENCAP;
@@ -86,7 +86,7 @@ Signed-off-by: Peter Chiu <chui-hao.chiu@mediatek.com>
  	__le32 *ptr = (__le32 *)txwi_ptr;
  	u8 *txwi = (u8 *)txwi_ptr;
  	bool host_txd;
-@@ -983,8 +1013,6 @@ int mt7996_tx_prepare_skb(struct mt76_de
+@@ -995,8 +1025,6 @@ int mt7996_tx_prepare_skb(struct mt76_de
  
  	if ((is_8023 || ieee80211_is_data_qos(hdr->frame_control)) && sta && sta->mlo &&
  	    likely(tx_info->skb->protocol != cpu_to_be16(ETH_P_PAE))) {
@@ -95,7 +95,7 @@ Signed-off-by: Peter Chiu <chui-hao.chiu@mediatek.com>
  		link_id = (tid % 2) ? msta->seclink_id : msta->deflink_id;
  	} else if (is_8023) {
  		/* mac80211 does not set the MLO link of an 802.3 frame */
-@@ -1103,6 +1131,7 @@ int mt7996_tx_prepare_skb(struct mt76_de
+@@ -1115,6 +1143,7 @@ int mt7996_tx_prepare_skb(struct mt76_de
  		tx_info->buf[0].len = MT_TXD_SIZE + mac_txp_size;
  	} else {
  		struct mt76_connac_txp_common *txp;
@@ -103,7 +103,7 @@ Signed-off-by: Peter Chiu <chui-hao.chiu@mediatek.com>
  
  		txp = (struct mt76_connac_txp_common *)(txwi + MT_TXD_SIZE);
  		for (i = 0; i < nbuf; i++) {
-@@ -1140,7 +1169,9 @@ int mt7996_tx_prepare_skb(struct mt76_de
+@@ -1152,7 +1181,9 @@ int mt7996_tx_prepare_skb(struct mt76_de
  		}
  
  		txp->fw.token = cpu_to_le16(id);

@@ -28,7 +28,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7996/init.c
 +++ b/mt7996/init.c
-@@ -893,6 +893,7 @@ static int mt7996_register_phy(struct mt
+@@ -887,6 +887,7 @@ static int mt7996_register_phy(struct mt
  	mphy->dev->phys[band] = mphy;
  
  	INIT_DELAYED_WORK(&mphy->mac_work, mt7996_mac_work);
@@ -36,7 +36,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	ret = mt7996_eeprom_parse_hw_cap(dev, phy);
  	if (ret)
-@@ -1975,6 +1976,8 @@ int mt7996_register_device(struct mt7996
+@@ -1980,6 +1981,8 @@ int mt7996_register_device(struct mt7996
  	dev->mt76.phy.priv = &dev->phy;
  	INIT_WORK(&dev->rc_work, mt7996_mac_sta_rc_work);
  	INIT_DELAYED_WORK(&dev->mphy.mac_work, mt7996_mac_work);
@@ -47,7 +47,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	INIT_LIST_HEAD(&dev->twt_list);
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -3694,6 +3694,63 @@ stop:
+@@ -3783,6 +3783,63 @@ stop:
  	return 0;
  }
  
@@ -124,20 +124,20 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static void mt7996_stop(struct ieee80211_hw *hw, bool suspend)
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
-@@ -652,6 +652,9 @@ mt7996_mcu_rx_radar_detected(struct mt79
- 						 container_of((void *)ctx,
- 							      struct ieee80211_chanctx_conf,
- 							      drv_priv));
+@@ -704,6 +704,9 @@ mt7996_mcu_rx_radar_detected(struct mt79
+ 			conf = container_of((void *)ctx,
+ 					    struct ieee80211_chanctx_conf, drv_priv);
+ 			ieee80211_radar_detected(mphy->hw, conf);
 +			atomic_inc(&phy->radar_report_seq);
 +			wiphy_work_queue(mphy->hw->wiphy,
 +					 &phy->radar_resume_work);
- 		} else {
- 			dev_info(dev->mt76.dev,
- 				 "%s: no channel context on band %d, radar not reported\n",
+ 		}
+ 	}
+ 	dev->hw_pattern++;
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -541,6 +541,10 @@ struct mt7996_phy {
- 	bool offchan_bcn_stopped;
+@@ -545,6 +545,10 @@ struct mt7996_phy {
+ 	bool fw_offchannel;
  	u8 csa_quiet_links;
  
 +	struct wiphy_work radar_resume_work;
@@ -147,7 +147,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	bool sku_limit_en;
  	bool sku_path_en;
  
-@@ -1211,6 +1215,7 @@ bool mt7996_rx_check(struct mt76_dev *md
+@@ -1232,6 +1236,7 @@ bool mt7996_rx_check(struct mt76_dev *md
  void mt7996_stats_work(struct work_struct *work);
  int mt76_dfs_start_rdd(struct mt7996_dev *dev, bool force);
  int mt7996_dfs_init_radar_detector(struct mt7996_phy *phy);

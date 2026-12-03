@@ -1,0 +1,52 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Mon, 21 Sep 2026 18:25:55 -0700
+Subject: [PATCH] wifi: mt76: narrow the PS buffering of AP-mode nullfunc frames
+
+An AP-mode nullfunc frame stays on the regular data queue, where
+firmware buffers it until the station wakes up. That is right for
+the reachability probe that ieee80211_probe_client() builds. It is
+wrong in two cases: a response to a PS-Poll or a U-APSD trigger must
+go out while the station is in power save, and a frame to a wcid
+without a live station context has no PS queue to wait in.
+
+Route those two cases to the ALTX queue, which does not buffer.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ tx.c |   12 +++++++++---
+ 1 file changed, 9 insertions(+), 3 deletions(-)
+
+--- a/tx.c
++++ b/tx.c
+@@ -716,14 +716,20 @@ void mt76_txq_schedule(struct mt76_phy *
+ EXPORT_SYMBOL_GPL(mt76_txq_schedule);
+ 
+ static bool
+-mt76_tx_ps_bufferable(struct sk_buff *skb)
++mt76_tx_ps_bufferable(struct mt76_wcid *wcid, struct sk_buff *skb)
+ {
+ 	struct ieee80211_hdr *hdr = (struct ieee80211_hdr *)skb->data;
+ 	struct ieee80211_tx_info *info = IEEE80211_SKB_CB(skb);
+ 	struct ieee80211_vif *vif = info->control.vif;
+ 
++	/* A PS response must reach a station that is still asleep, and
++	 * without a live station context there is no PS queue to wait in.
++	 */
+ 	if (ieee80211_is_any_nullfunc(hdr->frame_control))
+-		return vif && vif->type == NL80211_IFTYPE_AP;
++		return vif && vif->type == NL80211_IFTYPE_AP &&
++		       wcid->sta && !wcid->sta_disabled &&
++		       !(info->control.flags &
++			 IEEE80211_TX_CTRL_PS_RESPONSE);
+ 
+ 	return ieee80211_is_bufferable_mmpdu(skb);
+ }
+@@ -748,7 +754,7 @@ mt76_txq_schedule_pending_wcid(struct mt
+ 		    !(info->flags & IEEE80211_TX_CTL_HW_80211_ENCAP) &&
+ 		    !ieee80211_is_data_present(hdr->frame_control) &&
+ 		    (!(wcid->tx_info & MT_WCID_TX_INFO_SET) ||
+-		     !mt76_tx_ps_bufferable(skb) ||
++		     !mt76_tx_ps_bufferable(wcid, skb) ||
+ 		     ieee80211_is_deauth(hdr->frame_control) ||
+ 		     head == &wcid->tx_offchannel))
+ 			qid = MT_TXQ_PSD;

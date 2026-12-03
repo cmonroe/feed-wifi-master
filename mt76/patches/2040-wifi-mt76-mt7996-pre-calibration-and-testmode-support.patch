@@ -117,9 +117,9 @@ Squash of the following MediaTek commits:
  #define MT_SKB_HEAD_LEN		256
 --- a/mt76_connac_mcu.h
 +++ b/mt76_connac_mcu.h
-@@ -1102,9 +1102,11 @@ enum {
- 	MCU_UNI_EVENT_ROC = 0x27,
+@@ -1104,9 +1104,11 @@ enum {
  	MCU_UNI_EVENT_MBMC = 0x28,
+ 	MCU_UNI_EVENT_BSS_IS_ABSENCE = 0x29,
  	MCU_UNI_EVENT_TX_DONE = 0x2d,
 +	MCU_UNI_EVENT_BF = 0x33,
  	MCU_UNI_EVENT_THERMAL = 0x35,
@@ -129,9 +129,9 @@ Squash of the following MediaTek commits:
  	MCU_UNI_EVENT_NAN = 0x56,
  	MCU_UNI_EVENT_WED_RRO = 0x57,
  	MCU_UNI_EVENT_PER_STA_INFO = 0x6d,
-@@ -1372,6 +1374,7 @@ enum {
- 	MCU_UNI_CMD_FIXED_RATE_TABLE = 0x40,
+@@ -1375,6 +1377,7 @@ enum {
  	MCU_UNI_CMD_RSSI_MONITOR = 0x41,
+ 	MCU_UNI_CMD_PERF_IND = 0x44,
  	MCU_UNI_CMD_TESTMODE_CTRL = 0x46,
 +	MCU_UNI_CMD_PRECAL_RESULT = 0x47,
  	MCU_UNI_CMD_NAN	= 0x56,
@@ -434,7 +434,7 @@ Squash of the following MediaTek commits:
  #define MT_EE_WIFI_CONF2_TX_PATH_BAND2		GENMASK(5, 3)
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -55,6 +55,7 @@
+@@ -59,6 +59,7 @@
  #define MT7996_FIRMWARE_WA_233		"mediatek/mt7996/mt7996_wa_233.bin"
  #define MT7996_FIRMWARE_WM_233		"mediatek/mt7996/mt7996_wm_233.bin"
  #define MT7996_FIRMWARE_DSP_233		MT7996_FIRMWARE_DSP
@@ -442,7 +442,7 @@ Squash of the following MediaTek commits:
  #define MT7996_ROM_PATCH_233		"mediatek/mt7996/mt7996_rom_patch_233.bin"
  
  #define MT7992_FIRMWARE_WA		"mediatek/mt7996/mt7992_wa.bin"
-@@ -336,6 +337,19 @@ struct mt7996_sta_ba {
+@@ -340,6 +341,19 @@ struct mt7996_sta_ba {
  	bool amsdu;
  };
  
@@ -462,7 +462,7 @@ Squash of the following MediaTek commits:
  struct mt7996_sta {
  	struct mt7996_sta_link deflink; /* must be first */
  	struct mt7996_sta_link __rcu *link[IEEE80211_MLD_MAX_NUM_LINKS];
-@@ -632,6 +646,13 @@ struct mt7996_dev {
+@@ -637,6 +651,13 @@ struct mt7996_dev {
  	struct dentry *debugfs_dir;
  	struct rchan *relay_fwlog;
  
@@ -476,7 +476,7 @@ Squash of the following MediaTek commits:
  	struct {
  		u16 table_mask;
  		u8 n_agrt;
-@@ -864,6 +885,7 @@ int mt7996_vif_link_add(struct mt76_phy
+@@ -870,6 +891,7 @@ int mt7996_vif_link_add(struct mt76_phy
  void mt7996_vif_link_remove(struct mt76_phy *mphy, struct ieee80211_vif *vif,
  			    struct ieee80211_bss_conf *link_conf,
  			    struct mt76_vif_link *mlink);
@@ -484,7 +484,7 @@ Squash of the following MediaTek commits:
  int mt7996_eeprom_init(struct mt7996_dev *dev);
  int mt7996_eeprom_parse_hw_cap(struct mt7996_dev *dev, struct mt7996_phy *phy);
  int mt7996_eeprom_get_target_power(struct mt7996_dev *dev,
-@@ -1185,6 +1207,8 @@ int mt7996_mtk_init_debugfs(struct mt799
+@@ -1207,6 +1229,8 @@ int mt7996_mtk_init_debugfs(struct mt799
  int mt7996_mcu_muru_dbg_info(struct mt7996_dev *dev, u16 item, u8 val);
  #endif
  int mt7996_mcu_get_tx_power_info(struct mt7996_phy *phy, u8 category, void *event);
@@ -495,7 +495,7 @@ Squash of the following MediaTek commits:
  
 --- a/mt7996/init.c
 +++ b/mt7996/init.c
-@@ -1422,6 +1422,12 @@ static int mt7996_init_hardware(struct m
+@@ -1431,6 +1431,12 @@ static int mt7996_init_hardware(struct m
  	if (ret < 0)
  		return ret;
  
@@ -505,12 +505,12 @@ Squash of the following MediaTek commits:
 +			return ret;
 +	}
 +
- 	/* Beacon and mgmt frames should occupy wcid 0 */
- 	idx = mt76_wcid_alloc(dev->mt76.wcid_mask, MT7996_WTBL_STA);
- 	if (idx)
+ 	return mt7996_global_wcid_init(dev);
+ }
+ 
 --- a/mt7996/main.c
 +++ b/mt7996/main.c
-@@ -804,6 +804,12 @@ int mt7996_set_channel(struct mt76_phy *
+@@ -849,6 +849,12 @@ int mt7996_set_channel(struct mt76_phy *
  	if (ret)
  		goto out;
  
@@ -525,7 +525,7 @@ Squash of the following MediaTek commits:
  		goto out;
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
-@@ -5327,6 +5327,202 @@ int mt7996_mcu_get_efuse_free_block(stru
+@@ -5535,6 +5535,202 @@ int mt7996_mcu_get_efuse_free_block(stru
  	return 0;
  }
  

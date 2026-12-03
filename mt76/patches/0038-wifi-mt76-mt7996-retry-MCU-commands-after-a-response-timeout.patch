@@ -10,15 +10,15 @@ if the driver builds the command TXD in a separate prepare step.
 mt7996 built the TXD in the send step, so a resend would add a
 second TXD to the same buffer.
 
-mt7996 now resends a command up to three times before it reports
-the timeout and starts the full chip reset. The count matches the
-MTK SDK. A lost response therefore holds the MCU lock for up to
-four timeouts. The core passes no sequence pointer to the prepare
-step when the caller expects no response. Otherwise every mt7996
-unified command asks the firmware for an ACK, because the prepare
-step sets the ACK flag when it gets a pointer. mt7915 sees no
-change, because its prepare step does not use the pointer for the
-ACK flag.
+mt7996 now resends a command that only reads up to three times
+before it reports the timeout and starts the full chip reset. The
+count matches the MTK SDK. A lost response to such a command
+therefore holds the MCU lock for up to four timeouts. The core
+passes no sequence pointer to the prepare step when the caller
+expects no response. Otherwise every mt7996 unified command asks
+the firmware for an ACK, because the prepare step sets the ACK flag
+when it gets a pointer. mt7915 sees no change, because its prepare
+step does not use the pointer for the ACK flag.
 
 [chad: the MTK version depends on d731d5c1de7c ("mtk: mt76: add
 debug tools"), which this tree does not carry. Remove the hunks
@@ -36,7 +36,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
-@@ -293,35 +293,26 @@ mt7996_mcu_set_timeout(struct mt76_dev *
+@@ -342,35 +342,26 @@ mt7996_mcu_set_timeout(struct mt76_dev *
  }
  
  static int
@@ -74,7 +74,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	val = FIELD_PREP(MT_TXD0_TX_BYTES, skb->len) |
  	      FIELD_PREP(MT_TXD0_PKT_FMT, MT_TX_TYPE_CMD) |
-@@ -384,6 +375,23 @@ exit:
+@@ -433,6 +424,23 @@ exit:
  	if (wait_seq)
  		*wait_seq = seq;
  
@@ -98,7 +98,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	return mt76_tx_queue_skb_raw(dev, mdev->q_mcu[qid], skb, 0);
  }
  
-@@ -4245,7 +4253,9 @@ int mt7996_mcu_init_firmware(struct mt79
+@@ -4411,7 +4419,9 @@ int mt7996_mcu_init_firmware(struct mt79
  int mt7996_mcu_init(struct mt7996_dev *dev)
  {
  	static const struct mt76_mcu_ops mt7996_mcu_ops = {
@@ -107,10 +107,10 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +		.mcu_skb_prepare_msg = mt7996_mcu_fill_message,
  		.mcu_skb_send_msg = mt7996_mcu_send_message,
  		.mcu_parse_response = mt7996_mcu_parse_response,
- 	};
+ 		.mcu_cmd_lost = mt7996_mcu_cmd_lost,
 --- a/mcu.c
 +++ b/mcu.c
-@@ -93,7 +93,8 @@ int mt76_mcu_skb_send_and_get_msg(struct
+@@ -104,7 +104,8 @@ int mt76_mcu_skb_send_and_get_msg(struct
  
  	if (dev->mcu_ops->mcu_skb_prepare_msg) {
  		orig_skb = skb;

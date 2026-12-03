@@ -8,33 +8,28 @@ mac80211 started, so a second band with no interface polls its
 counters forever. At removal, that work sits in the memory that the
 second hw frees, with its timer still armed.
 
-The work now ends on a phy that is not running. Removal first stops
-the MCU interrupt from queueing a reset, then cancels the work on
-both phys before the second hw goes away. A reset that runs during
-removal keeps its wakeups, and later MCU commands fail at once
-instead of timing out into a full restart.
+End the work on a phy that is not running. Removal cancels it on
+both phys before the second hw goes away, and after it cancels the
+reset work, because the reset work queues the MAC work again. Removal
+also sets MT76_REMOVED first, so that a periodic path can test it and
+not start again.
 
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- mt7915/init.c |   12 ++++++++++++
- mt7915/mac.c  |   20 ++++++++++++++++++++
- 2 files changed, 32 insertions(+)
+ mt7915/init.c |    6 ++++++
+ mt7915/mac.c  |    6 ++++++
+ 2 files changed, 12 insertions(+)
 
 --- a/mt7915/init.c
 +++ b/mt7915/init.c
-@@ -1384,9 +1384,21 @@ free_phy2:
+@@ -1404,10 +1404,16 @@ free_phy2:
  
  void mt7915_unregister_device(struct mt7915_dev *dev)
  {
 +	struct mt76_phy *mphy_ext = dev->mt76.phys[MT_BAND1];
 +
-+	/* stop the MCU interrupt from queueing a reset, which would queue
-+	 * mac_work again after the cancel below
-+	 */
 +	set_bit(MT76_REMOVED, &dev->mphy.state);
-+	tasklet_disable(&dev->mt76.irq_tasklet);
-+	tasklet_enable(&dev->mt76.irq_tasklet);
-+
+ 	mt7915_set_hw_init_done(dev, false);
  	cancel_work_sync(&dev->dump_work);
  	cancel_work_sync(&dev->reset_work);
  	cancel_work_sync(&dev->rc_work);
@@ -46,42 +41,14 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mt7915_unregister_thermal(&dev->phy);
 --- a/mt7915/mac.c
 +++ b/mt7915/mac.c
-@@ -1502,6 +1502,9 @@ void mt7915_mac_reset_work(struct work_s
- 	int i;
- 
- 	dev = container_of(work, struct mt7915_dev, reset_work);
-+	if (test_bit(MT76_REMOVED, &dev->mphy.state))
-+		return;
-+
- 	ext_phy = dev->mt76.phys[MT_BAND1];
- 	phy2 = ext_phy ? ext_phy->priv : NULL;
- 
-@@ -1691,6 +1694,16 @@ void mt7915_reset(struct mt7915_dev *dev
- 	if (!dev->recovery.hw_init_done)
- 		return;
- 
-+	/* a reset that runs still needs its wakeups, and later MCU commands
-+	 * must fail at once instead of timing out into a full restart
-+	 */
-+	if (test_bit(MT76_REMOVED, &dev->mphy.state)) {
-+		set_bit(MT76_MCU_RESET, &dev->mphy.state);
-+		wake_up(&dev->mt76.mcu.wait);
-+		wake_up(&dev->reset_wait);
-+		return;
-+	}
-+
- 	if (dev->recovery.hw_full_reset)
- 		return;
- 
-@@ -2046,6 +2059,13 @@ void mt7915_mac_work(struct work_struct
+@@ -2171,6 +2171,12 @@ void mt7915_mac_work(struct work_struct
  					       mac_work.work);
  	phy = mphy->priv;
  
 +	/* a reset queues this work on both phys without a test of the phy
-+	 * state, and removal must not run it again
++	 * state
 +	 */
-+	if (!test_bit(MT76_STATE_RUNNING, &mphy->state) ||
-+	    test_bit(MT76_REMOVED, &mphy->dev->phy.state))
++	if (!test_bit(MT76_STATE_RUNNING, &mphy->state))
 +		return;
 +
  	mutex_lock(&mphy->dev->mutex);

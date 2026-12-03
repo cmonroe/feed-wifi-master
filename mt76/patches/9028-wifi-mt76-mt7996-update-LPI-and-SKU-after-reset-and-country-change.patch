@@ -24,7 +24,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7996/init.c
 +++ b/mt7996/init.c
-@@ -530,6 +530,29 @@ void mt7996_apply_edcca_limits(struct mt
+@@ -528,6 +528,29 @@ void mt7996_apply_edcca_limits(struct mt
  			 "failed to set EDCCA threshold: %d\n", ret);
  }
  
@@ -54,7 +54,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static void
  mt7996_regd_notifier(struct wiphy *wiphy,
  		     struct regulatory_request *request)
-@@ -564,6 +587,12 @@ mt7996_regd_notifier(struct wiphy *wiphy
+@@ -562,6 +585,12 @@ mt7996_regd_notifier(struct wiphy *wiphy
  
  		mt7996_apply_edcca_limits(phy);
  		mt7996_dfs_init_radar_detector(phy);
@@ -69,7 +69,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -2467,6 +2467,18 @@ mt7996_mac_restart(struct mt7996_dev *de
+@@ -2506,6 +2506,18 @@ mt7996_mac_restart(struct mt7996_dev *de
  		ret = mt7996_run(phy);
  		if (ret)
  			goto out;
@@ -87,4 +87,4 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +		}
  	}
  
- out:
+ 	/* the reloaded firmware counts the MIB airtime from zero */

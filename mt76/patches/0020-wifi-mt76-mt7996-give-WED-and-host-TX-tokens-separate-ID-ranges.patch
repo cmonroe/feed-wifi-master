@@ -60,7 +60,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		.rx_skb = mt7996_queue_rx_skb,
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -94,6 +94,8 @@
+@@ -98,6 +98,8 @@
  #define MT7996_EXT_EEPROM_BLOCK_SIZE	1024
  #define MT7996_TOKEN_SIZE		16384
  #define MT7996_HW_TOKEN_SIZE		8192
@@ -71,7 +71,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #define MT7996_CFEND_RATE_11B		0x03	/* 11B LP, 11M */
 --- a/tx.c
 +++ b/tx.c
-@@ -969,6 +969,17 @@ void __mt76_set_tx_blocked(struct mt76_d
+@@ -1033,6 +1033,17 @@ void __mt76_set_tx_blocked(struct mt76_d
  }
  EXPORT_SYMBOL_GPL(__mt76_set_tx_blocked);
  
@@ -89,7 +89,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int mt76_token_consume(struct mt76_dev *dev, struct mt76_txwi_cache **ptxwi)
  {
  	int token;
-@@ -988,8 +999,7 @@ int mt76_token_consume(struct mt76_dev *
+@@ -1052,8 +1063,7 @@ int mt76_token_consume(struct mt76_dev *
  	}
  
  #ifdef CONFIG_NET_MEDIATEK_SOC_WED
@@ -99,7 +99,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		dev->wed_token_count++;
  #endif
  
-@@ -1038,8 +1048,7 @@ mt76_token_release(struct mt76_dev *dev,
+@@ -1102,8 +1112,7 @@ mt76_token_release(struct mt76_dev *dev,
  		}
  
  #ifdef CONFIG_NET_MEDIATEK_SOC_WED
