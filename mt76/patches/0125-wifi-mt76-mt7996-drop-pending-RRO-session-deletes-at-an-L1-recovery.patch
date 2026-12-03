@@ -28,7 +28,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -2653,19 +2653,10 @@ out:
+@@ -2654,19 +2654,10 @@ out:
  }
  
  static void
@@ -49,7 +49,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	spin_lock_bh(&dev->wed_rro.lock);
  	list_splice_init(&dev->wed_rro.poll_list, &list);
  	spin_unlock_bh(&dev->wed_rro.lock);
-@@ -2681,6 +2672,22 @@ mt7996_mac_restart_state_reset(struct mt
+@@ -2682,6 +2673,22 @@ mt7996_mac_restart_state_reset(struct mt
  }
  
  static void
@@ -72,7 +72,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  mt7996_mac_reset_sta_iter(void *data, struct ieee80211_sta *sta)
  {
  	struct mt7996_sta *msta = (struct mt7996_sta *)sta->drv_priv;
-@@ -2913,7 +2920,7 @@ void mt7996_mac_reset_work(struct work_s
+@@ -2914,7 +2921,7 @@ void mt7996_mac_reset_work(struct work_s
  	wake_up(&dev->mt76.mcu.wait);
  	mt76_abort_scan(&dev->mt76);
  
@@ -81,7 +81,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mt7996_for_each_phy(dev, phy) {
  		mt76_abort_roc(phy->mt76);
  		set_bit(MT76_RESET, &phy->mt76->state);
-@@ -2959,6 +2966,9 @@ void mt7996_mac_reset_work(struct work_s
+@@ -2960,6 +2967,9 @@ void mt7996_mac_reset_work(struct work_s
  	if (!mt7996_wait_reset_state(dev, MT_MCU_CMD_RECOVERY_DONE))
  		goto l1_failed;
  
@@ -91,7 +91,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mt76_wr(dev, MT_MCU_INT_EVENT, MT_MCU_INT_EVENT_RESET_DONE);
  	if (!mt7996_wait_reset_state(dev, MT_MCU_CMD_NORMAL_STATE))
  		goto l1_failed;
-@@ -2997,6 +3007,8 @@ void mt7996_mac_reset_work(struct work_s
+@@ -2998,6 +3008,8 @@ void mt7996_mac_reset_work(struct work_s
  	mt7996_for_each_phy(dev, phy)
  		clear_bit(MT76_RESET, &phy->mt76->state);
  
@@ -100,7 +100,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mt76_for_each_q_rx(&dev->mt76, i) {
  		if (mt7996_rx_napi_reset_skip(dev, i))
  			continue;
-@@ -3048,6 +3060,8 @@ l1_failed:
+@@ -3049,6 +3061,8 @@ l1_failed:
  	if (dev->recovery.hw_init_done)
  		mt7996_mac_full_reset_queue(dev);
  	spin_unlock_bh(&dev->mt76.lock);

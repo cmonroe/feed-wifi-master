@@ -262,7 +262,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		phy->mt76->sband_2g.sband.ht_cap.cap |=
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -2445,8 +2445,10 @@ __mt7996_mac_restart_hw(struct mt7996_de
+@@ -2446,8 +2446,10 @@ __mt7996_mac_restart_hw(struct mt7996_de
  		return ret;
  
  	mt7996_mac_init(dev);
@@ -292,7 +292,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	set_bit(MT76_STATE_RUNNING, &phy->mt76->state);
  
-@@ -146,6 +145,8 @@ static void mt7996_stop_phy(struct mt799
+@@ -150,6 +149,8 @@ static void mt7996_stop_phy(struct mt799
  	mt7996_mcu_set_radio_en(phy, false);
  
  	clear_bit(MT76_STATE_RUNNING, &phy->mt76->state);
@@ -301,7 +301,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	mutex_unlock(&dev->mt76.mutex);
  }
-@@ -896,13 +897,8 @@ int mt7996_set_channel(struct mt76_phy *
+@@ -900,13 +901,8 @@ int mt7996_set_channel(struct mt76_phy *
  	mt7996_mac_cca_stats_reset(phy);
  
  	mt7996_mac_reset_counters(phy);
@@ -319,7 +319,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	 */
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -552,6 +552,8 @@ struct mt7996_phy {
+@@ -553,6 +553,8 @@ struct mt7996_phy {
  #endif
  
  	u8 user_edcca_threshold[EDCCA_MAX_BW_NUM];
@@ -328,7 +328,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	struct mt7996_scs_ctrl scs_ctrl;
  };
-@@ -934,6 +936,9 @@ void mt7996_dma_start(struct mt7996_dev
+@@ -935,6 +937,9 @@ void mt7996_dma_start(struct mt7996_dev
  int mt7996_init_tx_queues(struct mt7996_phy *phy, int idx,
  			  int n_desc, int ring_base, struct mtk_wed_device *wed);
  void mt7996_init_txpower(struct mt7996_phy *phy);
@@ -338,7 +338,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  void mt7996_led_apply(struct mt7996_phy *phy);
  int mt7996_txbf_init(struct mt7996_dev *dev);
  void mt7996_reset(struct mt7996_dev *dev);
-@@ -1268,6 +1273,7 @@ void mt7996_vendor_register(struct mt799
+@@ -1269,6 +1274,7 @@ void mt7996_vendor_register(struct mt799
  #endif
  
  int mt7996_mcu_edcca_enable(struct mt7996_phy *phy, bool enable);

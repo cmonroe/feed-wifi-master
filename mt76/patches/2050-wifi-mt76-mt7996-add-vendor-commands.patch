@@ -376,7 +376,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  struct mt7996_phy {
  	struct mt76_phy *mt76;
  	struct mt7996_dev *dev;
-@@ -528,6 +541,8 @@ struct mt7996_phy {
+@@ -529,6 +542,8 @@ struct mt7996_phy {
  	bool sku_limit_en;
  	bool sku_path_en;
  
@@ -385,7 +385,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	struct mt7996_scs_ctrl scs_ctrl;
  };
  
-@@ -1139,6 +1154,15 @@ static inline bool mt7996_has_ext_eeprom
+@@ -1140,6 +1155,15 @@ static inline bool mt7996_has_ext_eeprom
  	return !is_mt7996(&dev->mt76);
  }
  
@@ -401,7 +401,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  void mt7996_mac_init(struct mt7996_dev *dev);
  u32 mt7996_mac_wtbl_lmac_addr(struct mt7996_dev *dev, u16 wcid, u8 dw);
  bool mt7996_mac_wtbl_update(struct mt7996_dev *dev, int idx, u32 mask);
-@@ -1224,6 +1248,13 @@ int mt7996_mmio_wed_init(struct mt7996_d
+@@ -1225,6 +1249,13 @@ int mt7996_mmio_wed_init(struct mt7996_d
  			 bool hif2, int *irq);
  u32 mt7996_wed_init_buf(void *ptr, dma_addr_t phys, int token_id);
  
@@ -564,8 +564,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +
  	set_bit(MT76_STATE_RUNNING, &phy->mt76->state);
  
- 	ieee80211_queue_delayed_work(dev->mphy.hw, &phy->mt76->mac_work,
-@@ -880,6 +887,13 @@ int mt7996_set_channel(struct mt76_phy *
+ 	/* class 0 keeps the timing values that the firmware sets */
+@@ -884,6 +891,13 @@ int mt7996_set_channel(struct mt76_phy *
  	mt7996_mac_cca_stats_reset(phy);
  
  	mt7996_mac_reset_counters(phy);

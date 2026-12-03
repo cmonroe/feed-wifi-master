@@ -23,7 +23,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -2503,8 +2503,10 @@ mt7996_mac_restart(struct mt7996_dev *de
+@@ -2504,8 +2504,10 @@ mt7996_mac_restart(struct mt7996_dev *de
  	int ret;
  
  	ret = __mt7996_mac_restart_hw(dev);
@@ -35,7 +35,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	mt7996_for_each_phy(dev, phy) {
  		if (!test_bit(MT76_STATE_RUNNING, &phy->mt76->state))
-@@ -2651,13 +2653,27 @@ mt7996_mac_reset_vif_iter(void *data, u8
+@@ -2652,13 +2654,27 @@ mt7996_mac_reset_vif_iter(void *data, u8
  	rcu_read_unlock();
  }
  
@@ -64,7 +64,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	dev->recovery.hw_full_reset = true;
  
-@@ -2677,13 +2693,18 @@ mt7996_mac_full_reset(struct mt7996_dev
+@@ -2678,13 +2694,18 @@ mt7996_mac_full_reset(struct mt7996_dev
  	mt76_abort_scan(&dev->mt76);
  
  	mutex_lock(&dev->mt76.mutex);
@@ -162,7 +162,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	ret = mt7996_mcu_set_tx_power_ctrl(phy, UNI_TXPOWER_BACKOFF_POWER_LIMIT_CTRL,
  						phy->sku_path_en);
  #endif
-@@ -95,6 +107,12 @@ int mt7996_run(struct mt7996_phy *phy)
+@@ -99,6 +111,12 @@ int mt7996_run(struct mt7996_phy *phy)
  
  disable_radio:
  	mt7996_mcu_set_radio_en(phy, false);
@@ -191,7 +191,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -566,6 +566,12 @@ struct mt7996_phy {
+@@ -567,6 +567,12 @@ struct mt7996_phy {
  	struct mt7996_scs_ctrl scs_ctrl;
  };
  
@@ -204,7 +204,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  struct mt7996_dev {
  	union { /* must be first */
  		struct mt76_dev mt76;
-@@ -608,6 +614,7 @@ struct mt7996_dev {
+@@ -609,6 +615,7 @@ struct mt7996_dev {
  		u32 wa_reset_count;
  		u32 wm_reset_count;
  		u32 l1_fail_count;

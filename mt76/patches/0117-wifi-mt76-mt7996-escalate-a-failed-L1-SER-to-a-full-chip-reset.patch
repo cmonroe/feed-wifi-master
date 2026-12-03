@@ -50,7 +50,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	kfree(buff);
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -2249,7 +2249,12 @@ mt7996_wait_reset_state(struct mt7996_de
+@@ -2250,7 +2250,12 @@ mt7996_wait_reset_state(struct mt7996_de
  				 (READ_ONCE(dev->recovery.state) & state),
  				 MT7996_RESET_TIMEOUT);
  
@@ -64,7 +64,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	return ret;
  }
  
-@@ -2821,7 +2826,7 @@ void mt7996_mac_reset_work(struct work_s
+@@ -2822,7 +2827,7 @@ void mt7996_mac_reset_work(struct work_s
  
  		if (READ_ONCE(dev->recovery.state) & MT_MCU_CMD_WA_WDT)
  			dev->recovery.wa_reset_count++;
@@ -73,7 +73,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			dev->recovery.wm_reset_count++;
  
  		mt7996_mac_full_reset(dev);
-@@ -2892,28 +2897,32 @@ void mt7996_mac_reset_work(struct work_s
+@@ -2893,28 +2898,32 @@ void mt7996_mac_reset_work(struct work_s
  	dev_info(dev->mt76.dev,"%s L1 SER dma stop done",
  		 wiphy_name(dev->mt76.hw->wiphy));
  
@@ -120,7 +120,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mt7996_mac_reset_sta_ps(dev);
  
  	/* enable DMA Rx/Tx and interrupt */
-@@ -2981,6 +2990,24 @@ void mt7996_mac_reset_work(struct work_s
+@@ -2982,6 +2991,24 @@ void mt7996_mac_reset_work(struct work_s
  					     MT7996_WATCHDOG_TIME);
  	dev_info(dev->mt76.dev,"==== %s L1 SER recovery completed ====",
  		 wiphy_name(dev->mt76.hw->wiphy));
@@ -147,7 +147,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static void
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -528,6 +528,7 @@ struct mt7996_dev {
+@@ -529,6 +529,7 @@ struct mt7996_dev {
  		u32 state;
  		u32 wa_reset_count;
  		u32 wm_reset_count;

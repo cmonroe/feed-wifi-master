@@ -57,7 +57,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	    !mtk_wed_device_active(&dev->mt76.mmio.wed))
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -2701,6 +2701,8 @@ mt7996_mac_full_reset(struct mt7996_dev
+@@ -2702,6 +2702,8 @@ mt7996_mac_full_reset(struct mt7996_dev
  
  	mutex_lock(&dev->mt76.mutex);
  
@@ -66,7 +66,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	/* mac80211 restores the AP links of a started device before its
  	 * stations, and it ends the restart with reconfig_complete, a stop or
  	 * a failed start
-@@ -2855,6 +2857,10 @@ void mt7996_mac_reset_work(struct work_s
+@@ -2856,6 +2858,10 @@ void mt7996_mac_reset_work(struct work_s
  	dev_info(dev->mt76.dev,"==== %s L1 SER recovery start ====",
  		 wiphy_name(hw->wiphy));
  
@@ -77,7 +77,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mt7996_npu_hw_stop(dev);
  	ieee80211_stop_queues(mt76_hw(dev));
  
-@@ -3153,6 +3159,7 @@ mt7996_chip_power_off(struct mt7996_dev
+@@ -3154,6 +3160,7 @@ mt7996_chip_power_off(struct mt7996_dev
  	WRITE_ONCE(dev->power.owner, NULL);
  
  	dev_info(mdev->dev, "chip powered off\n");
@@ -85,7 +85,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	return 0;
  
-@@ -3237,6 +3244,8 @@ int mt7996_chip_power_on(struct mt7996_d
+@@ -3238,6 +3245,8 @@ int mt7996_chip_power_on(struct mt7996_d
  	if (!mt7996_chip_is_off(dev))
  		return 0;
  
@@ -94,7 +94,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	WRITE_ONCE(dev->power.owner, current);
  	ret = __mt7996_chip_power_on(dev);
  	WRITE_ONCE(dev->power.owner, NULL);
-@@ -3591,6 +3600,8 @@ static void mt7996_mac_token_check(struc
+@@ -3592,6 +3601,8 @@ static void mt7996_mac_token_check(struc
  	if (band < 0)
  		return;
  
@@ -103,7 +103,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (is_mt7996(&dev->mt76))
  		mt76_wr(dev, MT_SWDEF_SER_ENABLE_MT7996, MT_SWDEF_SER_ENABLE_VAL);
  	else if (is_mt7992(&dev->mt76))
-@@ -3766,6 +3777,11 @@ void mt7996_mac_work(struct work_struct
+@@ -3767,6 +3778,11 @@ void mt7996_mac_work(struct work_struct
  				break;
  		}
  
@@ -117,7 +117,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			mt7996_mac_token_check(phy);
 --- a/mt7996/main.c
 +++ b/mt7996/main.c
-@@ -932,7 +932,7 @@ static void mt7996_phy_set_rxfilter(stru
+@@ -936,7 +936,7 @@ static void mt7996_phy_set_rxfilter(stru
  			   MT_WF_RFCR1_DROP_NO2ME_TF);
  }
  
@@ -126,7 +126,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  {
  	struct mt7996_phy *phy;
  
-@@ -980,6 +980,9 @@ static int mt7996_add_interface(struct i
+@@ -984,6 +984,9 @@ static int mt7996_add_interface(struct i
  
  	mutex_lock(&dev->mt76.mutex);
  
@@ -136,7 +136,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	for (i = 0; i < MT7996_MAX_RADIOS; i++) {
  		struct mt7996_phy *phy = dev->radio_phy[i];
  
-@@ -2000,6 +2003,8 @@ mt7996_mac_sta_add_links(struct mt7996_d
+@@ -2004,6 +2007,8 @@ mt7996_mac_sta_add_links(struct mt7996_d
  	unsigned int link_id;
  	int err = 0;
  
@@ -147,7 +147,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		struct mt7996_sta_link *msta_link;
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -647,6 +647,12 @@ struct mt7996_dev {
+@@ -648,6 +648,12 @@ struct mt7996_dev {
  		bool stopped;
  	} rf_power;
  
@@ -160,7 +160,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	/* protects coredump data */
  	struct mutex dump_mutex;
  #ifdef CONFIG_DEV_COREDUMP
-@@ -942,6 +948,11 @@ void mt7996_rro_hw_init(struct mt7996_de
+@@ -943,6 +949,11 @@ void mt7996_rro_hw_init(struct mt7996_de
  void mt7996_wfsys_reset(struct mt7996_dev *dev);
  void mt7996_afe_init(struct mt7996_dev *dev);
  int mt7996_pci_chip_reset(struct mt7996_dev *dev);
@@ -172,7 +172,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  irqreturn_t mt7996_irq_handler(int irq, void *dev_instance);
  u64 __mt7996_get_tsf(struct ieee80211_hw *hw, struct mt7996_vif_link *link);
  int mt7996_register_device(struct mt7996_dev *dev);
-@@ -979,6 +990,7 @@ void mt7996_mac_full_reset_queue(struct
+@@ -980,6 +991,7 @@ void mt7996_mac_full_reset_queue(struct
  int mt7996_run(struct mt7996_phy *phy);
  int mt7996_green_ap_update(struct mt7996_phy *phy);
  void mt7996_green_ap_update_all(struct mt7996_dev *dev);
