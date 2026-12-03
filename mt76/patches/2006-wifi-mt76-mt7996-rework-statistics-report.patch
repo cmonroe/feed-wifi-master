@@ -81,7 +81,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  	unsigned long ampdu_state;
  
  	u16 idx;
-@@ -1547,6 +1560,22 @@ static inline int mt76_decr(int val, int
+@@ -1545,6 +1558,22 @@ static inline int mt76_decr(int val, int
  
  u8 mt76_ac_to_hwq(u8 ac);
  
@@ -506,7 +506,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  out:
  	rcu_read_unlock();
  }
-@@ -3699,14 +3495,49 @@ void mt7996_mac_sta_rc_work(struct work_
+@@ -3687,14 +3483,49 @@ void mt7996_mac_sta_rc_work(struct work_
  	mutex_unlock(&dev->mt76.mutex);
  }
  
@@ -556,7 +556,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  
  	/* reset, reconfig and channel set queue this work without a test
  	 * of the radio state
-@@ -3714,18 +3545,29 @@ void mt7996_mac_work(struct work_struct
+@@ -3702,18 +3533,29 @@ void mt7996_mac_work(struct work_struct
  	if (!test_bit(MT76_STATE_RUNNING, &mphy->state))
  		return;
  
@@ -593,7 +593,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  		}
  
  		if (!phy->dev->recovery.restart &&
-@@ -3733,10 +3575,10 @@ void mt7996_mac_work(struct work_struct
+@@ -3721,10 +3563,10 @@ void mt7996_mac_work(struct work_struct
  			mt7996_mac_token_check(phy);
  	}
  
@@ -1336,10 +1336,10 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  int mt7996_mcu_wed_rro_reset_sessions(struct mt7996_dev *dev, u16 id);
  int mt7996_mcu_set_sniffer_mode(struct mt7996_phy *phy, bool enabled);
  int mt7996_mcu_set_dup_wtbl(struct mt7996_dev *dev);
-@@ -1082,8 +1095,6 @@ void mt7996_mac_init(struct mt7996_dev *
+@@ -1081,8 +1094,6 @@ static inline bool mt7996_has_ext_eeprom
+ void mt7996_mac_init(struct mt7996_dev *dev);
  u32 mt7996_mac_wtbl_lmac_addr(struct mt7996_dev *dev, u16 wcid, u8 dw);
  bool mt7996_mac_wtbl_update(struct mt7996_dev *dev, int idx, u32 mask);
- bool mt7996_wcid_ps_get(struct mt76_dev *mdev, u16 idx);
 -void mt7996_sta_link_airtime_clear(struct mt7996_dev *dev,
 -				   struct mt7996_sta_link *msta_link);
  void mt7996_mac_reset_counters(struct mt7996_phy *phy);

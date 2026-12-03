@@ -13,19 +13,15 @@ from a field workaround. MT7990 has no known offset, so the driver
 warns once and still sends a trigger. A request sends only a trigger,
 because a SER mask command replaces the firmware recovery mask. A
 trigger that meets a reset in progress starts no full chip reset,
-because that reset takes its place. The driver gives the check a
-hardware power-save bit of each station, so that it tells a sleeping
-station from a leak. The TX path copies frame control into its token
-record for the stale token log.
+because that reset takes its place. The TX path copies frame control
+into its token record for the stale token log.
 
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- mt7996/mac.c    |   42 ++++++++++++++++++++++++++++++++++++++++++
- mt7996/mcu.c    |    3 ++-
- mt7996/mmio.c   |    1 +
- mt7996/mt7996.h |    1 +
- mt7996/regs.h   |    9 +++++++++
- 5 files changed, 55 insertions(+), 1 deletion(-)
+ mt7996/mac.c  |   30 ++++++++++++++++++++++++++++++
+ mt7996/mcu.c  |    3 ++-
+ mt7996/regs.h |    8 ++++++++
+ 3 files changed, 40 insertions(+), 1 deletion(-)
 
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
@@ -37,22 +33,10 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	t->jiffies = jiffies;
  
  	id = mt76_token_consume(mdev, &t, wcid->phy_idx);
-@@ -3086,6 +3087,43 @@ void mt7996_mac_update_stats(struct mt79
+@@ -3086,6 +3087,31 @@ void mt7996_mac_update_stats(struct mt79
  	}
  }
  
-+bool mt7996_wcid_ps_get(struct mt76_dev *mdev, u16 idx)
-+{
-+	struct mt7996_dev *dev = container_of(mdev, struct mt7996_dev, mt76);
-+	u32 addr;
-+
-+	/* every other WTBL group select runs under the device mutex */
-+	lockdep_assert_held(&mdev->mutex);
-+	addr = mt7996_mac_wtbl_lmac_addr(dev, idx, 5);
-+
-+	return !!(mt76_rr(dev, addr) & MT_WTBL_LMAC_DW5_PSM);
-+}
-+
 +static void mt7996_mac_token_check(struct mt7996_phy *phy)
 +{
 +	struct mt7996_dev *dev = phy->dev;
@@ -81,7 +65,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  void mt7996_mac_sta_rc_work(struct work_struct *work)
  {
  	struct mt7996_dev *dev = container_of(work, struct mt7996_dev, rc_work);
-@@ -3159,6 +3197,10 @@ void mt7996_mac_work(struct work_struct
+@@ -3159,6 +3185,10 @@ void mt7996_mac_work(struct work_struct
  			mt7996_mcu_get_all_sta_info(phy, UNI_ALL_STA_TXRX_ADM_STAT);
  			mt7996_mcu_get_all_sta_info(phy, UNI_ALL_STA_TXRX_MSDU_COUNT);
  		}
@@ -94,15 +78,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mutex_unlock(&mphy->dev->mutex);
 --- a/mt7996/regs.h
 +++ b/mt7996/regs.h
-@@ -378,6 +378,7 @@ enum offs_rev {
- #define MT_WTBL_LMAC_OFFS(_id, _dw)		(MT_WTBL_BASE | \
- 						 FIELD_PREP(MT_WTBL_LMAC_ID, _id) | \
- 						 FIELD_PREP(MT_WTBL_LMAC_DW, _dw))
-+#define MT_WTBL_LMAC_DW5_PSM			BIT(30)
- 
- /* AGG: band 0(0x820e2000), band 1(0x820f2000), band 2(0x830e2000) */
- #define MT_WF_AGG_BASE(_band)			__BASE(WF_AGG_BASE, (_band))
-@@ -716,6 +717,14 @@ enum offs_rev {
+@@ -716,6 +716,14 @@ enum offs_rev {
  #define MT_SWDEF_LAMC_WISR7_BN1_STATS		MT_SWDEF(0x068)
  #define MT_SWDEF_LAMC_WISR7_BN2_STATS		MT_SWDEF(0x06c)
  
@@ -117,26 +93,6 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  /* LED */
  #define MT_LED_TOP_BASE				0x18013000
  #define MT_LED_PHYS(_n)				(MT_LED_TOP_BASE + (_n))
---- a/mt7996/mmio.c
-+++ b/mt7996/mmio.c
-@@ -854,6 +854,7 @@ struct mt7996_dev *mt7996_mmio_probe(str
- 		.rx_skb = mt7996_queue_rx_skb,
- 		.rx_check = mt7996_rx_check,
- 		.rx_poll_complete = mt7996_rx_poll_complete,
-+		.wcid_ps_get = mt7996_wcid_ps_get,
- 		.rx_rro_ind_process = mt7996_rro_rx_process,
- 		.rx_rro_add_msdu_page = mt7996_rro_msdu_page_add,
- 		.update_survey = mt7996_update_channel,
---- a/mt7996/mt7996.h
-+++ b/mt7996/mt7996.h
-@@ -1008,6 +1008,7 @@ static inline bool mt7996_has_ext_eeprom
- void mt7996_mac_init(struct mt7996_dev *dev);
- u32 mt7996_mac_wtbl_lmac_addr(struct mt7996_dev *dev, u16 wcid, u8 dw);
- bool mt7996_mac_wtbl_update(struct mt7996_dev *dev, int idx, u32 mask);
-+bool mt7996_wcid_ps_get(struct mt76_dev *mdev, u16 idx);
- void mt7996_sta_link_airtime_clear(struct mt7996_dev *dev,
- 				   struct mt7996_sta_link *msta_link);
- void mt7996_mac_reset_counters(struct mt7996_phy *phy);
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
 @@ -5494,7 +5494,8 @@ int mt7996_mcu_set_ser(struct mt7996_dev

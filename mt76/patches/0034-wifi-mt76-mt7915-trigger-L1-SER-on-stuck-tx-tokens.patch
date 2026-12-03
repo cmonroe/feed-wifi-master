@@ -3,20 +3,22 @@ Date: Mon, 28 Sep 2026 13:40:00 -0700
 Subject: [PATCH] wifi: mt76: mt7915: trigger L1 SER on stuck TX tokens
 
 A TX token that firmware never returns stays in the host token table
-until a reset. Enough of them block transmission for every station on
-a band. Age alone does not mark such a token, because firmware holds
-the frames of a sleeping station until it wakes or leaves. A client
-that roams away without a deauth postpones its removal past the
-normal age. On MT7986, the host flag of a station does not show power
-save, because firmware reports only a wake.
+until a reset. Enough of them block transmission for every station
+on a band. Age alone does not mark such a token, because firmware
+holds the frames of a sleeping station until it wakes or leaves. A
+client that roams away without a deauth postpones its removal past
+the normal age.
 
-The driver checks its token table every 10 s and requests an L1 SER
-for the band of its oldest token older than 420 s. A token of a
-station whose hardware table entry shows power save counts only after
-twice that age. The check runs under RCU without a lock, so it never
-stalls TX, and its deadlines assume 64-bit jiffies. Two debugfs files
-set the normal age, which scales the other, and turn SER off for a
-log-only run. A PLE hang SER arms the check hold-off, and a request
+The driver checks its token table every 10 s and requests an L1
+SER for the band of its oldest token older than 420 s. A token of a
+station that the driver holds in power save counts only after twice
+that age. The driver takes that state from the firmware power-save
+notifications and does not read the hardware station table, because
+the firmware moves the window of that table without a lock. The
+check walks the token table under RCU without the token lock, so it
+never stalls TX, and its deadlines assume 64-bit jiffies. Two debugfs
+files set the normal age, which scales the other, and turn SER off for
+a log-only run. A PLE hang SER arms the check hold-off, and a request
 sends only the trigger, because a SER mask command replaces the
 firmware recovery mask. Each stale token line names queue and frame
 control from the token record, because the scan must not read a frame
@@ -24,15 +26,12 @@ without the token lock.
 
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- debugfs.c       |    2
- mac80211.c      |    4 +
- mt76.h          |   16 ++++
- mt7915/mac.c    |   40 +++++++++-
- mt7915/mmio.c   |    1 
- mt7915/mt7915.h |    1 
- mt7915/regs.h   |    1 
- tx.c            |  215 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++
- 8 files changed, 278 insertions(+), 2 deletions(-)
+ debugfs.c    |    2 
+ mac80211.c   |    4 +
+ mt76.h       |   14 +++
+ mt7915/mac.c |   27 ++++++-
+ tx.c         |  215 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 5 files changed, 260 insertions(+), 2 deletions(-)
 
 --- a/debugfs.c
 +++ b/debugfs.c
@@ -81,16 +80,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	unsigned long jiffies;
  };
  
-@@ -603,6 +610,8 @@ struct mt76_driver_ops {
- 	void (*sta_ps)(struct mt76_dev *dev, struct ieee80211_sta *sta,
- 		       bool ps);
- 
-+	bool (*wcid_ps_get)(struct mt76_dev *dev, u16 idx);
-+
- 	int (*sta_add)(struct mt76_dev *dev, struct ieee80211_vif *vif,
- 		       struct ieee80211_sta *sta);
- 
-@@ -1030,6 +1039,10 @@ struct mt76_dev {
+@@ -1030,6 +1037,10 @@ struct mt76_dev {
  	u16 token_start;
  	u16 token_size;
  	u16 token_reserve;
@@ -101,7 +91,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	spinlock_t rx_token_lock;
  	struct idr rx_token;
-@@ -2209,6 +2222,9 @@ struct mt76_txwi_cache *
+@@ -2209,6 +2220,9 @@ struct mt76_txwi_cache *
  mt76_token_release(struct mt76_dev *dev, int token, bool *wake);
  int mt76_token_consume(struct mt76_dev *dev, struct mt76_txwi_cache **ptxwi,
  		       u8 phy_idx);
@@ -113,27 +103,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int mt76_rx_token_consume(struct mt76_dev *dev, void *ptr,
 --- a/mt7915/mac.c
 +++ b/mt7915/mac.c
-@@ -87,6 +87,19 @@ u32 mt7915_mac_wtbl_lmac_addr(struct mt7
- 	return MT_WTBL_LMAC_OFFS(wcid, dw);
- }
- 
-+bool mt7915_wcid_ps_get(struct mt76_dev *mdev, u16 idx)
-+{
-+	struct mt7915_dev *dev = container_of(mdev, struct mt7915_dev, mt76);
-+	u32 val;
-+
-+	/* the station poll selects the WTBL group under the same lock */
-+	spin_lock_bh(&mdev->sta_poll_lock);
-+	val = mt76_rr(dev, mt7915_mac_wtbl_lmac_addr(dev, idx, 5));
-+	spin_unlock_bh(&mdev->sta_poll_lock);
-+
-+	return !!(val & MT_WTBL_LMAC_DW5_PSM);
-+}
-+
- static void mt7915_mac_sta_poll(struct mt7915_dev *dev)
- {
- 	static const u8 ac_to_tid[] = {
-@@ -756,6 +769,9 @@ int mt7915_tx_prepare_skb(struct mt76_de
+@@ -756,6 +756,9 @@ int mt7915_tx_prepare_skb(struct mt76_de
  	t = (struct mt76_txwi_cache *)(txwi + mdev->drv->txwi_size);
  	t->skb = tx_info->skb;
  	t->wcid = wcid->idx;
@@ -143,7 +113,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	id = mt76_token_consume(mdev, &t, wcid->phy_idx);
  	if (id < 0)
-@@ -2026,6 +2042,24 @@ void mt7915_mac_update_stats(struct mt79
+@@ -2026,6 +2029,24 @@ void mt7915_mac_update_stats(struct mt79
  	}
  }
  
@@ -168,7 +138,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static void mt7915_mac_severe_check(struct mt7915_phy *phy)
  {
  	struct mt7915_dev *dev = phy->dev;
-@@ -2056,8 +2090,9 @@ static void mt7915_mac_severe_check(stru
+@@ -2056,8 +2077,9 @@ static void mt7915_mac_severe_check(stru
  		dev_warn(dev->mt76.dev,
  			 "band%d: PLE error 0x%x detected, triggering L1 SER\n",
  			 phy->mt76->band_idx, ple_err);
@@ -180,7 +150,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  	dev->ple1_sts = ple_err;
  }
-@@ -2144,6 +2179,7 @@ void mt7915_mac_work(struct work_struct
+@@ -2144,6 +2166,7 @@ void mt7915_mac_work(struct work_struct
  
  		mt7915_mac_update_stats(phy);
  		mt7915_mac_severe_check(phy);
@@ -314,6 +284,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	struct mt76_dev *dev = scan->dev;
 +	struct mt76_txwi_cache *t = p;
 +	struct mt76_token_stale entry;
++	struct mt76_wcid *slot;
 +	unsigned long stamp;
 +	u16 wcid;
 +
@@ -331,14 +302,13 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	entry.qid = READ_ONCE(t->qid);
 +	entry.fc = le16_to_cpu(READ_ONCE(t->fc));
 +	entry.band = mt76_token_band(dev, READ_ONCE(t->token_phy_idx));
-+	entry.slot = wcid < ARRAY_SIZE(dev->wcid) &&
-+		     rcu_access_pointer(dev->wcid[wcid]);
++	slot = __mt76_wcid_ptr(dev, wcid);
++	entry.slot = !!slot;
 +
 +	/* the firmware holds the frames of a sleeping station until it
 +	 * wakes or leaves, so their tokens age without a fault
 +	 */
-+	entry.ps = entry.slot && dev->drv->wcid_ps_get &&
-+		   dev->drv->wcid_ps_get(dev, wcid);
++	entry.ps = slot && test_bit(MT_WCID_FLAG_PS, &slot->flags);
 +	if (entry.ps &&
 +	    !time_after(scan->now,
 +			stamp + scan->tmo * MT76_TOKEN_PS_TIMEOUT_MULT))
@@ -419,33 +389,3 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  struct mt76_txwi_cache *
  mt76_rx_token_release(struct mt76_dev *dev, int token)
  {
---- a/mt7915/mmio.c
-+++ b/mt7915/mmio.c
-@@ -932,6 +932,7 @@ struct mt7915_dev *mt7915_mmio_probe(str
- 		.rx_skb = mt7915_queue_rx_skb,
- 		.rx_check = mt7915_rx_check,
- 		.rx_poll_complete = mt7915_rx_poll_complete,
-+		.wcid_ps_get = mt7915_wcid_ps_get,
- 		.sta_add = mt7915_mac_sta_add,
- 		.sta_event = mt7915_mac_sta_event,
- 		.sta_remove = mt7915_mac_sta_remove,
---- a/mt7915/mt7915.h
-+++ b/mt7915/mt7915.h
-@@ -620,6 +620,7 @@ void mt7915_memcpy_fromio(struct mt7915_
- 
- void mt7915_mac_init(struct mt7915_dev *dev);
- u32 mt7915_mac_wtbl_lmac_addr(struct mt7915_dev *dev, u16 wcid, u8 dw);
-+bool mt7915_wcid_ps_get(struct mt76_dev *mdev, u16 idx);
- bool mt7915_mac_wtbl_update(struct mt7915_dev *dev, int idx, u32 mask);
- void mt7915_mac_reset_counters(struct mt7915_phy *phy);
- void mt7915_mac_cca_stats_reset(struct mt7915_phy *phy);
---- a/mt7915/regs.h
-+++ b/mt7915/regs.h
-@@ -475,6 +475,7 @@ enum offs_rev {
- #define MT_WTBL_LMAC_OFFS(_id, _dw)	(MT_WTBL_BASE | \
- 					 FIELD_PREP(MT_WTBL_LMAC_ID, _id) | \
- 					 FIELD_PREP(MT_WTBL_LMAC_DW, _dw))
-+#define MT_WTBL_LMAC_DW5_PSM		BIT(30)
- 
- /* AGG: band 0(0x820e2000), band 1(0x820f2000) */
- #define MT_WF_AGG_BASE(_band)		((_band) ? 0x820f2000 : 0x820e2000)

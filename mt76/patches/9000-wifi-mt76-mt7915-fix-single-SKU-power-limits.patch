@@ -393,7 +393,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		.info = {
 --- a/mt76.h
 +++ b/mt76.h
-@@ -1009,6 +1009,8 @@ struct mt76_phy {
+@@ -1007,6 +1007,8 @@ struct mt76_phy {
  	u8 macaddr[ETH_ALEN];
  
  	int txpower_cur;
@@ -402,7 +402,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	u8 antenna_mask;
  	u16 chainmask;
  
-@@ -1151,8 +1153,6 @@ struct mt76_dev {
+@@ -1149,8 +1151,6 @@ struct mt76_dev {
  		bool aborted;
  	} scan;
  
@@ -411,7 +411,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	bool mgmt_pwr_enhance;
  
  #ifdef CONFIG_NL80211_TESTMODE
-@@ -1276,6 +1276,11 @@ struct mt76_mib_stats {
+@@ -1274,6 +1274,11 @@ struct mt76_mib_stats {
  	u32 ul_hetrig_4mu_cnt;
  };
  
@@ -423,7 +423,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  struct mt76_power_limits {
  	s8 cck[4];
  	s8 ofdm[8];
-@@ -1289,6 +1294,7 @@ struct mt76_power_limits {
+@@ -1287,6 +1292,7 @@ struct mt76_power_limits {
  		s8 ofdm_bf[4];
  		s8 ru[16][15];
  		s8 ru_bf[16][15];
@@ -545,7 +545,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int mt7915_run(struct ieee80211_hw *hw);
 --- a/mt7915/mac.c
 +++ b/mt7915/mac.c
-@@ -1391,16 +1391,23 @@ mt7915_mac_restart(struct mt7915_dev *de
+@@ -1378,16 +1378,23 @@ mt7915_mac_restart(struct mt7915_dev *de
  	run_ext = ext_phy &&
  		  test_and_clear_bit(MT76_STATE_RUNNING, &ext_phy->state);
  
