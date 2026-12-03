@@ -62,7 +62,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	/* the reloaded firmware has no BSS for this link until mac80211
  	 * assigns the channel context again, so nothing may resolve a phy
  	 * through it and send BSS commands before that
-@@ -3707,6 +3713,21 @@ static int mt7996_dfs_start_radar_detect
+@@ -3733,6 +3739,21 @@ static int mt7996_dfs_start_radar_detect
  	return err;
  }
  
@@ -84,7 +84,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int mt7996_dfs_init_radar_detector(struct mt7996_phy *phy)
  {
  	struct mt7996_dev *dev = phy->dev;
-@@ -3730,7 +3751,7 @@ int mt7996_dfs_init_radar_detector(struc
+@@ -3756,7 +3777,7 @@ int mt7996_dfs_init_radar_detector(struc
  		if (err < 0)
  			return err;
  
@@ -93,7 +93,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  
  	if (dfs_state == MT_DFS_STATE_CAC)
-@@ -3738,11 +3759,11 @@ int mt7996_dfs_init_radar_detector(struc
+@@ -3764,11 +3785,11 @@ int mt7996_dfs_init_radar_detector(struc
  
  	err = mt7996_mcu_rdd_cmd(dev, RDD_CAC_END, rdd_idx, 0);
  	if (err < 0) {
@@ -107,7 +107,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	return 0;
  
  stop:
-@@ -3751,7 +3772,7 @@ stop:
+@@ -3777,7 +3798,7 @@ stop:
  		return err;
  
  	mt7996_dfs_stop_radar_detector(phy);

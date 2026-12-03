@@ -73,7 +73,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
  
  static bool
-@@ -3706,6 +3718,11 @@ void mt7996_mac_work(struct work_struct
+@@ -3732,6 +3744,11 @@ void mt7996_mac_work(struct work_struct
  		if (!phy->dev->recovery.restart &&
  		    mt76_token_check_due(&phy->dev->mt76))
  			mt7996_mac_token_check(phy);
@@ -438,7 +438,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	.cancel_remain_on_channel = mt76_cancel_remain_on_channel,
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
-@@ -4679,6 +4679,7 @@ mt7996_mcu_init_rx_airtime(struct mt7996
+@@ -4681,6 +4681,7 @@ mt7996_mcu_init_rx_airtime(struct mt7996
  
  int mt7996_mcu_init_firmware(struct mt7996_dev *dev)
  {
@@ -446,7 +446,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	int ret;
  
  	/* force firmware operation mode into normal state,
-@@ -4700,6 +4701,9 @@ int mt7996_mcu_init_firmware(struct mt79
+@@ -4702,6 +4703,9 @@ int mt7996_mcu_init_firmware(struct mt79
  	if (ret)
  		return ret;
  
@@ -456,7 +456,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	set_bit(MT76_STATE_MCU_RUNNING, &dev->mphy.state);
  	ret = mt7996_mcu_fw_debug_set(dev, MCU_FW_LOG_WM, true);
  	if (ret)
-@@ -6504,6 +6508,27 @@ int mt7996_mcu_set_radio_en(struct mt799
+@@ -6506,6 +6510,27 @@ int mt7996_mcu_set_radio_en(struct mt799
  				 &req, sizeof(req), true);
  }
  

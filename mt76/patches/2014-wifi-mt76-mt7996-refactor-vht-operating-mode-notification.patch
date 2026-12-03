@@ -12,10 +12,14 @@ stream count.
 
 Channel, band and width come from the operating channel, because
 an off-channel scan or remain-on-channel dwell puts a radio on a
-20 MHz channel. An operating mode notification from a station
-updates its operating limits with RATE_PARAM_VHT_OMN_UPDATE. The
-driver drops a notification update with a bandwidth that such an
-update cannot hold.
+20 MHz channel. An operating mode notification that changes only
+the width, or the stream count of a VHT station, updates the
+operating limits with RATE_PARAM_VHT_OMN_UPDATE, unless a rate
+change is pending for the station. The firmware takes the stream
+count of an HE or EHT station from its HE and EHT MCS maps, so a
+stream change of such a station sends the full rate record with its
+maps lowered to the new count. The driver drops a notification
+update with a bandwidth that such an update cannot hold.
 
 Requires af9eb3ac0157 ("mtk: mac80211: Add vht operating mode
 notification vendor flag").
@@ -24,21 +28,54 @@ Signed-off-by: Allen Ye <allen.ye@mediatek.com>
 Co-developed-by: Chad Monroe <chad@monroe.io>
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- mt7996/mac.c |   10 +++++++---
+ mt7996/mac.c |   36 +++++++++++++++++++++++++++++++++---
  mt7996/mcu.c |   56 +++++++++++++++++++++++++++++++++++++++++++-------------
  mt7996/mcu.h |    1 +
- 3 files changed, 51 insertions(+), 16 deletions(-)
+ 3 files changed, 77 insertions(+), 16 deletions(-)
 
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -3493,9 +3493,13 @@ void mt7996_mac_sta_rc_work(struct work_
+@@ -3462,6 +3462,32 @@ static void mt7996_mac_token_check(struc
+ 			band, ret);
+ }
+ 
++static bool
++mt7996_mac_omn_field_applies(struct mt7996_sta_link *msta_link, u32 changed)
++{
++	struct ieee80211_sta *sta = wcid_to_sta(&msta_link->wcid);
++	struct ieee80211_link_sta *link_sta;
++	bool vht_only;
++
++	if (changed & IEEE80211_RC_SUPP_RATES_CHANGED)
++		return false;
++
++	if (!(changed & IEEE80211_RC_VHT_OMN_CHANGED))
++		return false;
++
++	if (!(changed & IEEE80211_RC_NSS_CHANGED))
++		return true;
++
++	/* the firmware applies the notified stream count to VHT rates only */
++	rcu_read_lock();
++	link_sta = rcu_dereference(sta->link[msta_link->wcid.link_id]);
++	vht_only = link_sta && link_sta->vht_cap.vht_supported &&
++		   !link_sta->he_cap.has_he;
++	rcu_read_unlock();
++
++	return vht_only;
++}
++
+ void mt7996_mac_sta_rc_work(struct work_struct *work)
+ {
+ 	struct mt7996_dev *dev = container_of(work, struct mt7996_dev, rc_work);
+@@ -3493,9 +3519,13 @@ void mt7996_mac_sta_rc_work(struct work_
  
  		spin_unlock_bh(&dev->mt76.sta_poll_lock);
  
 -		if (changed & (IEEE80211_RC_SUPP_RATES_CHANGED |
 -			       IEEE80211_RC_NSS_CHANGED |
 -			       IEEE80211_RC_BW_CHANGED))
-+		if (changed & IEEE80211_RC_VHT_OMN_CHANGED)
++		if (mt7996_mac_omn_field_applies(msta_link, changed))
 +			mt7996_mcu_set_fixed_field(dev, msta_link->sta, NULL,
 +						   msta_link->wcid.link_id,
 +						   RATE_PARAM_VHT_OMN_UPDATE);
