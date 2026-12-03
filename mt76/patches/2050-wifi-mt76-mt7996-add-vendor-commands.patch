@@ -4,10 +4,11 @@ Subject: [PATCH] wifi: mt76: mt7996: add vendor commands
 
 nl80211 vendor command interface for mt7996: available BSS color
 bitmap query and radio-indexed EDCCA control (enable and thresholds,
-consumed by hostapd). The firmware replaces the EDCCA thresholds when
-it sets a channel, so the driver keeps the thresholds that hostapd
-sets and sends them again. The thresholds survive a full reset,
-because the reset restarts the radio without hostapd.
+consumed by hostapd). The driver keeps the thresholds that hostapd
+sets and sends them again after each channel set. The thresholds
+survive a full reset, because the reset restarts the radio without
+hostapd. A 160 MHz threshold applies on 6 GHz only, because the
+firmware keeps three thresholds on the other bands.
 
 Squash of the following MediaTek commits:
 - wifi: mt76: mt7996: add vendor cmd to get available color bitmap
@@ -21,18 +22,18 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
  mt7996/Makefile  |    3
  mt7996/init.c    |   10 ++
- mt7996/main.c    |   15 +++
+ mt7996/main.c    |   14 +++
  mt7996/mcu.h     |    2
  mt7996/mt7996.h  |   31 ++++++++
  mt7996/mtk_mcu.c |   92 +++++++++++++++++++++++
  mt7996/mtk_mcu.h |   15 +++
- mt7996/vendor.c  |  211 +++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ mt7996/vendor.c  |  214 +++++++++++++++++++++++++++++++++++++++++++++++++++++++
  mt7996/vendor.h  |   54 ++++++++++++++
- 9 files changed, 432 insertions(+), 1 deletion(-)
+ 9 files changed, 434 insertions(+), 1 deletion(-)
 
 --- /dev/null
 +++ b/mt7996/vendor.c
-@@ -0,0 +1,211 @@
+@@ -0,0 +1,214 @@
 +// SPDX-License-Identifier: ISC
 +/*
 + * Copyright (C) 2020, MediaTek Inc. All rights reserved.
@@ -147,6 +148,9 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +			nla_get_u8(tb[MTK_VENDOR_ATTR_EDCCA_CTRL_SEC80_VAL]);
 +		edcca_value[EDCCA_BW_160] =
 +			nla_get_u8(tb[MTK_VENDOR_ATTR_EDCCA_CTRL_SEC160_VAL]);
++		/* the firmware keeps the 160 MHz threshold on 6 GHz only */
++		if (!phy->mt76->cap.has_6ghz)
++			edcca_value[EDCCA_BW_160] = MT7996_EDCCA_THRESHOLD_KEEP;
 +
 +		/* the channel set sends the stored values again, so the
 +		 * firmware and the stored values must change together
@@ -561,12 +565,11 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	set_bit(MT76_STATE_RUNNING, &phy->mt76->state);
  
  	ieee80211_queue_delayed_work(dev->mphy.hw, &phy->mt76->mac_work,
-@@ -880,6 +887,14 @@ int mt7996_set_channel(struct mt76_phy *
+@@ -880,6 +887,13 @@ int mt7996_set_channel(struct mt76_phy *
  	mt7996_mac_cca_stats_reset(phy);
  
  	mt7996_mac_reset_counters(phy);
 +#ifdef CONFIG_MTK_VENDOR
-+	/* the firmware replaces the thresholds when it sets a channel */
 +	if (!mphy->offchannel &&
 +	    memchr_inv(phy->user_edcca_threshold, MT7996_EDCCA_THRESHOLD_KEEP,
 +		       sizeof(phy->user_edcca_threshold)))

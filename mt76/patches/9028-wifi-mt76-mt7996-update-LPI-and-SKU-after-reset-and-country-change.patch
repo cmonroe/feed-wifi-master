@@ -24,8 +24,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7996/init.c
 +++ b/mt7996/init.c
-@@ -525,6 +525,25 @@ void mt7996_apply_edcca_limits(struct mt
- 			 "failed to set EDCCA threshold: %d\n", ret);
+@@ -557,6 +557,25 @@ void mt7996_edcca_user_clear(struct mt79
+ 	phy->user_edcca_disabled = false;
  }
  
 +static void mt7996_regd_txpower_update(struct mt7996_phy *phy)
@@ -50,7 +50,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static void
  mt7996_regd_notifier(struct wiphy *wiphy,
  		     struct regulatory_request *request)
-@@ -559,6 +578,12 @@ mt7996_regd_notifier(struct wiphy *wiphy
+@@ -591,6 +610,12 @@ mt7996_regd_notifier(struct wiphy *wiphy
  
  		mt7996_apply_edcca_limits(phy);
  		mt7996_dfs_init_radar_detector(phy);

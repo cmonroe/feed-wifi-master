@@ -34,7 +34,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7996/init.c
 +++ b/mt7996/init.c
-@@ -2446,6 +2446,7 @@ void mt7996_unregister_device(struct mt7
+@@ -2477,6 +2477,7 @@ void mt7996_unregister_device(struct mt7
  	 * debugfs, which happens after this point
  	 */
  	disable_delayed_work_sync(&dev->scs_work);
@@ -42,7 +42,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	/* each band stop of the teardown below sets bits while the switch
  	 * is on, and the MCU answers only until the NAPI disable
  	 */
-@@ -2466,8 +2467,11 @@ void mt7996_unregister_device(struct mt7
+@@ -2497,8 +2498,11 @@ void mt7996_unregister_device(struct mt7
  	/* the cleanup writes ring registers outside the register fence; the
  	 * reset work is cancelled, so no later reset takes the link down
  	 */
@@ -117,7 +117,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			mt7996_mac_token_check(phy);
 --- a/mt7996/main.c
 +++ b/mt7996/main.c
-@@ -934,7 +934,7 @@ static void mt7996_phy_set_rxfilter(stru
+@@ -932,7 +932,7 @@ static void mt7996_phy_set_rxfilter(stru
  			   MT_WF_RFCR1_DROP_NO2ME_TF);
  }
  
@@ -126,7 +126,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  {
  	struct mt7996_phy *phy;
  
-@@ -982,6 +982,9 @@ static int mt7996_add_interface(struct i
+@@ -980,6 +980,9 @@ static int mt7996_add_interface(struct i
  
  	mutex_lock(&dev->mt76.mutex);
  
@@ -136,7 +136,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	for (i = 0; i < MT7996_MAX_RADIOS; i++) {
  		struct mt7996_phy *phy = dev->radio_phy[i];
  
-@@ -2003,6 +2006,8 @@ mt7996_mac_sta_add_links(struct mt7996_d
+@@ -2000,6 +2003,8 @@ mt7996_mac_sta_add_links(struct mt7996_d
  	unsigned int link_id;
  	int err = 0;
  
@@ -172,7 +172,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  irqreturn_t mt7996_irq_handler(int irq, void *dev_instance);
  u64 __mt7996_get_tsf(struct ieee80211_hw *hw, struct mt7996_vif_link *link);
  int mt7996_register_device(struct mt7996_dev *dev);
-@@ -976,6 +987,7 @@ void mt7996_mac_full_reset_queue(struct
+@@ -978,6 +989,7 @@ void mt7996_mac_full_reset_queue(struct
  int mt7996_run(struct mt7996_phy *phy);
  int mt7996_green_ap_update(struct mt7996_phy *phy);
  void mt7996_green_ap_update_all(struct mt7996_dev *dev);

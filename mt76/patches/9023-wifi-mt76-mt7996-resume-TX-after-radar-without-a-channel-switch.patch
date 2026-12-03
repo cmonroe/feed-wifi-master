@@ -28,7 +28,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7996/init.c
 +++ b/mt7996/init.c
-@@ -884,6 +884,7 @@ static int mt7996_register_phy(struct mt
+@@ -915,6 +915,7 @@ static int mt7996_register_phy(struct mt
  	mphy->dev->phys[band] = mphy;
  
  	INIT_DELAYED_WORK(&mphy->mac_work, mt7996_mac_work);
@@ -36,7 +36,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	ret = mt7996_eeprom_parse_hw_cap(dev, phy);
  	if (ret)
-@@ -1977,6 +1978,8 @@ int mt7996_register_device(struct mt7996
+@@ -2008,6 +2009,8 @@ int mt7996_register_device(struct mt7996
  	dev->mt76.phy.priv = &dev->phy;
  	INIT_WORK(&dev->rc_work, mt7996_mac_sta_rc_work);
  	INIT_DELAYED_WORK(&dev->mphy.mac_work, mt7996_mac_work);
@@ -113,8 +113,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  {
 --- a/mt7996/main.c
 +++ b/mt7996/main.c
-@@ -154,6 +154,8 @@ static void mt7996_stop_phy(struct mt799
- 	clear_bit(MT76_STATE_RUNNING, &phy->mt76->state);
+@@ -152,6 +152,8 @@ static void mt7996_stop_phy(struct mt799
+ 	mt7996_edcca_user_clear(phy);
  
  	mutex_unlock(&dev->mt76.mutex);
 +
@@ -147,7 +147,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	bool sku_limit_en;
  	bool sku_path_en;
  
-@@ -1234,6 +1238,7 @@ bool mt7996_rx_check(struct mt76_dev *md
+@@ -1236,6 +1240,7 @@ bool mt7996_rx_check(struct mt76_dev *md
  void mt7996_stats_work(struct work_struct *work);
  int mt76_dfs_start_rdd(struct mt7996_dev *dev, bool force);
  int mt7996_dfs_init_radar_detector(struct mt7996_phy *phy);

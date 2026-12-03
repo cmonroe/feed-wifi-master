@@ -185,7 +185,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (ret)
  		goto out;
  
-@@ -1120,7 +1123,7 @@ mt7996_get_rates_table(struct mt7996_phy
+@@ -1119,7 +1122,7 @@ mt7996_get_rates_table(struct mt7996_phy
  	rate = mt76_connac2_mac_tx_rate_val(phy->mt76, conf, beacon, mcast);
  
  	if (beacon) {
@@ -194,7 +194,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			rate = FR_RATE_IDX_OFDM_6M;
  
  		/* odd index for driver, even index for firmware */
-@@ -1397,7 +1400,7 @@ mt7996_link_info_changed(struct ieee8021
+@@ -1396,7 +1399,7 @@ mt7996_link_info_changed(struct ieee8021
  	if (changed & BSS_CHANGED_TXPOWER &&
  	    info->txpower != phy->txpower) {
  		phy->txpower = info->txpower;
@@ -224,7 +224,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	switch (edcca_mode) {
  	case EDCCA_CTRL_SET_EN:
  		if (!tb[MTK_VENDOR_ATTR_EDCCA_CTRL_PRI20_VAL])
-@@ -186,50 +189,20 @@ mt7996_vendor_edcca_ctrl_dump(struct wip
+@@ -189,50 +192,20 @@ mt7996_vendor_edcca_ctrl_dump(struct wip
  	return EDCCA_MAX_BW_NUM;
  }
  
@@ -284,7 +284,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  		err = mt7996_mcu_set_lpi_psd(phy, val);
  		if (err)
-@@ -239,23 +212,53 @@ static int mt7996_vendor_txpower_ctrl(st
+@@ -242,23 +215,53 @@ static int mt7996_vendor_txpower_ctrl(st
  	if (mphy->cap.has_6ghz &&
  	    tb[MTK_VENDOR_ATTR_TXPOWER_CTRL_LPI_BCN_ENHANCE]) {
  		val = nla_get_u8(tb[MTK_VENDOR_ATTR_TXPOWER_CTRL_LPI_BCN_ENHANCE]);

@@ -2,34 +2,43 @@ From: Chad Monroe <chad@monroe.io>
 Date: Wed, 07 Jan 2026 11:25:54 -0800
 Subject: [PATCH] wifi: mt76: mt7996: add device tree EDCCA threshold configuration
 
-Allow per-band EDCCA thresholds to be specified in device tree power-limits
-nodes using edcca-threshold-bw{20,40,80,160} properties. Thresholds are
-applied on regulatory domain change and preserve firmware defaults for any
-unspecified bandwidths.
+Allow per-band EDCCA thresholds in device tree power-limits nodes
+through the edcca-threshold-bw{20,40,80,160} properties. The 160 MHz
+value applies on 6 GHz only, because the firmware keeps three
+thresholds on 2.4 and 5 GHz. A bandwidth that the device tree or
+hostapd does not give keeps the default of the EDCCA standard of the
+region.
 
-One step applies the device tree limits and the thresholds that
-hostapd sets through the vendor command, after each channel set on the
-operating channel, after a full reset and on a regulatory change. A
-threshold from hostapd takes precedence over the device tree. An EDCCA
-disable from hostapd stays in force, because the device tree step
-would otherwise enable EDCCA again. The step also sends an EDCCA
-enable from hostapd again. The enable carries the EDCCA standard of
-the region, which a full reset or a country change replaces.
+The firmware keeps one EDCCA standard for the chip, and a command of
+a band that changes the standard computes the default thresholds of
+that band. So after each channel set on the operating channel, a
+firmware load, a regulatory change and an EDCCA enable from hostapd,
+the driver sends another standard and then the standard of the region
+for the band. The thresholds of the device tree and of hostapd follow,
+and a hostapd value takes precedence. The driver sends the standard
+only for a band with a device tree threshold or an EDCCA enable from
+hostapd, so another band keeps the EDCCA state of the firmware. That
+band also keeps the thresholds of an earlier country. While hostapd
+keeps EDCCA disabled, the driver sends the disable in place of these
+commands. The driver refuses an EDCCA setting from hostapd for a band
+that does not run, and the enable, the disable and the thresholds from
+hostapd hold until the band stops.
 
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- eeprom.c        |   54 +++++++++++++++++++++++++++++++++++++++
- mt76.h          |    8 +++++
- mt7996/init.c   |   77 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++
- mt7996/mac.c    |    4 ++
- mt7996/main.c   |   18 +++++--------
- mt7996/mt7996.h |    3 ++
- mt7996/vendor.c |   10 ++++++-
- 7 files changed, 162 insertions(+), 12 deletions(-)
+ eeprom.c         |   56 +++++++++++++++++++++++++++++
+ mt76.h           |    8 ++++
+ mt7996/init.c    |  104 +++++++++++++++++++++++++++++++++++++++++++++++++++++--
+ mt7996/mac.c     |    4 +-
+ mt7996/main.c    |   18 +++------
+ mt7996/mt7996.h  |    5 ++
+ mt7996/mtk_mcu.c |   54 +++++++++++++++++++---------
+ mt7996/vendor.c  |   13 +++++-
+ 8 files changed, 229 insertions(+), 33 deletions(-)
 
 --- a/eeprom.c
 +++ b/eeprom.c
-@@ -590,6 +590,60 @@ s8 mt76_get_rate_power_limits(struct mt7
+@@ -590,6 +590,62 @@ s8 mt76_get_rate_power_limits(struct mt7
  }
  EXPORT_SYMBOL_GPL(mt76_get_rate_power_limits);
  
@@ -43,7 +52,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +		"edcca-threshold-bw80",
 +		"edcca-threshold-bw160",
 +	};
-+	struct device_node *np;
++	struct device_node *np, *band_np;
 +	char name[16];
 +	char band;
 +	int i;
@@ -51,10 +60,6 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	memset(dest, 0, sizeof(*dest));
 +
 +	if (!IS_ENABLED(CONFIG_OF))
-+		return 0;
-+
-+	np = mt76_find_power_limits_node(phy->dev);
-+	if (!np)
 +		return 0;
 +
 +	switch (chan->band) {
@@ -71,17 +76,23 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +		return 0;
 +	}
 +
-+	snprintf(name, sizeof(name), "txpower-%cg", band);
-+	np = of_get_child_by_name(np, name);
++	np = mt76_find_power_limits_node(phy->dev);
 +	if (!np)
 +		return 0;
 +
++	snprintf(name, sizeof(name), "txpower-%cg", band);
++	band_np = of_get_child_by_name(np, name);
++	of_node_put(np);
++	if (!band_np)
++		return 0;
++
 +	for (i = 0; i < ARRAY_SIZE(bw_names); i++) {
-+		if (!of_property_read_u8(np, bw_names[i], &dest->threshold[i]))
++		if (!of_property_read_u8(band_np, bw_names[i],
++					 &dest->threshold[i]))
 +			dest->valid_mask |= BIT(i);
 +	}
 +
-+	of_node_put(np);
++	of_node_put(band_np);
 +
 +	return 0;
 +}
@@ -116,11 +127,11 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  {
 --- a/mt7996/init.c
 +++ b/mt7996/init.c
-@@ -449,6 +449,82 @@ void mt7996_init_txpower(struct mt7996_p
+@@ -449,6 +449,114 @@ void mt7996_init_txpower(struct mt7996_p
  		__mt7996_init_txpower(phy, &phy->mt76->sband_6g.sband);
  }
  
-+void mt7996_apply_edcca_limits(struct mt7996_phy *phy)
++int mt7996_apply_edcca_limits(struct mt7996_phy *phy)
 +{
 +	struct mt76_edcca_limits limits;
 +	struct ieee80211_channel *chan;
@@ -132,7 +143,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +
 +	if (!phy->mt76->chandef.chan) {
 +		dev_info(phy->dev->mt76.dev, "EDCCA: no channel defined\n");
-+		return;
++		return 0;
 +	}
 +
 +	/* the disable must also hold after a full reset, which reloads the
@@ -143,14 +154,21 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +		if (ret)
 +			dev_warn(phy->dev->mt76.dev,
 +				 "failed to disable EDCCA: %d\n", ret);
-+		return;
++		return ret;
 +	}
 +
 +	chan = phy->mt76->chandef.chan;
 +
 +	ret = mt76_get_edcca_limits(phy->mt76, chan, &limits);
 +	if (ret)
-+		return;
++		return ret;
++
++	if (!phy->mt76->cap.has_6ghz &&
++	    (limits.valid_mask & BIT(EDCCA_BW_160))) {
++		dev_warn_once(phy->dev->mt76.dev,
++			      "EDCCA: the 160 MHz threshold applies on 6 GHz only\n");
++		limits.valid_mask &= ~BIT(EDCCA_BW_160);
++	}
 +
 +	user_thresh = !!memchr_inv(phy->user_edcca_threshold,
 +				   MT7996_EDCCA_THRESHOLD_KEEP,
@@ -163,20 +181,18 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +			limits.threshold[0], limits.threshold[1],
 +			limits.threshold[2], limits.threshold[3]);
 +
-+	/* the enable command carries the EDCCA standard of the region, so
-+	 * it must follow a country change and a full reset
-+	 */
++	/* a band with no source for the enable keeps the firmware default */
 +	if (limits.valid_mask || phy->user_edcca_enabled) {
-+		ret = mt7996_mcu_edcca_enable(phy, true);
++		ret = mt7996_mcu_edcca_std_reload(phy);
 +		if (ret) {
 +			dev_warn(phy->dev->mt76.dev,
 +				 "failed to enable EDCCA: %d\n", ret);
-+			return;
++			return ret;
 +		}
 +	}
 +
 +	if (!limits.valid_mask && !user_thresh)
-+		return;
++		return 0;
 +
 +	/* a threshold that hostapd sets takes precedence over the device
 +	 * tree
@@ -194,12 +210,39 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	if (ret)
 +		dev_warn(phy->dev->mt76.dev,
 +			 "failed to set EDCCA threshold: %d\n", ret);
++
++	return ret;
++}
++
++int mt7996_edcca_user_enable(struct mt7996_phy *phy, bool enable)
++{
++	bool enabled = phy->user_edcca_enabled;
++	bool disabled = phy->user_edcca_disabled;
++	int ret;
++
++	phy->user_edcca_enabled = enable;
++	phy->user_edcca_disabled = !enable;
++	ret = mt7996_apply_edcca_limits(phy);
++	if (ret) {
++		phy->user_edcca_enabled = enabled;
++		phy->user_edcca_disabled = disabled;
++	}
++
++	return ret;
++}
++
++void mt7996_edcca_user_clear(struct mt7996_phy *phy)
++{
++	memset(phy->user_edcca_threshold, MT7996_EDCCA_THRESHOLD_KEEP,
++	       sizeof(phy->user_edcca_threshold));
++	phy->user_edcca_enabled = false;
++	phy->user_edcca_disabled = false;
 +}
 +
  static void
  mt7996_regd_notifier(struct wiphy *wiphy,
  		     struct regulatory_request *request)
-@@ -472,6 +548,7 @@ mt7996_regd_notifier(struct wiphy *wiphy
+@@ -472,6 +580,7 @@ mt7996_regd_notifier(struct wiphy *wiphy
  		if (dev->mt76.region == NL80211_DFS_UNSET)
  			mt7996_mcu_rdd_background_enable(phy, NULL);
  
@@ -207,6 +250,16 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		mt7996_dfs_init_radar_detector(phy);
  	}
  	mutex_unlock(&dev->mt76.mutex);
+@@ -491,8 +600,7 @@ mt7996_init_wiphy_band(struct ieee80211_
+ 	phy->txpower = INT_MIN;
+ 	phy->rxfilter = MT_WF_RFCR_DROP_OTHER_UC;
+ 	phy->chan_mib_last_poll = jiffies;
+-	memset(phy->user_edcca_threshold, MT7996_EDCCA_THRESHOLD_KEEP,
+-	       sizeof(phy->user_edcca_threshold));
++	mt7996_edcca_user_clear(phy);
+ 
+ 	if (phy->mt76->cap.has_2ghz) {
+ 		phy->mt76->sband_2g.sband.ht_cap.cap |=
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
 @@ -2445,8 +2445,10 @@ __mt7996_mac_restart_hw(struct mt7996_de
@@ -223,7 +276,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		return ret;
 --- a/mt7996/main.c
 +++ b/mt7996/main.c
-@@ -68,12 +68,15 @@ int mt7996_run(struct mt7996_phy *phy)
+@@ -68,12 +68,11 @@ int mt7996_run(struct mt7996_phy *phy)
  	if (ret)
  		goto disable_radio;
  
@@ -232,22 +285,27 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	/* hostapd sends the EDCCA settings only when it sets up the
 +	 * interface, and a full reset restarts the radio without hostapd
  	 */
--	if (!dev->recovery.hw_full_reset)
-+	if (!dev->recovery.hw_full_reset) {
- 		memset(phy->user_edcca_threshold, MT7996_EDCCA_THRESHOLD_KEEP,
- 		       sizeof(phy->user_edcca_threshold));
-+		phy->user_edcca_enabled = false;
-+		phy->user_edcca_disabled = false;
-+	}
+ 	if (!dev->recovery.hw_full_reset)
+-		memset(phy->user_edcca_threshold, MT7996_EDCCA_THRESHOLD_KEEP,
+-		       sizeof(phy->user_edcca_threshold));
++		mt7996_edcca_user_clear(phy);
  
  	set_bit(MT76_STATE_RUNNING, &phy->mt76->state);
  
-@@ -896,14 +899,9 @@ int mt7996_set_channel(struct mt76_phy *
+@@ -146,6 +145,8 @@ static void mt7996_stop_phy(struct mt799
+ 	mt7996_mcu_set_radio_en(phy, false);
+ 
+ 	clear_bit(MT76_STATE_RUNNING, &phy->mt76->state);
++	/* a chip power on sends the stored EDCCA values before mt7996_run() */
++	mt7996_edcca_user_clear(phy);
+ 
+ 	mutex_unlock(&dev->mt76.mutex);
+ }
+@@ -896,13 +897,8 @@ int mt7996_set_channel(struct mt76_phy *
  	mt7996_mac_cca_stats_reset(phy);
  
  	mt7996_mac_reset_counters(phy);
 -#ifdef CONFIG_MTK_VENDOR
- 	/* the firmware replaces the thresholds when it sets a channel */
 -	if (!mphy->offchannel &&
 -	    memchr_inv(phy->user_edcca_threshold, MT7996_EDCCA_THRESHOLD_KEEP,
 -		       sizeof(phy->user_edcca_threshold)))
@@ -270,30 +328,127 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	struct mt7996_scs_ctrl scs_ctrl;
  };
-@@ -933,6 +935,7 @@ void mt7996_dma_start(struct mt7996_dev
+@@ -933,6 +935,9 @@ void mt7996_dma_start(struct mt7996_dev
  int mt7996_init_tx_queues(struct mt7996_phy *phy, int idx,
  			  int n_desc, int ring_base, struct mtk_wed_device *wed);
  void mt7996_init_txpower(struct mt7996_phy *phy);
-+void mt7996_apply_edcca_limits(struct mt7996_phy *phy);
++int mt7996_apply_edcca_limits(struct mt7996_phy *phy);
++int mt7996_edcca_user_enable(struct mt7996_phy *phy, bool enable);
++void mt7996_edcca_user_clear(struct mt7996_phy *phy);
  void mt7996_led_apply(struct mt7996_phy *phy);
  int mt7996_txbf_init(struct mt7996_dev *dev);
  void mt7996_reset(struct mt7996_dev *dev);
+@@ -1267,6 +1272,7 @@ void mt7996_vendor_register(struct mt799
+ #endif
+ 
+ int mt7996_mcu_edcca_enable(struct mt7996_phy *phy, bool enable);
++int mt7996_mcu_edcca_std_reload(struct mt7996_phy *phy);
+ int mt7996_mcu_edcca_threshold_ctrl(struct mt7996_phy *phy, u8 *value, bool set);
+ 
+ #ifdef CONFIG_MTK_DEBUG
 --- a/mt7996/vendor.c
 +++ b/mt7996/vendor.c
-@@ -107,7 +107,15 @@ static int mt7996_vendor_edcca_ctrl(stru
+@@ -107,7 +107,14 @@ static int mt7996_vendor_edcca_ctrl(stru
  
  		edcca_value[0] = nla_get_u8(tb[MTK_VENDOR_ATTR_EDCCA_CTRL_PRI20_VAL]);
  
 -		return mt7996_mcu_edcca_enable(phy, !!edcca_value[0]);
++		/* only the stop of a running radio clears the stored values */
 +		mutex_lock(&dev->mt76.mutex);
-+		err = mt7996_mcu_edcca_enable(phy, !!edcca_value[0]);
-+		if (!err) {
-+			phy->user_edcca_enabled = !!edcca_value[0];
-+			phy->user_edcca_disabled = !edcca_value[0];
-+		}
++		err = -ENETDOWN;
++		if (test_bit(MT76_STATE_RUNNING, &phy->mt76->state))
++			err = mt7996_edcca_user_enable(phy, !!edcca_value[0]);
 +		mutex_unlock(&dev->mt76.mutex);
 +
 +		return err;
  	case EDCCA_CTRL_SET_THRES:
  		if (!tb[MTK_VENDOR_ATTR_EDCCA_CTRL_PRI20_VAL] ||
  		    !tb[MTK_VENDOR_ATTR_EDCCA_CTRL_SEC40_VAL] ||
+@@ -131,7 +138,9 @@ static int mt7996_vendor_edcca_ctrl(stru
+ 		 * firmware and the stored values must change together
+ 		 */
+ 		mutex_lock(&dev->mt76.mutex);
+-		err = mt7996_mcu_edcca_threshold_ctrl(phy, edcca_value, true);
++		err = -ENETDOWN;
++		if (test_bit(MT76_STATE_RUNNING, &phy->mt76->state))
++			err = mt7996_mcu_edcca_threshold_ctrl(phy, edcca_value, true);
+ 		for (i = 0; !err && i < EDCCA_MAX_BW_NUM; i++)
+ 			if (edcca_value[i] != MT7996_EDCCA_THRESHOLD_KEEP)
+ 				phy->user_edcca_threshold[i] = edcca_value[i];
+--- a/mt7996/mtk_mcu.c
++++ b/mt7996/mtk_mcu.c
+@@ -60,9 +60,23 @@ int mt7996_mcu_muru_dbg_info(struct mt79
+ 				 sizeof(req), true);
+ }
+ 
+-int mt7996_mcu_edcca_enable(struct mt7996_phy *phy, bool enable)
++static u8 mt7996_mcu_edcca_std(struct mt7996_dev *dev)
++{
++	switch (dev->mt76.region) {
++	case NL80211_DFS_JP:
++		return EDCCA_JAPAN;
++	case NL80211_DFS_FCC:
++		return EDCCA_FCC;
++	case NL80211_DFS_ETSI:
++		return EDCCA_ETSI_2023;
++	default:
++		return EDCCA_DEFAULT;
++	}
++}
++
++static int
++__mt7996_mcu_edcca_enable(struct mt7996_phy *phy, bool enable, u8 std)
+ {
+-	struct mt7996_dev *dev = phy->dev;
+ 	struct {
+ 		u8 band_idx;
+ 		u8 _rsv[3];
+@@ -77,27 +91,33 @@ int mt7996_mcu_edcca_enable(struct mt799
+ 		.tag = cpu_to_le16(UNI_BAND_CONFIG_EDCCA_ENABLE),
+ 		.len = cpu_to_le16(sizeof(req) - 4),
+ 		.enable = enable,
+-		.std = EDCCA_DEFAULT,
++		.std = std,
+ 	};
+ 
+-	switch (dev->mt76.region) {
+-	case NL80211_DFS_JP:
+-		req.std = EDCCA_JAPAN;
+-		break;
+-	case NL80211_DFS_FCC:
+-		req.std = EDCCA_FCC;
+-		break;
+-	case NL80211_DFS_ETSI:
+-		req.std = EDCCA_ETSI_2023;
+-		break;
+-	default:
+-		break;
+-	}
+-
+ 	return mt76_mcu_send_msg(&phy->dev->mt76, MCU_WM_UNI_CMD(BAND_CONFIG),
+ 				 &req, sizeof(req), true);
+ }
+ 
++int mt7996_mcu_edcca_enable(struct mt7996_phy *phy, bool enable)
++{
++	return __mt7996_mcu_edcca_enable(phy, enable,
++					 mt7996_mcu_edcca_std(phy->dev));
++}
++
++/* a change of the EDCCA standard recomputes the default thresholds of the band */
++int mt7996_mcu_edcca_std_reload(struct mt7996_phy *phy)
++{
++	u8 std = mt7996_mcu_edcca_std(phy->dev);
++	int ret;
++
++	ret = __mt7996_mcu_edcca_enable(phy, true, std == EDCCA_DEFAULT ?
++					EDCCA_FCC : EDCCA_DEFAULT);
++	if (ret)
++		return ret;
++
++	return __mt7996_mcu_edcca_enable(phy, true, std);
++}
++
+ int mt7996_mcu_edcca_threshold_ctrl(struct mt7996_phy *phy, u8 *value, bool set)
+ {
+ 	struct {

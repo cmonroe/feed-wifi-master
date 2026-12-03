@@ -38,7 +38,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7996/init.c
 +++ b/mt7996/init.c
-@@ -1503,6 +1503,361 @@ int mt7996_global_wcid_init(struct mt799
+@@ -1534,6 +1534,361 @@ int mt7996_global_wcid_init(struct mt799
  	return 0;
  }
  
@@ -400,7 +400,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  void mt7996_afe_init(struct mt7996_dev *dev)
  {
  	if (!is_mt7992(&dev->mt76))
-@@ -1546,6 +1901,10 @@ static int mt7996_init_hardware(struct m
+@@ -1577,6 +1932,10 @@ static int mt7996_init_hardware(struct m
  	if (ret)
  		return ret;
  
@@ -411,7 +411,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	ret = mt7996_eeprom_init(dev);
  	if (ret < 0)
  		return ret;
-@@ -2087,6 +2446,10 @@ void mt7996_unregister_device(struct mt7
+@@ -2118,6 +2477,10 @@ void mt7996_unregister_device(struct mt7
  	 * debugfs, which happens after this point
  	 */
  	disable_delayed_work_sync(&dev->scs_work);
@@ -483,7 +483,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	step = "radio";
  	ret = mt7996_mcu_set_radio_en(phy, true);
  	if (ret)
-@@ -269,11 +274,13 @@ int mt7996_run(struct mt7996_phy *phy)
+@@ -265,11 +270,13 @@ int mt7996_run(struct mt7996_phy *phy)
  	}
  
  	mt7996_green_ap_update(phy);
@@ -498,7 +498,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  fail:
  	dev->recovery.start_fail.step = step;
  	dev->recovery.start_fail.band = phy->mt76->band_idx;
-@@ -334,12 +341,14 @@ static void mt7996_stop_phy(struct mt799
+@@ -330,12 +337,14 @@ static void mt7996_stop_phy(struct mt799
  
  	mt7996_green_ap_apply(phy, false);
  	mt7996_mcu_rdd_resume_tx(phy);
@@ -511,10 +511,10 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	clear_bit(MT76_STATE_RUNNING, &phy->mt76->state);
 +	mt7996_rf_power_update(dev);
+ 	/* a chip power on sends the stored EDCCA values before mt7996_run() */
+ 	mt7996_edcca_user_clear(phy);
  
- 	mutex_unlock(&dev->mt76.mutex);
- 
-@@ -3888,9 +3897,15 @@ mt7996_set_radar_background(struct ieee8
+@@ -3885,9 +3894,15 @@ mt7996_set_radar_background(struct ieee8
  			goto update_phy;
  	}
  
@@ -531,7 +531,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	ret = mt7996_mcu_rdd_background_enable(phy,
  					       ifem_chandef.chan ?
  					       &ifem_chandef : chandef);
-@@ -3902,6 +3917,7 @@ update_phy:
+@@ -3899,6 +3914,7 @@ update_phy:
  	if (chandef)
  		dev->rdd2_chandef = *chandef;
  	mt7996_green_ap_update_all(dev);
@@ -566,7 +566,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	/* protects coredump data */
  	struct mutex dump_mutex;
  #ifdef CONFIG_DEV_COREDUMP
-@@ -965,6 +976,13 @@ void mt7996_mac_full_reset_queue(struct
+@@ -967,6 +978,13 @@ void mt7996_mac_full_reset_queue(struct
  int mt7996_run(struct mt7996_phy *phy);
  int mt7996_green_ap_update(struct mt7996_phy *phy);
  void mt7996_green_ap_update_all(struct mt7996_dev *dev);

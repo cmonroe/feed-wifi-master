@@ -74,7 +74,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
 --- a/mt7996/main.c
 +++ b/mt7996/main.c
-@@ -1111,6 +1111,7 @@ static u8
+@@ -1110,6 +1110,7 @@ static u8
  mt7996_get_rates_table(struct mt7996_phy *phy, struct ieee80211_bss_conf *conf,
  		       bool beacon, bool mcast)
  {
@@ -82,7 +82,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	struct mt7996_dev *dev = phy->dev;
  	struct mt76_vif_link *mvif = mt76_vif_conf_link(&dev->mt76, conf->vif, conf);
  	u16 rate;
-@@ -1119,6 +1120,9 @@ mt7996_get_rates_table(struct mt7996_phy
+@@ -1118,6 +1119,9 @@ mt7996_get_rates_table(struct mt7996_phy
  	rate = mt76_connac2_mac_tx_rate_val(phy->mt76, conf, beacon, mcast);
  
  	if (beacon) {
@@ -92,7 +92,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		/* odd index for driver, even index for firmware */
  		idx = MT7996_BEACON_RATES_TBL + 2 * phy->mt76->band_idx;
  		if (phy->beacon_rate != rate)
-@@ -1246,6 +1250,62 @@ mt7996_link_beacon_update(struct ieee802
+@@ -1245,6 +1249,62 @@ mt7996_link_beacon_update(struct ieee802
  	mt7996_mcu_add_beacon(hw, vif, link_conf, true);
  }
  
@@ -155,7 +155,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static void
  mt7996_link_info_changed(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
  			 struct ieee80211_bss_conf *info, u64 changed)
-@@ -1323,6 +1383,8 @@ mt7996_link_info_changed(struct ieee8021
+@@ -1322,6 +1382,8 @@ mt7996_link_info_changed(struct ieee8021
  			mt7996_get_rates_table(phy, info, true, false);
  
  		mt7996_link_beacon_update(hw, vif, info, link, phy);
@@ -164,7 +164,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  
  	if (changed & (BSS_CHANGED_UNSOL_BCAST_PROBE_RESP |
-@@ -1335,7 +1397,7 @@ mt7996_link_info_changed(struct ieee8021
+@@ -1334,7 +1396,7 @@ mt7996_link_info_changed(struct ieee8021
  	if (changed & BSS_CHANGED_TXPOWER &&
  	    info->txpower != phy->txpower) {
  		phy->txpower = info->txpower;
@@ -465,7 +465,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static const struct nla_policy
  edcca_dump_policy[NUM_MTK_VENDOR_ATTRS_EDCCA_DUMP] = {
  	[MTK_VENDOR_ATTR_EDCCA_DUMP_MODE] = { .type = NLA_U8 },
-@@ -178,6 +186,76 @@ mt7996_vendor_edcca_ctrl_dump(struct wip
+@@ -181,6 +189,76 @@ mt7996_vendor_edcca_ctrl_dump(struct wip
  	return EDCCA_MAX_BW_NUM;
  }
  
@@ -542,7 +542,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static const struct wiphy_vendor_command mt7996_vendor_commands[] = {
  	{
  		.info = {
-@@ -202,6 +280,17 @@ static const struct wiphy_vendor_command
+@@ -205,6 +283,17 @@ static const struct wiphy_vendor_command
  		.policy = edcca_ctrl_policy,
  		.maxattr = MTK_VENDOR_ATTR_EDCCA_CTRL_MAX,
  	},
