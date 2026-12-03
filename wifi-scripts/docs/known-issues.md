@@ -330,3 +330,18 @@ sign of the fault.
 - A comment of 2026-10-05 on PR 24641 proposes the change of patch 035
   for OpenWrt. If OpenWrt takes that change instead of PR 24641, patch 035
   can go.
+
+## A wifi-vlan of a Disabled Network Starts Without a Bridge
+
+**Severity:** low. No shipped configuration is known to have it. Found in
+the review of patch 049, from the source only; not checked on a unit.
+
+- Patch 049 leaves out an AP wifi-iface when each of its networks has
+  `network.<net>.disabled=1`. `config_init()` in `lib/netifd/wireless.uc`
+  does not apply the same check to a `wifi-vlan` section.
+- netifd does not load a network with `disabled=1`, so
+  `wdev_update_disabled_vifs()` cannot mark such a VLAN off. A `wifi-vlan`
+  whose own network is disabled, on an AP whose network is on, still starts
+  without a bridge.
+- Fix: apply `iface_networks_disabled()` to the `network` of each
+  `wifi-vlan` section in `config_init()`.

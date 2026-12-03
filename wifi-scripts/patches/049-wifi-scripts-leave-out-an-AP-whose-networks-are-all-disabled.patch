@@ -1,0 +1,49 @@
+From: Colin Whittaker <colin.whittaker@adtran.com>
+Date: Thu, 03 Dec 2026 10:12:39 -0800
+Subject: [PATCH] wifi-scripts: leave out an AP whose networks are all disabled
+
+netifd does not load an interface with disabled=1. For an AP of such
+a network, interface_get_enabled() returns nothing, so
+wdev_update_disabled_vifs() neither enables nor disables the AP. The
+AP then beacons without a bridge, and its clients get no address.
+
+config_init() now leaves out an AP when each of its networks has
+disabled=1, as it does for an AP with disabled=1 itself. The check
+reads the uci cursor of the reload, so an AP follows its network at
+the next network reload. The check covers AP interfaces only.
+---
+--- a/src/lib/netifd/wireless.uc
++++ b/src/lib/netifd/wireless.uc
+@@ -205,6 +205,22 @@ function device_acs_exclude_dfs(config,
+ 	return 2;
+ }
+ 
++// netifd does not load an interface with disabled=1, and
++// wdev_update_disabled_vifs() then leaves its AP up without a bridge.
++function iface_networks_disabled(uci, data)
++{
++	if (data.mode != null && data.mode != "ap")
++		return false;
++	if (!data.network)
++		return false;
++
++	for (let net in parse_array(data.network))
++		if (!parse_bool(uci.get("network", net, "disabled")))
++			return false;
++
++	return true;
++}
++
+ function config_init(uci)
+ {
+ 	config_pending = true;
+@@ -230,6 +246,9 @@ function config_init(uci)
+ 		if (parse_bool(data.disabled) && type != "wifi-device")
+ 			continue;
+ 
++		if (type == "wifi-iface" && iface_networks_disabled(uci, data))
++			continue;
++
+ 		if (substr(type, 0, 5) != "wifi-")
+ 			continue;
+ 
