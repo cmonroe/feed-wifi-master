@@ -18,13 +18,13 @@ tables follow when mac80211 restores the channel context.
 
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- mt7996/init.c |   29 +++++++++++++++++++++++++++++
+ mt7996/init.c |   25 +++++++++++++++++++++++++
  mt7996/mac.c  |   12 ++++++++++++
- 2 files changed, 41 insertions(+)
+ 2 files changed, 37 insertions(+)
 
 --- a/mt7996/init.c
 +++ b/mt7996/init.c
-@@ -528,6 +528,29 @@ void mt7996_apply_edcca_limits(struct mt
+@@ -525,6 +525,25 @@ void mt7996_apply_edcca_limits(struct mt
  			 "failed to set EDCCA threshold: %d\n", ret);
  }
  
@@ -39,12 +39,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +			dev_warn(dev->mt76.dev, "failed to set LPI: %d\n", ret);
 +	}
 +
-+	/* the power limits of the new country decide sku_path_en */
 +	ret = mt7996_mcu_set_tx_power_ctrl(phy, UNI_TXPOWER_SKU_POWER_LIMIT_CTRL,
 +					   dev->dbg.sku_disable ? 0 : phy->sku_limit_en);
-+	if (!ret)
-+		ret = mt7996_mcu_set_tx_power_ctrl(phy, UNI_TXPOWER_BACKOFF_POWER_LIMIT_CTRL,
-+						   dev->dbg.sku_disable ? 0 : phy->sku_path_en);
 +	if (!ret)
 +		ret = mt7996_mcu_set_txpower_sku(phy, mt7996_get_txpower_setting(phy));
 +	if (ret)
@@ -54,7 +50,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static void
  mt7996_regd_notifier(struct wiphy *wiphy,
  		     struct regulatory_request *request)
-@@ -562,6 +585,12 @@ mt7996_regd_notifier(struct wiphy *wiphy
+@@ -559,6 +578,12 @@ mt7996_regd_notifier(struct wiphy *wiphy
  
  		mt7996_apply_edcca_limits(phy);
  		mt7996_dfs_init_radar_detector(phy);

@@ -34,7 +34,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7996/init.c
 +++ b/mt7996/init.c
-@@ -2453,6 +2453,7 @@ void mt7996_unregister_device(struct mt7
+@@ -2446,6 +2446,7 @@ void mt7996_unregister_device(struct mt7
  	 * debugfs, which happens after this point
  	 */
  	disable_delayed_work_sync(&dev->scs_work);
@@ -42,7 +42,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	/* each band stop of the teardown below sets bits while the switch
  	 * is on, and the MCU answers only until the NAPI disable
  	 */
-@@ -2473,8 +2474,11 @@ void mt7996_unregister_device(struct mt7
+@@ -2466,8 +2467,11 @@ void mt7996_unregister_device(struct mt7
  	/* the cleanup writes ring registers outside the register fence; the
  	 * reset work is cancelled, so no later reset takes the link down
  	 */

@@ -4,20 +4,23 @@ Subject: [PATCH] wifi: mt76: mt7915: fix single SKU power limits
 
 The patch "wifi: mt76: mt7996: support txpower backoff table" widens
 the path power limits for mt799x, so the other chips parse the path
-tables with their own smaller sizes again. The path table is on only
-if the device tree has a path entry for a channel. In PSD countries
-the driver, not the firmware, compensates the OFDM limits with the
-limits of the channel width, and Canada joins the list of PSD
-countries.
+tables with their own smaller sizes again. The driver decides the path
+limit switch for the current channel each time it uploads the single
+SKU tables. If the device tree gives a path entry for the channel, the
+driver sends the path table and sets the switch. If not, it clears the
+switch, because the firmware takes a path entry of 0 as a limit of 0.
+In PSD countries the driver, not the firmware, compensates the OFDM
+limits with the limits of the channel width, and Canada joins the list
+of PSD countries.
 
 The driver sends the single SKU tables each time it enables the SKU
 limits: at radio start, after a full reset, after a change of country
-or DFS region, and in testmode. A failed table upload goes back to the
-caller after both enables are sent, so that the enables still match
-the current settings. After a country change or a full reset it also
-sends the LPI command again when LPI is on: the PSD limit of that
-command follows the country, and the firmware reload drops the LPI
-state, which hostapd sends only at interface setup. Without these
+or DFS region, and in testmode. If a table upload fails, the driver
+returns the error before it sends the enable, so that the enable
+cannot activate a stale table. After a country change or a full reset
+it also sends the LPI command again when LPI is on: the PSD limit of
+that command follows the country, and the firmware reload drops the
+LPI state, which hostapd sends only at interface setup. Without these
 updates, a running radio keeps the limits of the old country. Each
 band compares the country with the one it applied last, because
 cfg80211 calls the notifier once for each wiphy of the device. The
@@ -29,15 +32,15 @@ other bands.
 
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- eeprom.c          |   51 ++++++++++++++++++++++++++++++---------------------
- mt76.h            |    9 +++++++--
- mt76_connac_mac.c |    2 +-
- mt7915/init.c     |   42 +++++++++++++++++++++++++++++++++++++++---
- mt7915/mac.c      |    7 +++++++
- mt7915/mcu.c      |   39 ++++++++++++++++++++++++++++++---------
- mt7915/mt7915.h   |    7 +++++++
- mt7915/vendor.c   |   49 +++++++++++++++++++++++++++++++++++--------------
- 8 files changed, 156 insertions(+), 50 deletions(-)
+ eeprom.c          |   56 ++++++++++++++++++++++--------------
+ mt76.h            |   10 +++++-
+ mt76_connac_mac.c |    2 -
+ mt7915/init.c     |   41 +++++++++++++++++++++++---
+ mt7915/mac.c      |    7 ++++
+ mt7915/mcu.c      |   82 +++++++++++++++++++++++++++++++++++------------------
+ mt7915/mt7915.h   |    7 ++++
+ mt7915/vendor.c   |   49 ++++++++++++++++++++++---------
+ 8 files changed, 184 insertions(+), 70 deletions(-)
 
 --- a/eeprom.c
 +++ b/eeprom.c
@@ -81,7 +84,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	val = mt76_get_of_array_s8(np, "rates-cck", &len, ARRAY_SIZE(dest->cck));
  	mt76_apply_array_limit(dev, dest->cck, ARRAY_SIZE(dest->cck), val,
  			       target_power, txs_delta, &max_power, n_chains, MT76_SKU_RATE);
-@@ -533,26 +542,26 @@ s8 mt76_get_rate_power_limits(struct mt7
+@@ -533,42 +542,47 @@ s8 mt76_get_rate_power_limits(struct mt7
  
  	val = mt76_get_of_array_s8(np, "rates-mcs", &len, ARRAY_SIZE(dest->mcs[0]) + 1);
  	mt76_apply_multi_array_limit(dev, dest->mcs[0], ARRAY_SIZE(dest->mcs[0]),
@@ -110,17 +113,20 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	val = mt76_get_of_array_s8(np, "paths-cck", &len, path_cck_len);
 +	mt76_apply_array_limit(dev, dest->path.cck, path_cck_len, val,
  			       target_power, txs_delta, &max_power, n_chains, MT76_SKU_BACKOFF);
++	dest->path.present |= !!val;
  
 -	val = mt76_get_of_array_s8(np, "paths-ofdm", &len, ARRAY_SIZE(dest->path.ofdm));
 -	mt76_apply_array_limit(dev, dest->path.ofdm, ARRAY_SIZE(dest->path.ofdm), val,
 +	val = mt76_get_of_array_s8(np, "paths-ofdm", &len, path_ofdm_len);
 +	mt76_apply_array_limit(dev, dest->path.ofdm, path_ofdm_len, val,
  			       target_power, txs_delta, &max_power, n_chains, MT76_SKU_BACKOFF);
++	dest->path.present |= !!val;
  
  	val = mt76_get_of_array_s8(np, "paths-ofdm-bf", &len, ARRAY_SIZE(dest->path.ofdm_bf));
-@@ -560,15 +569,15 @@ s8 mt76_get_rate_power_limits(struct mt7
+ 	mt76_apply_array_limit(dev, dest->path.ofdm_bf, ARRAY_SIZE(dest->path.ofdm_bf), val,
  			       target_power, txs_delta, &max_power, n_chains,
  			       MT76_SKU_BACKOFF_BF_OFFSET);
++	dest->path.present |= !!val;
  
 -	val = mt76_get_of_array_s8(np, "paths-ru", &len, ARRAY_SIZE(dest->path.ru[0]) + 1);
 -	mt76_apply_multi_array_limit(dev, dest->path.ru[0], ARRAY_SIZE(dest->path.ru[0]),
@@ -135,11 +141,13 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	mt76_apply_multi_array_limit(dev, dest->path.ru[0], path_ru_len,
 +				     ARRAY_SIZE(dest->path.ru[0]), path_ru_num, val, len,
 +				     target_power, txs_delta, &max_power, n_chains, MT76_SKU_BACKOFF);
++	dest->path.present |= !!val;
 +
 +	val = mt76_get_of_array_s8(np, "paths-ru-bf", &len, path_ru_len + 1);
 +	mt76_apply_multi_array_limit(dev, dest->path.ru_bf[0], path_ru_len,
 +				     ARRAY_SIZE(dest->path.ru_bf[0]), path_ru_num, val, len,
 +				     target_power, txs_delta, &max_power, n_chains, MT76_SKU_BACKOFF);
++	dest->path.present |= !!val;
  
  	of_node_put(np);
  
@@ -154,18 +162,45 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	int i;
  
  	if (strlen(country) != 2)
-@@ -3731,6 +3731,10 @@ int mt7915_mcu_set_txpower_sku(struct mt
+@@ -3710,6 +3710,25 @@ static int mt7915_get_psd_country(char *
+ 	return 0;
+ }
+ 
++static int
++mt7915_mcu_set_sku_switch(struct mt7915_phy *phy, u8 format_id, bool enable)
++{
++	struct mt7915_dev *dev = phy->dev;
++	struct mt7915_sku {
++		u8 format_id;
++		u8 sku_enable;
++		u8 band_idx;
++		u8 rsv;
++	} __packed req = {
++		.format_id = format_id,
++		.sku_enable = dev->dbg.sku_disable ? 0 : enable,
++		.band_idx = phy->mt76->band_idx,
++	};
++
++	return mt76_mcu_send_msg(&dev->mt76, MCU_EXT_CMD(TX_POWER_FEATURE_CTRL),
++				 &req, sizeof(req), true);
++}
++
+ int mt7915_mcu_set_txpower_sku(struct mt7915_phy *phy)
+ {
+ #define TX_POWER_LIMIT_TABLE_RATE	0
+@@ -3730,6 +3749,11 @@ int mt7915_mcu_set_txpower_sku(struct mt
+ 	const u8 *len = mt7915_sku_group_len;
  	struct mt76_power_limits *la;
  	struct sk_buff *skb;
- 
++	bool path_en;
++
 +	dev_dbg(dev->mt76.dev, "%s: hw->conf.power_level=%d chainmask=0x%x n_chains=%d path_delta=%d",
 +		__func__, hw->conf.power_level, mphy->chainmask, hweight16(mphy->chainmask),
 +		mt76_tx_power_path_delta(hweight16(mphy->chainmask)));
-+
+ 
  	tx_power = mt76_get_power_bound(mphy, hw->conf.power_level);
  	if (phy->sku_limit_en) {
- 		la = kzalloc(sizeof(*la), GFP_KERNEL);
-@@ -3744,6 +3748,10 @@ int mt7915_mcu_set_txpower_sku(struct mt
+@@ -3744,6 +3768,10 @@ int mt7915_mcu_set_txpower_sku(struct mt
  		mt7915_update_txpower(phy, tx_power);
  		return 0;
  	}
@@ -176,7 +211,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	skb = mt76_mcu_msg_alloc(&dev->mt76, NULL,
  				 sizeof(hdr) + MT7915_SKU_RATE_NUM);
  	if (!skb) {
-@@ -3754,8 +3762,11 @@ int mt7915_mcu_set_txpower_sku(struct mt
+@@ -3754,8 +3782,11 @@ int mt7915_mcu_set_txpower_sku(struct mt
  	skb_put_data(skb, &hdr, sizeof(hdr));
  	skb_put_data(skb, &la->cck, len[SKU_CCK]);
  
@@ -190,7 +225,19 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		switch (mphy->chandef.width) {
  		case NL80211_CHAN_WIDTH_20:
  			skb_put_data(skb, &la->mcs[0], len[SKU_OFDM]);
-@@ -3808,7 +3819,7 @@ int mt7915_mcu_set_txpower_sku(struct mt
+@@ -3794,8 +3825,9 @@ int mt7915_mcu_set_txpower_sku(struct mt
+ 		goto out;
+ 
+ 	/* only set per-path power table when it's configured */
+-	if (!phy->sku_path_en)
+-		goto out;
++	path_en = la->path.present;
++	if (!path_en)
++		goto path_switch;
+ 
+ 	skb = mt76_mcu_msg_alloc(&dev->mt76, NULL,
+ 				 sizeof(hdr) + MT7915_SKU_PATH_NUM);
+@@ -3808,7 +3840,7 @@ int mt7915_mcu_set_txpower_sku(struct mt
  	skb_put_data(skb, &hdr, sizeof(hdr));
  	skb_put_data(skb, &la->path.cck, 4);
  
@@ -199,7 +246,21 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		switch (mphy->chandef.width) {
  		case NL80211_CHAN_WIDTH_20:
  			skb_put_data(skb, &la->path.ru[3], 4);
-@@ -3939,6 +3950,10 @@ int mt7915_mcu_set_lpi(struct mt7915_phy
+@@ -3869,6 +3901,13 @@ int mt7915_mcu_set_txpower_sku(struct mt
+ 
+ 	ret = mt76_mcu_skb_send_msg(&dev->mt76, skb,
+ 				    MCU_EXT_CMD(TX_POWER_FEATURE_CTRL), true);
++	if (ret)
++		goto out;
++
++path_switch:
++	ret = mt7915_mcu_set_sku_switch(phy, TX_POWER_LIMIT_PATH_ENABLE, path_en);
++	if (!ret)
++		phy->sku_path_en = path_en;
+ out:
+ 	kfree(la);
+ 	return ret;
+@@ -3939,6 +3978,10 @@ int mt7915_mcu_set_lpi(struct mt7915_phy
  		.enable = en,
  		.psd_limit = en ? mt7915_get_psd_country(mdev->alpha2) : 0,
  	};
@@ -210,34 +271,43 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	return mt76_mcu_send_msg(mdev, MCU_EXT_CMD(LPI_CTRL), &req,
  				 sizeof(req), false);
  }
-@@ -3976,9 +3991,13 @@ int mt7915_mcu_set_sku_en(struct mt7915_
- 	} __packed req = {
- 		.band_idx = phy->mt76->band_idx,
- 	};
--	int ret;
-+	int ret, sku_ret;
+@@ -3968,33 +4011,18 @@ int mt7915_mcu_set_test_param(struct mt7
+ int mt7915_mcu_set_sku_en(struct mt7915_phy *phy)
+ {
+ 	struct mt7915_dev *dev = phy->dev;
+-	struct mt7915_sku {
+-		u8 format_id;
+-		u8 sku_enable;
+-		u8 band_idx;
+-		u8 rsv;
+-	} __packed req = {
+-		.band_idx = phy->mt76->band_idx,
+-	};
+ 	int ret;
  
 -	pr_info("%s: enable = %d\n", __func__, enable);
+-
+-	req.sku_enable = dev->dbg.sku_disable ? 0 : phy->sku_limit_en;
+-	req.format_id = TX_POWER_LIMIT_ENABLE;
+-
+-	ret = mt76_mcu_send_msg(&dev->mt76,
+-				MCU_EXT_CMD(TX_POWER_FEATURE_CTRL), &req,
+-				sizeof(req), true);
 +	/* needed to re-apply power tables after SER */
-+	sku_ret = mt7915_mcu_set_txpower_sku(phy);
-+
++	ret = mt7915_mcu_set_txpower_sku(phy);
+ 	if (ret)
+ 		return ret;
+ 
+-	req.sku_enable = dev->dbg.sku_disable ? 0 : phy->sku_path_en;
+-	req.format_id = TX_POWER_LIMIT_PATH_ENABLE;
 +	dev_info(dev->mt76.dev, "%s: sku enable = %d, path enable = %d\n", __func__,
 +		dev->dbg.sku_disable ? 0 : phy->sku_limit_en, dev->dbg.sku_disable ? 0 : phy->sku_path_en);
- 
- 	req.sku_enable = dev->dbg.sku_disable ? 0 : phy->sku_limit_en;
- 	req.format_id = TX_POWER_LIMIT_ENABLE;
-@@ -3992,9 +4011,11 @@ int mt7915_mcu_set_sku_en(struct mt7915_
- 	req.sku_enable = dev->dbg.sku_disable ? 0 : phy->sku_path_en;
- 	req.format_id = TX_POWER_LIMIT_PATH_ENABLE;
  
 -	return mt76_mcu_send_msg(&dev->mt76,
 -				 MCU_EXT_CMD(TX_POWER_FEATURE_CTRL), &req,
 -				 sizeof(req), true);
-+	ret = mt76_mcu_send_msg(&dev->mt76,
-+				MCU_EXT_CMD(TX_POWER_FEATURE_CTRL), &req,
-+				sizeof(req), true);
-+
-+	return ret ? ret : sku_ret;
++	return mt7915_mcu_set_sku_switch(phy, TX_POWER_LIMIT_ENABLE,
++					 phy->sku_limit_en);
  }
  
  int mt7915_mcu_set_ser(struct mt7915_dev *dev, u8 action, u8 set, u8 band)
@@ -353,29 +423,36 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  struct mt76_power_limits {
  	s8 cck[4];
  	s8 ofdm[8];
+@@ -1291,6 +1296,7 @@ struct mt76_power_limits {
+ 		s8 ofdm_bf[4];
+ 		s8 ru[16][15];
+ 		s8 ru_bf[16][15];
++		bool present;
+ 	} path;
+ };
+ 
 --- a/mt7915/init.c
 +++ b/mt7915/init.c
-@@ -337,7 +337,7 @@ static void __mt7915_init_txpower(struct
+@@ -337,7 +337,6 @@ static void __mt7915_init_txpower(struct
  		return;
  
  	phy->sku_limit_en = true;
 -	phy->sku_path_en = true;
-+	phy->sku_path_en = false;
  	np = mt76_find_power_limits_node(&dev->mt76);
  	for (i = 0; i < sband->n_channels; i++) {
  		struct ieee80211_channel *chan = &sband->channels[i];
-@@ -357,8 +357,8 @@ static void __mt7915_init_txpower(struct
+@@ -356,10 +355,6 @@ static void __mt7915_init_txpower(struct
+ 							  limits,
  							  target_power);
  
- 		/* MT7915N can not enable Backoff table without setting value in dts */
+-		/* MT7915N can not enable Backoff table without setting value in dts */
 -		if (!limits->path.ofdm[0])
 -			phy->sku_path_en = false;
-+		if (limits->path.ofdm[0])
-+			phy->sku_path_en = true;
- 
+-
  		target_power += path_delta;
  		target_power = DIV_ROUND_UP(target_power, 2);
-@@ -387,6 +387,32 @@ void mt7915_init_txpower(struct mt7915_p
+ 
+@@ -387,6 +382,32 @@ void mt7915_init_txpower(struct mt7915_p
  		__mt7915_init_txpower(phy, &phy->mt76->sband_6g.sband);
  }
  
@@ -408,7 +485,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static void
  mt7915_regd_notifier(struct wiphy *wiphy,
  		     struct regulatory_request *request)
-@@ -395,6 +421,13 @@ mt7915_regd_notifier(struct wiphy *wiphy
+@@ -395,6 +416,13 @@ mt7915_regd_notifier(struct wiphy *wiphy
  	struct mt7915_dev *dev = mt7915_hw_dev(hw);
  	struct mt76_phy *mphy = hw->priv;
  	struct mt7915_phy *phy = mphy->priv;
@@ -422,7 +499,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	mutex_lock(&dev->mt76.mutex);
  
-@@ -406,6 +439,9 @@ mt7915_regd_notifier(struct wiphy *wiphy
+@@ -406,6 +434,9 @@ mt7915_regd_notifier(struct wiphy *wiphy
  
  	mt7915_init_txpower(phy);
  

@@ -29,7 +29,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/eeprom.c
 +++ b/eeprom.c
-@@ -585,6 +585,60 @@ s8 mt76_get_rate_power_limits(struct mt7
+@@ -590,6 +590,60 @@ s8 mt76_get_rate_power_limits(struct mt7
  }
  EXPORT_SYMBOL_GPL(mt76_get_rate_power_limits);
  
@@ -92,7 +92,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  {
 --- a/mt76.h
 +++ b/mt76.h
-@@ -1300,6 +1300,11 @@ struct mt76_power_limits {
+@@ -1301,6 +1301,11 @@ struct mt76_power_limits {
  	} path;
  };
  
@@ -104,7 +104,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  struct mt76_ethtool_worker_info {
  	u64 *data;
  	int idx;
-@@ -2311,6 +2316,9 @@ s8 mt76_get_rate_power_limits(struct mt7
+@@ -2312,6 +2317,9 @@ s8 mt76_get_rate_power_limits(struct mt7
  			      struct ieee80211_channel *chan,
  			      struct mt76_power_limits *dest,
  			      s8 target_power);
@@ -116,7 +116,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  {
 --- a/mt7996/init.c
 +++ b/mt7996/init.c
-@@ -452,6 +452,82 @@ void mt7996_init_txpower(struct mt7996_p
+@@ -449,6 +449,82 @@ void mt7996_init_txpower(struct mt7996_p
  		__mt7996_init_txpower(phy, &phy->mt76->sband_6g.sband);
  }
  
@@ -199,7 +199,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static void
  mt7996_regd_notifier(struct wiphy *wiphy,
  		     struct regulatory_request *request)
-@@ -475,6 +551,7 @@ mt7996_regd_notifier(struct wiphy *wiphy
+@@ -472,6 +548,7 @@ mt7996_regd_notifier(struct wiphy *wiphy
  		if (dev->mt76.region == NL80211_DFS_UNSET)
  			mt7996_mcu_rdd_background_enable(phy, NULL);
  

@@ -4,11 +4,14 @@ Subject: [PATCH] wifi: mt76: mt7996: fix single SKU power limits
 
 In PSD countries the driver, not the firmware, compensates the OFDM
 limits with the full-bandwidth EHT limits of the channel width, and
-Canada joins the list of PSD countries. The path table is on only if
-the device tree has a path entry for a channel. Each SKU table upload
-takes the power that mac80211 configures, capped by the limit of the
-current channel. The power of the last channel would otherwise lower
-the cap of the next channel, for example after a scan.
+Canada joins the list of PSD countries. The driver decides the backoff
+flag for the current channel each time it uploads the SKU tables. If
+the device tree gives a path entry for the channel, the driver sends
+the path table and sets the flag. If not, it clears the flag, because
+the firmware takes a path entry of 0 as a limit of 0. Each SKU table
+upload takes the power that mac80211 configures, capped by the limit
+of the current channel. The power of the last channel would otherwise
+lower the cap of the next channel, for example after a scan.
 
 The mt7915 counterpart of this patch moves the 6 GHz LPI flags from
 the device to the phy. This patch converts the mt7996 users of the
@@ -23,14 +26,14 @@ channel while it updates the power limits.
 
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- mt7996/init.c   |    8 +++-
+ mt7996/init.c   |    5 +-
  mt7996/mac.c    |    2 -
  mt7996/main.c   |    9 +++--
- mt7996/mcu.c    |   39 ++++++++++++++++++-----
+ mt7996/mcu.c    |   53 +++++++++++++++++++++++++------
  mt7996/mt7996.h |    1 
- mt7996/vendor.c |   93 ++++++++++++++++++++++++++++----------------------------
+ mt7996/vendor.c |   93 ++++++++++++++++++++++++++++---------------------------
  mt7996/vendor.h |    2 -
- 7 files changed, 93 insertions(+), 61 deletions(-)
+ 7 files changed, 102 insertions(+), 63 deletions(-)
 
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
@@ -60,7 +63,11 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int mt7996_mcu_set_txpower_sku(struct mt7996_phy *phy,
  			       int txpower_setting)
  {
-@@ -7133,6 +7143,11 @@ int mt7996_mcu_set_txpower_sku(struct mt
+@@ -7130,9 +7140,15 @@ int mt7996_mcu_set_txpower_sku(struct mt
+ 	struct mt76_power_limits *la;
+ 	struct sk_buff *skb;
+ 	int i, ret, txpower_limit;
++	bool path_en;
  
  	if (txpower_setting == INT_MIN || txpower_setting > 127)
  		txpower_setting = 127;
@@ -72,7 +79,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	txpower_limit = mt7996_get_power_bound(phy, txpower_setting);
  
  	if (phy->sku_limit_en) {
-@@ -7148,6 +7163,9 @@ int mt7996_mcu_set_txpower_sku(struct mt
+@@ -7148,6 +7164,9 @@ int mt7996_mcu_set_txpower_sku(struct mt
  		return 0;
  	}
  
@@ -82,7 +89,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	skb = mt76_mcu_msg_alloc(&dev->mt76, NULL,
  				 sizeof(req) + MT7996_SKU_PATH_NUM);
  	if (!skb) {
-@@ -7158,11 +7176,12 @@ int mt7996_mcu_set_txpower_sku(struct mt
+@@ -7158,11 +7177,12 @@ int mt7996_mcu_set_txpower_sku(struct mt
  	skb_put_data(skb, &req, sizeof(req));
  	skb_put_data(skb, &la->cck, 4);
  
@@ -99,7 +106,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		switch (mphy->chandef.width) {
  		case NL80211_CHAN_WIDTH_20:
  			skb_put_data(skb, &la->eht[3], 8);
-@@ -7198,8 +7217,9 @@ int mt7996_mcu_set_txpower_sku(struct mt
+@@ -7198,8 +7218,9 @@ int mt7996_mcu_set_txpower_sku(struct mt
  
  	/* HE RU26, RU52, RU106, RU242, RU484, RU996, and RU2x996 */
  	skb_put_data(skb, &la->ru[0], 84);
@@ -111,7 +118,19 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	 */
  	skb_put_data(skb, &la->eht[0], 256);
  
-@@ -7229,7 +7249,7 @@ int mt7996_mcu_set_txpower_sku(struct mt
+@@ -7212,8 +7233,9 @@ int mt7996_mcu_set_txpower_sku(struct mt
+ 		goto out;
+ 
+ 	/* only set per-path power table when it's configured */
+-	if (!phy->sku_path_en)
+-		goto out;
++	path_en = la->path.present;
++	if (!path_en)
++		goto path_switch;
+ 
+ 	skb = mt76_mcu_msg_alloc(&dev->mt76, NULL,
+ 				 sizeof(req) + MT7996_SKU_PATH_NUM);
+@@ -7229,7 +7251,7 @@ int mt7996_mcu_set_txpower_sku(struct mt
  	/* FW would NOT compensate in the case of BF backoff table
  	 * driver needs to compensate for LPI PSD
  	 */
@@ -120,7 +139,22 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		switch (mphy->chandef.width) {
  		case NL80211_CHAN_WIDTH_20:
  			skb_put_data(skb, &la->path.ru[5], 5);
-@@ -7297,6 +7317,9 @@ int mt7996_mcu_set_lpi_psd(struct mt7996
+@@ -7271,6 +7293,14 @@ int mt7996_mcu_set_txpower_sku(struct mt
+ 
+ 	ret = mt76_mcu_skb_send_msg(&dev->mt76, skb,
+ 				    MCU_WM_UNI_CMD(TXPOWER), true);
++	if (ret)
++		goto out;
++
++path_switch:
++	ret = mt7996_mcu_set_tx_power_ctrl(phy, UNI_TXPOWER_BACKOFF_POWER_LIMIT_CTRL,
++					   dev->dbg.sku_disable ? 0 : path_en);
++	if (!ret)
++		phy->sku_path_en = path_en;
+ out:
+ 	kfree(la);
+ 	return ret;
+@@ -7297,6 +7327,9 @@ int mt7996_mcu_set_lpi_psd(struct mt7996
  		.psd_limit = enable ? mt7996_is_psd_country(dev->mt76.alpha2) : 0,
  	};
  
@@ -324,16 +358,15 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	NUM_MTK_VENDOR_ATTRS_TXPOWER_CTRL,
 --- a/mt7996/init.c
 +++ b/mt7996/init.c
-@@ -412,7 +412,7 @@ static void __mt7996_init_txpower(struct
+@@ -412,7 +412,6 @@ static void __mt7996_init_txpower(struct
  		return;
  
  	phy->sku_limit_en = true;
 -	phy->sku_path_en = true;
-+	phy->sku_path_en = false;
  	np = mt76_find_power_limits_node(&dev->mt76);
  	for (i = 0; i < sband->n_channels; i++) {
  		struct ieee80211_channel *chan = &sband->channels[i];
-@@ -422,8 +422,10 @@ static void __mt7996_init_txpower(struct
+@@ -422,8 +421,8 @@ static void __mt7996_init_txpower(struct
  		target_power = mt76_get_rate_power_limits(phy->mt76, chan,
  							  limits,
  							  target_power);
@@ -341,8 +374,6 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 -			phy->sku_path_en = false;
 +		phy->mt76->txpower_cur = max_t(int, phy->mt76->txpower_cur,
 +							  target_power);
-+		if (limits->path.ofdm[0])
-+			phy->sku_path_en = true;
  
  		target_power += path_delta;
  		target_power = DIV_ROUND_UP(target_power, 2);
