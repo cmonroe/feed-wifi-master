@@ -501,7 +501,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  out:
  	rcu_read_unlock();
  }
-@@ -3684,14 +3480,49 @@ void mt7996_mac_sta_rc_work(struct work_
+@@ -3698,14 +3494,49 @@ void mt7996_mac_sta_rc_work(struct work_
  	mutex_unlock(&dev->mt76.mutex);
  }
  
@@ -551,7 +551,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  
  	/* reset, reconfig and channel set queue this work without a test
  	 * of the radio state
-@@ -3699,18 +3530,30 @@ void mt7996_mac_work(struct work_struct
+@@ -3713,18 +3544,30 @@ void mt7996_mac_work(struct work_struct
  	if (!test_bit(MT76_STATE_RUNNING, &mphy->state))
  		return;
  
@@ -589,7 +589,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  		}
  
  		if (!phy->dev->recovery.restart &&
-@@ -3718,10 +3561,10 @@ void mt7996_mac_work(struct work_struct
+@@ -3732,10 +3575,10 @@ void mt7996_mac_work(struct work_struct
  			mt7996_mac_token_check(phy);
  	}
  
@@ -716,7 +716,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  static void mt7996_link_rate_ctrl_update(void *data,
  					 struct mt7996_sta_link *msta_link)
  {
-@@ -3653,6 +3735,7 @@ const struct ieee80211_ops mt7996_ops =
+@@ -3686,6 +3768,7 @@ const struct ieee80211_ops mt7996_ops =
  	.set_bitrate_mask = mt7996_set_bitrate_mask,
  	.set_coverage_class = mt7996_set_coverage_class,
  	.sta_statistics = mt7996_sta_statistics,

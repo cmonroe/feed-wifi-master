@@ -93,7 +93,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		mt7996_init_txpower(phy);
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -2544,6 +2544,12 @@ mt7996_mac_restart_state_reset(struct mt
+@@ -2562,6 +2562,12 @@ mt7996_mac_restart_state_reset(struct mt
  	dev->mld_idx_mask = 0;
  	dev->mld_remap_idx_mask = 0;
  
@@ -103,9 +103,9 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	mt7996_for_each_phy(dev, phy)
 +		phy->mt76->dfs_state = MT_DFS_STATE_UNKNOWN;
 +
- 	spin_lock_bh(&dev->wed_rro.lock);
- 	list_splice_init(&dev->wed_rro.poll_list, &list);
- 	spin_unlock_bh(&dev->wed_rro.lock);
+ 	mt7996_wed_rro_poll_list_free(dev);
+ }
+ 
 --- a/mt7996/main.c
 +++ b/mt7996/main.c
 @@ -3589,7 +3589,7 @@ mt7996_set_radar_background(struct ieee8

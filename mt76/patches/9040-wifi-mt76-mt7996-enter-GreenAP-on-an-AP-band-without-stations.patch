@@ -21,16 +21,16 @@ times out resets the chip.
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
  mt7996/mac.c         |   25 +++-
- mt7996/main.c        |  223 ++++++++++++++++++++++++++++++++++++++++-
+ mt7996/main.c        |  220 ++++++++++++++++++++++++++++++++++++++++-
  mt7996/mcu.c         |   25 ++++
  mt7996/mcu.h         |    1 
  mt7996/mt7996.h      |   22 ++++
  mt7996/mtk_debugfs.c |   47 ++++++++
- 6 files changed, 338 insertions(+), 5 deletions(-)
+ 6 files changed, 335 insertions(+), 5 deletions(-)
 
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -2686,6 +2686,13 @@ mt7996_mac_full_reset(struct mt7996_dev
+@@ -2693,6 +2693,13 @@ mt7996_mac_full_reset(struct mt7996_dev
  	mt76_abort_scan(&dev->mt76);
  
  	mutex_lock(&dev->mt76.mutex);
@@ -44,7 +44,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	memset(fail, 0, sizeof(*fail));
  	i = 0;
  	do {
-@@ -2742,6 +2749,8 @@ mt7996_mac_full_reset(struct mt7996_dev
+@@ -2749,6 +2756,8 @@ mt7996_mac_full_reset(struct mt7996_dev
  		mt7996_led_apply(&dev->phy);
  	}
  
@@ -53,7 +53,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mutex_unlock(&dev->mt76.mutex);
  
  	ieee80211_wake_queues(mt76_hw(dev));
-@@ -3206,12 +3215,15 @@ int mt7996_chip_power_on(struct mt7996_d
+@@ -3220,12 +3229,15 @@ int mt7996_chip_power_on(struct mt7996_d
  	ret = __mt7996_chip_power_on(dev);
  	WRITE_ONCE(dev->power.owner, NULL);
  
@@ -73,7 +73,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
  
  static bool
-@@ -3732,6 +3744,11 @@ void mt7996_mac_work(struct work_struct
+@@ -3746,6 +3758,11 @@ void mt7996_mac_work(struct work_struct
  		if (!phy->dev->recovery.restart &&
  		    mt76_token_check_due(&phy->dev->mt76))
  			mt7996_mac_token_check(phy);
@@ -387,13 +387,10 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  out:
  	mutex_unlock(&dev->mt76.mutex);
  
-@@ -3954,6 +4149,14 @@ mt7996_reconfig_complete(struct ieee8021
- 					     MT7996_WATCHDOG_TIME);
+@@ -3987,6 +4182,11 @@ mt7996_reconfig_complete(struct ieee8021
+ 		return;
  
- 	ieee80211_queue_delayed_work(hw, &dev->scs_work, HZ);
-+
-+	if (reconfig_type != IEEE80211_RECONFIG_TYPE_RESTART)
-+		return;
+ 	mt7996_ap_links_he_restore(hw);
 +
 +	mutex_lock(&dev->mt76.mutex);
 +	dev->green_ap_hold = false;
@@ -402,7 +399,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
  
  static int
-@@ -4009,6 +4212,24 @@ mt7996_event_callback(struct ieee80211_h
+@@ -4042,6 +4242,24 @@ mt7996_event_callback(struct ieee80211_h
  	}
  }
  
@@ -427,7 +424,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  const struct ieee80211_ops mt7996_ops = {
  	.add_chanctx = mt76_add_chanctx,
  	.remove_chanctx = mt76_remove_chanctx,
-@@ -4033,7 +4254,7 @@ const struct ieee80211_ops mt7996_ops =
+@@ -4066,7 +4284,7 @@ const struct ieee80211_ops mt7996_ops =
  	.ampdu_action = mt7996_ampdu_action,
  	.set_rts_threshold = mt7996_set_rts_threshold,
  	.wake_tx_queue = mt76_wake_tx_queue,
