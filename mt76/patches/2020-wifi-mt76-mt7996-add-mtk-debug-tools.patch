@@ -5658,7 +5658,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
 --- a/mt7996/mcu.h
 +++ b/mt7996/mcu.h
-@@ -1195,6 +1195,7 @@ struct tx_power_ctrl {
+@@ -1188,6 +1188,7 @@ struct tx_power_ctrl {
  		bool ate_mode_enable;
  		bool percentage_ctrl_enable;
  		bool bf_backoff_enable;
@@ -5666,7 +5666,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		u8 power_drop_level;
  	};
  	u8 band_idx;
-@@ -1208,6 +1209,7 @@ enum {
+@@ -1201,6 +1202,7 @@ enum {
  	UNI_TXPOWER_BACKOFF_POWER_LIMIT_CTRL = 3,
  	UNI_TXPOWER_POWER_LIMIT_TABLE_CTRL = 4,
  	UNI_TXPOWER_ATE_MODE_CTRL = 6,
@@ -5676,7 +5676,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  enum {
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
-@@ -4537,10 +4537,35 @@ int mt7996_mcu_fw_debug_set(struct mt799
+@@ -4531,10 +4531,35 @@ int mt7996_mcu_fw_debug_set(struct mt799
  		DEBUG_SPL,
  		DEBUG_RPT_RX,
  		DEBUG_RPT_RA = 68,
@@ -5713,7 +5713,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	if (type == MCU_FW_LOG_WA) {
  		ret = mt7996_mcu_fw_log_2_host(dev, MCU_FW_LOG_WA,
-@@ -4566,20 +4591,23 @@ int mt7996_mcu_fw_debug_set(struct mt799
+@@ -4560,20 +4585,23 @@ int mt7996_mcu_fw_debug_set(struct mt799
  	if (ret || (load && !en))
  		return ret;
  

@@ -19,14 +19,14 @@ Based on work by Benjamin Lin, StanleyYP Wang, and Shayne Chen
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
  mt76.h           |    2 
- mt7996/debugfs.c |  235 +++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ mt7996/debugfs.c |  232 +++++++++++++++++++++++++++++++++++++++++++++++++++++++
  mt7996/mac.c     |   26 +++++-
  mt7996/main.c    |    1 
- 4 files changed, 261 insertions(+), 3 deletions(-)
+ 4 files changed, 258 insertions(+), 3 deletions(-)
 
 --- a/mt76.h
 +++ b/mt76.h
-@@ -403,6 +403,8 @@ enum mt76_wcid_flags {
+@@ -401,6 +401,8 @@ enum mt76_wcid_flags {
  	MT_WCID_FLAG_4ADDR,
  	MT_WCID_FLAG_HDR_TRANS,
  	MT_WCID_FLAG_TDLS_PEER,
@@ -37,7 +37,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #define MT76_N_WCIDS 1088
 --- a/mt7996/debugfs.c
 +++ b/mt7996/debugfs.c
-@@ -1300,11 +1300,247 @@ static const struct file_operations fops
+@@ -1300,11 +1300,243 @@ static const struct file_operations fops
  	.llseek = default_llseek,
  };
  
@@ -257,10 +257,6 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	seq_printf(file, "\t\tByte Count: %llu\n", stats->rx_bytes);
 +	for (ac = IEEE80211_AC_VO; ac < IEEE80211_NUM_ACS; ++ac)
 +		seq_printf(file, "\t\t\t%s: %llu\n", ac_to_str(ac), stats->rx_bytes_per_ac[ac]);
-+	seq_printf(file, "\t\tMPDU Count: %u\n", stats->rx_mpdus);
-+	seq_printf(file, "\t\tMPDU FCS Errors: %u (PER: %u.%u%%)\n", stats->rx_fcs_err,
-+		   stats->rx_mpdus ? stats->rx_fcs_err * 1000 / stats->rx_mpdus / 10 : 0,
-+		   stats->rx_mpdus ? stats->rx_fcs_err * 1000 / stats->rx_mpdus % 10 : 0);
 +	seq_printf(file, "\t\tAirtime: %llu (unit: 1.024 us)\n", stats->rx_airtime);
 +
 +	seq_printf(file, "\tWCID flags:\n");

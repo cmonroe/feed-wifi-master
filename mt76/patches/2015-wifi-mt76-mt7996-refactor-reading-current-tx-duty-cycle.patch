@@ -90,7 +90,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  	&sensor_dev_attr_temp1_input.dev_attr.attr,
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
-@@ -1097,24 +1097,23 @@ mt7996_mcu_rx_all_sta_info_event(struct
+@@ -1091,24 +1091,23 @@ mt7996_mcu_rx_all_sta_info_event(struct
  }
  
  static void
@@ -123,7 +123,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  		return;
  
  	if (n->band_idx > MT_BAND2)
-@@ -1125,7 +1124,10 @@ mt7996_mcu_rx_thermal_notify(struct mt79
+@@ -1119,7 +1118,10 @@ mt7996_mcu_rx_thermal_notify(struct mt79
  		return;
  
  	phy = (struct mt7996_phy *)mphy->priv;
@@ -135,7 +135,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  }
  
  static void
-@@ -1151,9 +1153,6 @@ mt7996_mcu_rx_unsolicited_event(struct m
+@@ -1145,9 +1147,6 @@ mt7996_mcu_rx_unsolicited_event(struct m
  	case MCU_EVENT_EXT:
  		mt7996_mcu_rx_ext_event(dev, skb);
  		break;
@@ -145,7 +145,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  	default:
  		break;
  	}
-@@ -1343,6 +1342,9 @@ mt7996_mcu_uni_rx_unsolicited_event(stru
+@@ -1337,6 +1336,9 @@ mt7996_mcu_uni_rx_unsolicited_event(stru
  	case MCU_UNI_EVENT_WED_RRO:
  		mt7996_mcu_wed_rro_event(dev, skb);
  		break;
@@ -155,7 +155,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  	case MCU_UNI_EVENT_PS_SYNC:
  		mt7996_mcu_rx_ps_sync(dev, skb);
  		break;
-@@ -5717,12 +5719,14 @@ int mt7996_mcu_set_thermal_throttling(st
+@@ -5711,12 +5713,14 @@ int mt7996_mcu_set_thermal_throttling(st
  	for (level = 0; level < 4; level++) {
  		req.ctrl.duty.duty_level = level;
  		req.ctrl.duty.duty_cycle = state;
@@ -171,7 +171,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  	}
  
  	return 0;
-@@ -5768,6 +5772,29 @@ int mt7996_mcu_set_thermal_protect(struc
+@@ -5762,6 +5766,29 @@ int mt7996_mcu_set_thermal_protect(struc
  				 &req, sizeof(req), true);
  }
  
@@ -203,7 +203,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  	struct {
 --- a/mt7996/mcu.h
 +++ b/mt7996/mcu.h
-@@ -405,7 +405,7 @@ enum {
+@@ -398,7 +398,7 @@ enum {
  	UNI_PS_MULTI_CLIENT_INFO_BITMAP = 2,
  };
  
@@ -212,7 +212,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  	struct mt7996_mcu_rxd rxd;
  
  	u8 __rsv1[4];
-@@ -415,10 +415,9 @@ struct mt7996_mcu_thermal_notify {
+@@ -408,10 +408,9 @@ struct mt7996_mcu_thermal_notify {
  
  	u8 event_id;
  	u8 band_idx;
@@ -226,7 +226,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  } __packed;
  
  enum mt7996_chan_mib_offs {
-@@ -1181,6 +1180,7 @@ enum {
+@@ -1174,6 +1173,7 @@ enum {
  	UNI_CMD_THERMAL_PROTECT_ENABLE = 0x6,
  	UNI_CMD_THERMAL_PROTECT_DISABLE,
  	UNI_CMD_THERMAL_PROTECT_DUTY_CONFIG,

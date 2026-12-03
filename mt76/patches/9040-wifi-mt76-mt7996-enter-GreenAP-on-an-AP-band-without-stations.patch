@@ -73,7 +73,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
  
  static bool
-@@ -3746,6 +3758,11 @@ void mt7996_mac_work(struct work_struct
+@@ -3745,6 +3757,11 @@ void mt7996_mac_work(struct work_struct
  		if (!phy->dev->recovery.restart &&
  		    mt76_token_check_due(&phy->dev->mt76))
  			mt7996_mac_token_check(phy);
@@ -369,7 +369,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mutex_unlock(&dev->mt76.mutex);
  }
  
-@@ -3694,6 +3885,9 @@ mt7996_set_radar_background(struct ieee8
+@@ -3688,6 +3879,9 @@ mt7996_set_radar_background(struct ieee8
  			goto update_phy;
  	}
  
@@ -379,7 +379,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	ret = mt7996_mcu_rdd_background_enable(phy,
  					       ifem_chandef.chan ?
  					       &ifem_chandef : chandef);
-@@ -3704,6 +3898,7 @@ update_phy:
+@@ -3698,6 +3892,7 @@ update_phy:
  	dev->rdd2_phy = chandef ? phy : NULL;
  	if (chandef)
  		dev->rdd2_chandef = *chandef;
@@ -387,7 +387,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  out:
  	mutex_unlock(&dev->mt76.mutex);
  
-@@ -4042,6 +4237,11 @@ mt7996_reconfig_complete(struct ieee8021
+@@ -4036,6 +4231,11 @@ mt7996_reconfig_complete(struct ieee8021
  		return;
  
  	mt7996_ap_links_he_restore(hw);
@@ -399,7 +399,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
  
  static int
-@@ -4097,6 +4297,24 @@ mt7996_event_callback(struct ieee80211_h
+@@ -4091,6 +4291,24 @@ mt7996_event_callback(struct ieee80211_h
  	}
  }
  
@@ -424,7 +424,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  const struct ieee80211_ops mt7996_ops = {
  	.add_chanctx = mt76_add_chanctx,
  	.remove_chanctx = mt76_remove_chanctx,
-@@ -4121,7 +4339,7 @@ const struct ieee80211_ops mt7996_ops =
+@@ -4115,7 +4333,7 @@ const struct ieee80211_ops mt7996_ops =
  	.ampdu_action = mt7996_ampdu_action,
  	.set_rts_threshold = mt7996_set_rts_threshold,
  	.wake_tx_queue = mt76_wake_tx_queue,
@@ -453,7 +453,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	set_bit(MT76_STATE_MCU_RUNNING, &dev->mphy.state);
  	ret = mt7996_mcu_fw_debug_set(dev, MCU_FW_LOG_WM, true);
  	if (ret)
-@@ -6531,6 +6535,27 @@ int mt7996_mcu_set_radio_en(struct mt799
+@@ -6540,6 +6544,27 @@ int mt7996_mcu_set_radio_en(struct mt799
  				 &req, sizeof(req), true);
  }
  
@@ -483,7 +483,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	struct {
 --- a/mt7996/mcu.h
 +++ b/mt7996/mcu.h
-@@ -1147,6 +1147,7 @@ enum {
+@@ -1140,6 +1140,7 @@ enum {
  
  enum {
  	UNI_POWER_OFF,
@@ -493,7 +493,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  enum {
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -553,6 +553,11 @@ struct mt7996_phy {
+@@ -554,6 +554,11 @@ struct mt7996_phy {
  	bool sku_limit_en;
  	bool sku_path_en;
  
@@ -505,7 +505,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #ifdef CONFIG_MTK_VENDOR
  	bool sr_enable:1;
  	bool enhanced_sr_enable:1;
-@@ -628,6 +633,8 @@ struct mt7996_dev {
+@@ -629,6 +634,8 @@ struct mt7996_dev {
  		unsigned int retries;
  	} power;
  
@@ -514,7 +514,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	/* protects coredump data */
  	struct mutex dump_mutex;
  #ifdef CONFIG_DEV_COREDUMP
-@@ -958,6 +965,8 @@ int mt7996_txbf_init(struct mt7996_dev *
+@@ -959,6 +966,8 @@ int mt7996_txbf_init(struct mt7996_dev *
  void mt7996_reset(struct mt7996_dev *dev);
  void mt7996_mac_full_reset_queue(struct mt7996_dev *dev);
  int mt7996_run(struct mt7996_phy *phy);
@@ -523,7 +523,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int mt7996_mcu_init(struct mt7996_dev *dev);
  int mt7996_mcu_init_firmware(struct mt7996_dev *dev);
  int mt7996_mcu_twt_agrt_update(struct mt7996_dev *dev,
-@@ -1042,6 +1051,7 @@ int mt7996_mcu_set_pulse_th(struct mt799
+@@ -1043,6 +1052,7 @@ int mt7996_mcu_set_pulse_th(struct mt799
  int mt7996_mcu_set_radar_th(struct mt7996_dev *dev, int index,
  			    const struct mt7996_dfs_pattern *pattern);
  int mt7996_mcu_set_radio_en(struct mt7996_phy *phy, bool enable);
@@ -531,7 +531,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int mt7996_mcu_set_rts_thresh(struct mt7996_phy *phy, u32 val);
  int mt7996_mcu_set_protection(struct mt7996_phy *phy, struct mt7996_vif_link *link,
  			      u8 ht_mode, bool use_cts_prot);
-@@ -1112,6 +1122,18 @@ static inline bool mt7996_chip_is_fenced
+@@ -1113,6 +1123,18 @@ static inline bool mt7996_chip_is_fenced
  	       READ_ONCE(dev->power.owner) != current;
  }
  
