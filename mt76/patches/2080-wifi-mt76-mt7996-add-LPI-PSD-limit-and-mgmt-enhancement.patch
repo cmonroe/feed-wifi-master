@@ -4,7 +4,16 @@ Subject: [PATCH] wifi: mt76: mt7996: add LPI PSD limit and mgmt enhancement
 
 1. Add lpi psd limit for psd country and compensate power by fw.
 2. Add lpi mgmt enhancement mode that uses 1T to transmit mgmt
-   frames in 80 MHz.
+   frames in 80 MHz. The firmware reads the TXD of a beacon only
+   when it allocates the template buffer. The driver therefore
+   records the bandwidth of the stored TXD per link and disables the
+   template before an upload with a new bandwidth, except during a
+   CSA or color change countdown, which a disable ends. After a
+   failed replacement, the next upload replaces the template again.
+   A channel width change and a change of the option upload the
+   beacon, and a change of the option rewrites the beacon rate
+   entry, so that the beacon uses the configured rate when the
+   option is off.
 
 The SKU index of the vendor patch is not carried: it needs a sku-index
 match in the power limits node lookup, which the tree does not have.
@@ -12,18 +21,19 @@ The txpower vendor command ignores the SKU_IDX attribute, which keeps
 its number so that the attribute numbering of hostapd stays the same.
 
 Signed-off-by: Allen Ye <allen.ye@mediatek.com>
+Co-developed-by: Chad Monroe <chad@monroe.io>
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- mt76_connac3_mac.h   |   12 +++++
- mt7996/mac.c         |    5 ++
- mt7996/main.c        |    6 ++
- mt7996/mcu.c         |  122 +++++++++++++++++++++++++++++++++++++++++++++++----
+ mt76_connac3_mac.h   |   12 +++
+ mt7996/mac.c         |    5 +
+ mt7996/main.c        |   64 ++++++++++++++++++++
+ mt7996/mcu.c         |  156 ++++++++++++++++++++++++++++++++++++++++++++++-----
  mt7996/mcu.h         |    1
- mt7996/mt7996.h      |    3 -
+ mt7996/mt7996.h      |    5 +
  mt7996/mtk_debugfs.c |    1
- mt7996/vendor.c      |   91 ++++++++++++++++++++++++++++++++++++++
- mt7996/vendor.h      |   15 ++++++
- 9 files changed, 245 insertions(+), 11 deletions(-)
+ mt7996/vendor.c      |   89 +++++++++++++++++++++++++++++
+ mt7996/vendor.h      |   15 ++++
+ 9 files changed, 333 insertions(+), 15 deletions(-)
 
 --- a/mt76_connac3_mac.h
 +++ b/mt76_connac3_mac.h
@@ -82,7 +92,79 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		/* odd index for driver, even index for firmware */
  		idx = MT7996_BEACON_RATES_TBL + 2 * phy->mt76->band_idx;
  		if (phy->beacon_rate != rate)
-@@ -1335,7 +1339,7 @@ mt7996_link_info_changed(struct ieee8021
+@@ -1246,6 +1250,62 @@ mt7996_link_beacon_update(struct ieee802
+ 	mt7996_mcu_add_beacon(hw, vif, link_conf, true);
+ }
+ 
++static int
++mt7996_link_beacon_refresh(struct mt7996_phy *phy, struct ieee80211_vif *vif,
++			   struct ieee80211_bss_conf *link_conf,
++			   struct mt7996_vif_link *link)
++{
++	if (!link_conf->enable_beacon || link_conf->nontransmitted ||
++	    link_conf->csa_active || link_conf->color_change_active)
++		return 0;
++
++	link->mt76.beacon_rates_idx =
++		mt7996_get_rates_table(phy, link_conf, true, false);
++	return mt7996_mcu_add_beacon(phy->mt76->hw, vif, link_conf, true);
++}
++
++struct mt7996_beacon_refresh_iter_data {
++	struct mt7996_phy *phy;
++	int ret;
++};
++
++static void
++mt7996_vif_beacon_refresh(void *priv, u8 *mac, struct ieee80211_vif *vif)
++{
++	struct mt7996_beacon_refresh_iter_data *data = priv;
++	struct mt7996_phy *phy = data->phy;
++	struct ieee80211_bss_conf *link_conf;
++	unsigned int link_id;
++
++	for_each_vif_active_link(vif, link_conf, link_id) {
++		struct mt7996_vif_link *link;
++		int ret;
++
++		link = mt7996_vif_link(phy->dev, vif, link_id);
++		if (!link || mt7996_vif_link_phy(link) != phy)
++			continue;
++
++		ret = mt7996_link_beacon_refresh(phy, vif, link_conf, link);
++		if (!data->ret)
++			data->ret = ret;
++	}
++}
++
++int mt7996_phy_beacon_refresh(struct mt7996_phy *phy)
++{
++	struct mt7996_beacon_refresh_iter_data data = {
++		.phy = phy,
++	};
++
++	/* the rate entry also holds the spatial extension index */
++	phy->beacon_rate = -1;
++	ieee80211_iterate_active_interfaces(phy->mt76->hw,
++					    IEEE80211_IFACE_ITER_NORMAL,
++					    mt7996_vif_beacon_refresh, &data);
++
++	return data.ret;
++}
++
+ static void
+ mt7996_link_info_changed(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
+ 			 struct ieee80211_bss_conf *info, u64 changed)
+@@ -1323,6 +1383,8 @@ mt7996_link_info_changed(struct ieee8021
+ 			mt7996_get_rates_table(phy, info, true, false);
+ 
+ 		mt7996_link_beacon_update(hw, vif, info, link, phy);
++	} else if (changed & BSS_CHANGED_BANDWIDTH) {
++		mt7996_link_beacon_refresh(phy, vif, info, link);
+ 	}
+ 
+ 	if (changed & (BSS_CHANGED_UNSOL_BCAST_PROBE_RESP |
+@@ -1335,7 +1397,7 @@ mt7996_link_info_changed(struct ieee8021
  	if (changed & BSS_CHANGED_TXPOWER &&
  	    info->txpower != phy->txpower) {
  		phy->txpower = info->txpower;
@@ -93,7 +175,61 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  out:
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
-@@ -6598,7 +6598,7 @@ int mt7996_mcu_set_fixed_rate_table(stru
+@@ -4046,7 +4046,9 @@ int mt7996_mcu_add_beacon(struct ieee802
+ 	struct sk_buff *skb, *rskb;
+ 	struct tlv *tlv;
+ 	struct bss_bcn_content_tlv *bcn;
+-	int len, extra_len = 0, ret;
++	int len, extra_len = 0, ret = 0;
++	bool txd_renew = false;
++	u8 txd_bw;
+ 
+ 	if (link_conf->nontransmitted)
+ 		return 0;
+@@ -4097,12 +4099,39 @@ int mt7996_mcu_add_beacon(struct ieee802
+ 	if (link_conf->bssid_indicator)
+ 		mt7996_mcu_beacon_mbss(rskb, skb, bcn, &offs);
+ 	mt7996_mcu_beacon_cntdwn(rskb, skb, &offs, link_conf->csa_active);
++
++	/* The firmware reads the TXD only when it allocates the template
++	 * buffer, and a disable also ends a running countdown.
++	 */
++	txd_bw = FIELD_GET(MT_TXD6_BW,
++			   get_unaligned_le32((__le32 *)(bcn + 1) + 6));
++	txd_renew = txd_bw != link->bcn_txd_bw &&
++		    !link_conf->csa_active && !link_conf->color_change_active;
++	if (txd_renew)
++		ret = mt7996_mcu_add_beacon(hw, vif, link_conf, false);
+ out:
+ 	dev_kfree_skb(skb);
+-	ret = mt76_mcu_skb_send_msg(&dev->mt76, rskb,
+-				    MCU_WMWA_UNI_CMD(BSS_INFO_UPDATE) |
+-				    MT7996_MCU_CMD_BCN_TEMPLATE, true);
++	if (ret) {
++		dev_kfree_skb(rskb);
++	} else {
++		ret = mt76_mcu_skb_send_msg(&dev->mt76, rskb,
++					    MCU_WMWA_UNI_CMD(BSS_INFO_UPDATE) |
++					    MT7996_MCU_CMD_BCN_TEMPLATE, true);
++	}
+ 	link->csa_bcn_uploaded = !ret && enabled && link_conf->csa_active;
++	/* the next upload allocates the template again, at any bandwidth */
++	if (!ret && !enabled)
++		link->bcn_txd_bw = -1;
++	if (!txd_renew)
++		return ret;
++
++	if (ret) {
++		dev_warn(dev->mt76.dev,
++			 "beacon template replacement failed: %d\n", ret);
++		link->bcn_txd_bw = -1;
++	} else {
++		link->bcn_txd_bw = txd_bw;
++	}
+ 
+ 	return ret;
+ }
+@@ -6598,7 +6627,7 @@ int mt7996_mcu_set_fixed_rate_table(stru
  
  	if (beacon) {
  		req.spe_idx_sel = SPE_IXD_SELECT_TXD;
@@ -102,7 +238,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		phy->beacon_rate = rate_idx;
  	} else {
  		req.spe_idx_sel = SPE_IXD_SELECT_BMC_WTBL;
-@@ -7078,6 +7078,22 @@ mt7996_update_max_txpower_cur(struct mt7
+@@ -7078,6 +7107,22 @@ mt7996_update_max_txpower_cur(struct mt7
  		mphy->txpower_cur = e2p_power_limit;
  }
  
@@ -125,7 +261,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static s8 mt7996_get_power_bound(struct mt7996_phy *phy, s8 txpower)
  {
         struct mt76_phy *mphy = phy->mt76;
-@@ -7089,7 +7105,8 @@ static s8 mt7996_get_power_bound(struct
+@@ -7089,7 +7134,8 @@ static s8 mt7996_get_power_bound(struct
         return txpower;
  }
  
@@ -135,7 +271,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  {
  #define TX_POWER_LIMIT_TABLE_RATE	0
  #define TX_POWER_LIMIT_TABLE_PATH	1
-@@ -7114,10 +7131,9 @@ int mt7996_mcu_set_txpower_sku(struct mt
+@@ -7114,10 +7160,9 @@ int mt7996_mcu_set_txpower_sku(struct mt
  	struct sk_buff *skb;
  	int i, ret, txpower_limit;
  
@@ -149,7 +285,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	if (phy->sku_limit_en) {
  		la = kzalloc(sizeof(*la), GFP_KERNEL);
-@@ -7140,7 +7156,37 @@ int mt7996_mcu_set_txpower_sku(struct mt
+@@ -7140,7 +7185,37 @@ int mt7996_mcu_set_txpower_sku(struct mt
  	}
  
  	skb_put_data(skb, &req, sizeof(req));
@@ -188,7 +324,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	skb_put_data(skb, &la->mcs[0], 8); /* HT20 */
  	skb_put_data(skb, &la->mcs[1], 9); /* HT40 */
  
-@@ -7179,8 +7225,41 @@ int mt7996_mcu_set_txpower_sku(struct mt
+@@ -7179,8 +7254,41 @@ int mt7996_mcu_set_txpower_sku(struct mt
  
  	skb_put_data(skb, &req, sizeof(req));
  	skb_put_data(skb, &la->path.cck, 5);
@@ -232,7 +368,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	for (i = 0; i < 32; i++) {
  		bool bf = i % 2;
-@@ -7197,6 +7276,31 @@ out:
+@@ -7197,6 +7305,31 @@ out:
  	return ret;
  }
  
@@ -276,7 +412,23 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -1028,7 +1028,8 @@ int mt7996_mcu_get_temperature(struct mt
+@@ -384,6 +384,7 @@ struct mt7996_vif_link {
+ 	u8 bmc_bssid[ETH_ALEN];
+ 	bool bmc_sta_added;
+ 	bool csa_bcn_uploaded;
++	u8 bcn_txd_bw;
+ };
+ 
+ struct mt7996_vif_link_info {
+@@ -989,6 +990,7 @@ int mt7996_mcu_add_rate_ctrl(struct mt79
+ 			     struct ieee80211_vif *vif, u8 link_id,
+ 			     bool changed);
+ int mt7996_set_channel(struct mt76_phy *mphy);
++int mt7996_phy_beacon_refresh(struct mt7996_phy *phy);
+ int mt7996_mcu_set_chan_info(struct mt7996_phy *phy, u16 tag);
+ int mt7996_mcu_set_punct(struct mt7996_phy *phy);
+ int mt7996_mcu_set_tx(struct mt7996_dev *dev, struct ieee80211_vif *vif,
+@@ -1028,7 +1030,8 @@ int mt7996_mcu_get_temperature(struct mt
  int mt7996_mcu_set_thermal_throttling(struct mt7996_phy *phy, u8 state);
  int mt7996_mcu_set_thermal_protect(struct mt7996_phy *phy, bool enable);
  int mt7996_mcu_set_thermal_info_query(struct mt7996_phy *phy);
@@ -313,7 +465,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static const struct nla_policy
  edcca_dump_policy[NUM_MTK_VENDOR_ATTRS_EDCCA_DUMP] = {
  	[MTK_VENDOR_ATTR_EDCCA_DUMP_MODE] = { .type = NLA_U8 },
-@@ -178,6 +186,78 @@ mt7996_vendor_edcca_ctrl_dump(struct wip
+@@ -178,6 +186,76 @@ mt7996_vendor_edcca_ctrl_dump(struct wip
  	return EDCCA_MAX_BW_NUM;
  }
  
@@ -322,7 +474,6 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +				      const void *data,
 +				      int data_len)
 +{
-+#define FR_RATE_IDX_OFDM_6M 0x004b
 +	struct mt7996_phy *phy;
 +	struct mt76_phy *mphy;
 +	struct ieee80211_vif *vif = wdev_to_ieee80211_vif(wdev);
@@ -330,7 +481,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	struct mt7996_vif_link *mconf;
 +	struct nlattr *tb[NUM_MTK_VENDOR_ATTRS_TXPOWER_CTRL];
 +	int err, current_txpower, delta;
-+	u8 val, link_id = 0, idx;
++	u8 val, link_id = 0;
 +	s8 new_power_limit = 127;
 +
 +	err = nla_parse(tb, MTK_VENDOR_ATTR_TXPOWER_CTRL_MAX, data, data_len,
@@ -372,9 +523,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	    tb[MTK_VENDOR_ATTR_TXPOWER_CTRL_LPI_BCN_ENHANCE]) {
 +		val = nla_get_u8(tb[MTK_VENDOR_ATTR_TXPOWER_CTRL_LPI_BCN_ENHANCE]);
 +		mphy->dev->lpi_bcn_enhance = val;
-+		idx = MT7996_BEACON_RATES_TBL + 2 * phy->mt76->band_idx;
 +
-+		err = mt7996_mcu_set_fixed_rate_table(phy, idx, FR_RATE_IDX_OFDM_6M, true);
++		err = mt7996_phy_beacon_refresh(phy);
 +		if (err)
 +			return err;
 +	}
@@ -392,7 +542,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static const struct wiphy_vendor_command mt7996_vendor_commands[] = {
  	{
  		.info = {
-@@ -202,6 +282,17 @@ static const struct wiphy_vendor_command
+@@ -202,6 +280,17 @@ static const struct wiphy_vendor_command
  		.policy = edcca_ctrl_policy,
  		.maxattr = MTK_VENDOR_ATTR_EDCCA_CTRL_MAX,
  	},

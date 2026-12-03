@@ -136,7 +136,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	for (i = 0; i < MT7996_MAX_RADIOS; i++) {
  		struct mt7996_phy *phy = dev->radio_phy[i];
  
-@@ -1945,6 +1948,8 @@ mt7996_mac_sta_add_links(struct mt7996_d
+@@ -2003,6 +2006,8 @@ mt7996_mac_sta_add_links(struct mt7996_d
  	unsigned int link_id;
  	int err = 0;
  
@@ -147,7 +147,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		struct mt7996_sta_link *msta_link;
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -645,6 +645,12 @@ struct mt7996_dev {
+@@ -646,6 +646,12 @@ struct mt7996_dev {
  		bool stopped;
  	} rf_power;
  
@@ -160,7 +160,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	/* protects coredump data */
  	struct mutex dump_mutex;
  #ifdef CONFIG_DEV_COREDUMP
-@@ -940,6 +946,11 @@ void mt7996_rro_hw_init(struct mt7996_de
+@@ -941,6 +947,11 @@ void mt7996_rro_hw_init(struct mt7996_de
  void mt7996_wfsys_reset(struct mt7996_dev *dev);
  void mt7996_afe_init(struct mt7996_dev *dev);
  int mt7996_pci_chip_reset(struct mt7996_dev *dev);
@@ -172,7 +172,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  irqreturn_t mt7996_irq_handler(int irq, void *dev_instance);
  u64 __mt7996_get_tsf(struct ieee80211_hw *hw, struct mt7996_vif_link *link);
  int mt7996_register_device(struct mt7996_dev *dev);
-@@ -975,6 +986,7 @@ void mt7996_mac_full_reset_queue(struct
+@@ -976,6 +987,7 @@ void mt7996_mac_full_reset_queue(struct
  int mt7996_run(struct mt7996_phy *phy);
  int mt7996_green_ap_update(struct mt7996_phy *phy);
  void mt7996_green_ap_update_all(struct mt7996_dev *dev);

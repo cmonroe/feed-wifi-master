@@ -179,7 +179,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	/* each upload of the CSA beacon restarts the firmware countdown */
  	if (link->csa_bcn_uploaded)
  		return;
-@@ -1354,9 +1387,21 @@ mt7996_pre_channel_switch(struct ieee802
+@@ -1412,9 +1445,21 @@ mt7996_pre_channel_switch(struct ieee802
  	struct mt7996_dev *dev = mt7996_hw_dev(hw);
  	struct cfg80211_chan_def *c = &ch_switch->chandef, *rdd2_chandef;
  	struct mt7996_phy *phy = mt7996_band_phy(dev, c->chan->band);
@@ -201,7 +201,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (phy != dev->rdd2_phy)
  		goto out;
  
-@@ -1406,10 +1451,34 @@ mt7996_post_channel_switch(struct ieee80
+@@ -1464,10 +1509,34 @@ mt7996_post_channel_switch(struct ieee80
  out:
  	mutex_unlock(&dev->mt76.mutex);
  
@@ -239,7 +239,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
  
  static void
-@@ -3974,6 +4043,7 @@ const struct ieee80211_ops mt7996_ops =
+@@ -4032,6 +4101,7 @@ const struct ieee80211_ops mt7996_ops =
  	.get_txpower = mt7996_get_txpower,
  	.pre_channel_switch = mt7996_pre_channel_switch,
  	.post_channel_switch = mt7996_post_channel_switch,
@@ -249,17 +249,17 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	.get_et_sset_count = mt7996_get_et_sset_count,
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -386,6 +386,9 @@ struct mt7996_vif_link {
- 	u8 bmc_bssid[ETH_ALEN];
+@@ -387,6 +387,9 @@ struct mt7996_vif_link {
  	bool bmc_sta_added;
  	bool csa_bcn_uploaded;
+ 	u8 bcn_txd_bw;
 +
 +	bool csa_block_tx;
 +	bool csa_quiet;
  };
  
  struct mt7996_vif_link_info {
-@@ -540,6 +543,7 @@ struct mt7996_phy {
+@@ -541,6 +544,7 @@ struct mt7996_phy {
  	bool rdd_tx_paused;
  	bool offchan_bcn_stopped;
  	bool fw_offchannel;

@@ -514,7 +514,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	mutex_unlock(&dev->mt76.mutex);
  
-@@ -3830,9 +3839,15 @@ mt7996_set_radar_background(struct ieee8
+@@ -3888,9 +3897,15 @@ mt7996_set_radar_background(struct ieee8
  			goto update_phy;
  	}
  
@@ -531,7 +531,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	ret = mt7996_mcu_rdd_background_enable(phy,
  					       ifem_chandef.chan ?
  					       &ifem_chandef : chandef);
-@@ -3844,6 +3859,7 @@ update_phy:
+@@ -3902,6 +3917,7 @@ update_phy:
  	if (chandef)
  		dev->rdd2_chandef = *chandef;
  	mt7996_green_ap_update_all(dev);
@@ -549,7 +549,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #define MT7996_MAX_INTERFACES		19	/* per-band */
  #define MT7996_MAX_WMM_SETS		4
  #define MT7996_WTBL_BMC_SIZE		(is_mt7996(&dev->mt76) ? 64 : 32)
-@@ -634,6 +635,16 @@ struct mt7996_dev {
+@@ -635,6 +636,16 @@ struct mt7996_dev {
  
  	bool green_ap_hold;
  
@@ -566,7 +566,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	/* protects coredump data */
  	struct mutex dump_mutex;
  #ifdef CONFIG_DEV_COREDUMP
-@@ -964,6 +975,13 @@ void mt7996_mac_full_reset_queue(struct
+@@ -965,6 +976,13 @@ void mt7996_mac_full_reset_queue(struct
  int mt7996_run(struct mt7996_phy *phy);
  int mt7996_green_ap_update(struct mt7996_phy *phy);
  void mt7996_green_ap_update_all(struct mt7996_dev *dev);
@@ -684,7 +684,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  MODULE_DEVICE_TABLE(pci, mt7996_pci_device_table);
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
-@@ -5099,7 +5099,13 @@ int mt7996_mcu_rdd_background_enable(str
+@@ -5128,7 +5128,13 @@ int mt7996_mcu_rdd_background_enable(str
  		break;
  	}
  

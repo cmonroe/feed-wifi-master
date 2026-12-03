@@ -295,7 +295,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	for (flag = 0; flag < NUM_MT76_WCID_FLAGS; flag++) {
 --- a/mt7996/main.c
 +++ b/mt7996/main.c
-@@ -2862,11 +2862,15 @@ static void mt7996_link_sta_statistics(s
+@@ -2920,11 +2920,15 @@ static void mt7996_link_sta_statistics(s
  	link_sinfo->fcs_err_count = stats->rx_fcs_err;
  	link_sinfo->filled |= BIT_ULL(NL80211_STA_INFO_FCS_ERROR_COUNT);
  
@@ -368,7 +368,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			}
  			break;
  		case UNI_ALL_STA_RX_MPDU_COUNT:
-@@ -5834,6 +5843,7 @@ int mt7996_mcu_get_chan_mib_info(struct
+@@ -5863,6 +5872,7 @@ int mt7996_mcu_get_chan_mib_info(struct
  	struct mt7996_dev *dev = phy->dev;
  	struct mt7996_mcu_mib *res;
  	struct sk_buff *skb;
@@ -376,7 +376,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	int i, ret;
  
  	for (i = 0; i < IDX_NUM; i++) {
-@@ -5861,16 +5871,20 @@ int mt7996_mcu_get_chan_mib_info(struct
+@@ -5890,16 +5900,20 @@ int mt7996_mcu_get_chan_mib_info(struct
  		goto out;
  
  #define __res_u64(s) le64_to_cpu(res[s].data)
@@ -418,7 +418,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #define MT7996_RESET_TIMEOUT		(30 * HZ)
  #define MT7996_CHIP_POWER_OFF_DELAY	(30 * HZ)
  #define MT7996_CHIP_POWER_OFF_BOOT_DELAY	(120 * HZ)
-@@ -522,6 +524,7 @@ struct mt7996_phy {
+@@ -523,6 +525,7 @@ struct mt7996_phy {
  
  	struct mt76_mib_stats mib;
  	struct mt76_channel_state state_ts;
