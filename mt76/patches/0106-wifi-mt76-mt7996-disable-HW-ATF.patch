@@ -13,13 +13,19 @@ Since da2c90d2167d ("wifi: mt76: mt7996: send the STA_REC before the
 per-station VoW setup") the rejection no longer blocks association,
 but the driver does not log it, the station keeps no airtime weight,
 and an MLO link that comes back before the station is authorized
-still fails on it. Send no VOW command until the firmware accepts
-per-station commands after a band restart.
+still fails on it. Send no VOW DRR command. The firmware starts with
+airtime fairness on and gives each station the same default quantum
+levels, so switch airtime fairness off with the band level feature
+control at init and after a full reset, and report it as off only
+after the firmware accepts that command.
 
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- mt7996/mcu.c |    8 ++++++++
- 1 file changed, 8 insertions(+)
+ mt7996/debugfs.c |    6 +++---
+ mt7996/init.c    |    4 +++-
+ mt7996/mcu.c     |    8 ++++++--
+ mt7996/mt7996.h  |    2 +-
+ 4 files changed, 13 insertions(+), 7 deletions(-)
 
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
@@ -35,13 +41,70 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	switch (id) {
  	case VOW_DRR_CTRL_STA_ALL:
  		val |= FIELD_PREP(VOW_DRR_STA_BSS_GRP_MASK,
-@@ -2994,6 +2999,9 @@ int mt7996_mcu_set_vow_feature_ctrl(stru
- 		.bwc_enable_per_grp = cpu_to_le16(0xffff),
- 	};
+@@ -2937,9 +2942,8 @@ int mt7996_mcu_set_vow_drr_ctrl(struct m
+ 				 sizeof(req), true);
+ }
  
-+	/* HW ATF disabled, see mt7996_mcu_set_vow_drr_ctrl() */
-+	return 0;
+-int mt7996_mcu_set_vow_feature_ctrl(struct mt7996_phy *phy)
++int mt7996_mcu_set_vow_feature_ctrl(struct mt7996_phy *phy, bool atf_en)
+ {
+-	bool atf_en = phy->dev->vow_atf_en;
+ 	u16 apply, ctrl;
+ 	u32 atf_ctrl, sch_ctrl;
+ 	struct {
+--- a/mt7996/init.c
++++ b/mt7996/init.c
+@@ -696,13 +696,15 @@ int mt7996_txbf_init(struct mt7996_dev *
+ 
+ void mt7996_vow_init(struct mt7996_phy *phy)
+ {
++	/* the firmware starts with airtime fairness on */
+ 	phy->dev->vow_atf_en = true;
+ 
+ 	mt7996_mcu_set_vow_drr_ctrl(phy->dev, phy->mt76->band_idx, NULL, NULL,
+ 				    VOW_DRR_CTRL_AIRTIME_DEFICIT_BOUND, 0);
+ 	mt7996_mcu_set_vow_drr_ctrl(phy->dev, phy->mt76->band_idx, NULL, NULL,
+ 				    VOW_DRR_CTRL_AIRTIME_QUANTUM_ALL, 0);
+-	mt7996_mcu_set_vow_feature_ctrl(phy);
++	if (!mt7996_mcu_set_vow_feature_ctrl(phy, false))
++		phy->dev->vow_atf_en = false;
+ }
+ 
+ static int mt7996_register_phy(struct mt7996_dev *dev, enum mt76_band_id band)
+--- a/mt7996/debugfs.c
++++ b/mt7996/debugfs.c
+@@ -1006,8 +1006,6 @@ static int mt7996_vow_atf_set(void *data
+ 	struct mt7996_phy *phy;
+ 	int ret;
+ 
+-	dev->vow_atf_en = !!val;
+-
+ 	mt7996_for_each_phy(dev, phy) {
+ 		ret = mt7996_mcu_set_vow_drr_ctrl(dev, phy->mt76->band_idx, NULL,
+ 						  NULL,
+@@ -1015,11 +1013,13 @@ static int mt7996_vow_atf_set(void *data
+ 		if (ret)
+ 			return ret;
+ 
+-		ret = mt7996_mcu_set_vow_feature_ctrl(phy);
++		ret = mt7996_mcu_set_vow_feature_ctrl(phy, !!val);
+ 		if (ret)
+ 			return ret;
+ 	}
+ 
++	dev->vow_atf_en = !!val;
 +
- 	/* apply every field this command configures */
- 	apply = VOW_FEATURE_APPLY_REFILL_PERIOD | VOW_FEATURE_BAND1_SEARCH_RULE |
- 		VOW_FEATURE_BAND0_SEARCH_RULE | VOW_FEATURE_WATF_EN |
+ 	return 0;
+ }
+ 
+--- a/mt7996/mt7996.h
++++ b/mt7996/mt7996.h
+@@ -899,7 +899,7 @@ int mt7996_mcu_set_txbf(struct mt7996_de
+ int mt7996_mcu_set_vow_drr_ctrl(struct mt7996_dev *dev, u8 band_idx,
+ 				struct mt76_wcid *wcid, struct mt76_vif_link *mvif,
+ 				enum vow_drr_ctrl_id id, u16 weight);
+-int mt7996_mcu_set_vow_feature_ctrl(struct mt7996_phy *phy);
++int mt7996_mcu_set_vow_feature_ctrl(struct mt7996_phy *phy, bool atf_en);
+ void mt7996_vow_init(struct mt7996_phy *phy);
+ int mt7996_mcu_set_fcc5_lpn(struct mt7996_dev *dev, int val);
+ int mt7996_mcu_set_pulse_th(struct mt7996_dev *dev,

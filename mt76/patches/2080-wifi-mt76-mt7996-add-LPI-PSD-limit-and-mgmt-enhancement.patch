@@ -175,7 +175,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  out:
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
-@@ -4046,7 +4046,9 @@ int mt7996_mcu_add_beacon(struct ieee802
+@@ -4042,7 +4042,9 @@ int mt7996_mcu_add_beacon(struct ieee802
  	struct sk_buff *skb, *rskb;
  	struct tlv *tlv;
  	struct bss_bcn_content_tlv *bcn;
@@ -186,7 +186,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	if (link_conf->nontransmitted)
  		return 0;
-@@ -4097,12 +4099,39 @@ int mt7996_mcu_add_beacon(struct ieee802
+@@ -4093,12 +4095,39 @@ int mt7996_mcu_add_beacon(struct ieee802
  	if (link_conf->bssid_indicator)
  		mt7996_mcu_beacon_mbss(rskb, skb, bcn, &offs);
  	mt7996_mcu_beacon_cntdwn(rskb, skb, &offs, link_conf->csa_active);
@@ -229,7 +229,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	return ret;
  }
-@@ -6598,7 +6627,7 @@ int mt7996_mcu_set_fixed_rate_table(stru
+@@ -6594,7 +6623,7 @@ int mt7996_mcu_set_fixed_rate_table(stru
  
  	if (beacon) {
  		req.spe_idx_sel = SPE_IXD_SELECT_TXD;
@@ -238,7 +238,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		phy->beacon_rate = rate_idx;
  	} else {
  		req.spe_idx_sel = SPE_IXD_SELECT_BMC_WTBL;
-@@ -7078,6 +7107,22 @@ mt7996_update_max_txpower_cur(struct mt7
+@@ -7074,6 +7103,22 @@ mt7996_update_max_txpower_cur(struct mt7
  		mphy->txpower_cur = e2p_power_limit;
  }
  
@@ -261,7 +261,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static s8 mt7996_get_power_bound(struct mt7996_phy *phy, s8 txpower)
  {
         struct mt76_phy *mphy = phy->mt76;
-@@ -7089,7 +7134,8 @@ static s8 mt7996_get_power_bound(struct
+@@ -7085,7 +7130,8 @@ static s8 mt7996_get_power_bound(struct
         return txpower;
  }
  
@@ -271,7 +271,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  {
  #define TX_POWER_LIMIT_TABLE_RATE	0
  #define TX_POWER_LIMIT_TABLE_PATH	1
-@@ -7114,10 +7160,9 @@ int mt7996_mcu_set_txpower_sku(struct mt
+@@ -7110,10 +7156,9 @@ int mt7996_mcu_set_txpower_sku(struct mt
  	struct sk_buff *skb;
  	int i, ret, txpower_limit;
  
@@ -285,7 +285,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	if (phy->sku_limit_en) {
  		la = kzalloc(sizeof(*la), GFP_KERNEL);
-@@ -7140,7 +7185,37 @@ int mt7996_mcu_set_txpower_sku(struct mt
+@@ -7136,7 +7181,37 @@ int mt7996_mcu_set_txpower_sku(struct mt
  	}
  
  	skb_put_data(skb, &req, sizeof(req));
@@ -324,7 +324,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	skb_put_data(skb, &la->mcs[0], 8); /* HT20 */
  	skb_put_data(skb, &la->mcs[1], 9); /* HT40 */
  
-@@ -7179,8 +7254,41 @@ int mt7996_mcu_set_txpower_sku(struct mt
+@@ -7175,8 +7250,41 @@ int mt7996_mcu_set_txpower_sku(struct mt
  
  	skb_put_data(skb, &req, sizeof(req));
  	skb_put_data(skb, &la->path.cck, 5);
@@ -368,7 +368,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	for (i = 0; i < 32; i++) {
  		bool bf = i % 2;
-@@ -7197,6 +7305,31 @@ out:
+@@ -7193,6 +7301,31 @@ out:
  	return ret;
  }
  
@@ -440,7 +440,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int mt7996_mcu_rdd_cmd(struct mt7996_dev *dev, int cmd, u8 rdd_idx, u8 val);
 --- a/mt7996/mtk_debugfs.c
 +++ b/mt7996/mtk_debugfs.c
-@@ -2895,6 +2895,7 @@ int mt7996_mtk_init_debugfs(struct mt799
+@@ -2894,6 +2894,7 @@ int mt7996_mtk_init_debugfs(struct mt799
  				    mt7996_wtbl_read);
  
  	debugfs_create_u8("sku_disable", 0600, dir, &dev->dbg.sku_disable);

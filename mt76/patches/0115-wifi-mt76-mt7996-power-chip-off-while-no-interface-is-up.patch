@@ -260,7 +260,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
  
  static void
-@@ -812,6 +850,12 @@ static void mt7996_init_work(struct work
+@@ -814,6 +852,12 @@ static void mt7996_init_work(struct work
  	mt7996_mac_init(dev);
  	mt7996_txbf_init(dev);
  	mt7996_mcu_set_dup_wtbl(dev);
@@ -273,7 +273,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
  
  void mt7996_wfsys_reset(struct mt7996_dev *dev)
-@@ -1811,6 +1855,7 @@ int mt7996_register_device(struct mt7996
+@@ -1813,6 +1857,7 @@ int mt7996_register_device(struct mt7996
  	init_waitqueue_head(&dev->reset_wait);
  	INIT_WORK(&dev->reset_work, mt7996_mac_reset_work);
  	INIT_WORK(&dev->dump_work, mt7996_mac_dump_work);
@@ -281,7 +281,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mutex_init(&dev->dump_mutex);
  
  	ret = mt7996_init_hardware(dev);
-@@ -1859,6 +1904,7 @@ int mt7996_register_device(struct mt7996
+@@ -1861,6 +1906,7 @@ int mt7996_register_device(struct mt7996
  
  error:
  	cancel_work_sync(&dev->init_work);
@@ -289,7 +289,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	return ret;
  }
-@@ -1881,6 +1927,7 @@ void mt7996_unregister_device(struct mt7
+@@ -1883,6 +1929,7 @@ void mt7996_unregister_device(struct mt7
  	mt7996_unregister_thermal(&dev->phy);
  	mt7996_coredump_unregister(dev);
  	mt76_unregister_device(&dev->mt76);
@@ -670,7 +670,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (cmd == MCU_CMD(FW_SCATTER))
  		qid = MT_MCUQ_FWDL;
  	else if (test_bit(MT76_STATE_MCU_RUNNING, &dev->mphy.state) && mt7996_has_wa(dev))
-@@ -4466,6 +4485,17 @@ int mt7996_mcu_power_off(struct mt7996_d
+@@ -4462,6 +4481,17 @@ int mt7996_mcu_power_off(struct mt7996_d
  	return 0;
  }
  

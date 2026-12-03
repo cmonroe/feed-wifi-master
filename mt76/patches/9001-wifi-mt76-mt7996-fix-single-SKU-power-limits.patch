@@ -37,7 +37,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
-@@ -7109,7 +7109,7 @@ mt7996_update_max_txpower_cur(struct mt7
+@@ -7105,7 +7105,7 @@ mt7996_update_max_txpower_cur(struct mt7
  
  static bool mt7996_is_psd_country(char *country)
  {
@@ -46,7 +46,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	int i;
  
  	if (strlen(country) != 2)
-@@ -7134,6 +7134,16 @@ static s8 mt7996_get_power_bound(struct
+@@ -7130,6 +7130,16 @@ static s8 mt7996_get_power_bound(struct
         return txpower;
  }
  
@@ -63,7 +63,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int mt7996_mcu_set_txpower_sku(struct mt7996_phy *phy,
  			       int txpower_setting)
  {
-@@ -7159,9 +7169,15 @@ int mt7996_mcu_set_txpower_sku(struct mt
+@@ -7155,9 +7165,15 @@ int mt7996_mcu_set_txpower_sku(struct mt
  	struct mt76_power_limits *la;
  	struct sk_buff *skb;
  	int i, ret, txpower_limit;
@@ -79,7 +79,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	txpower_limit = mt7996_get_power_bound(phy, txpower_setting);
  
  	if (phy->sku_limit_en) {
-@@ -7177,6 +7193,9 @@ int mt7996_mcu_set_txpower_sku(struct mt
+@@ -7173,6 +7189,9 @@ int mt7996_mcu_set_txpower_sku(struct mt
  		return 0;
  	}
  
@@ -89,7 +89,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	skb = mt76_mcu_msg_alloc(&dev->mt76, NULL,
  				 sizeof(req) + MT7996_SKU_PATH_NUM);
  	if (!skb) {
-@@ -7187,11 +7206,12 @@ int mt7996_mcu_set_txpower_sku(struct mt
+@@ -7183,11 +7202,12 @@ int mt7996_mcu_set_txpower_sku(struct mt
  	skb_put_data(skb, &req, sizeof(req));
  	skb_put_data(skb, &la->cck, 4);
  
@@ -106,7 +106,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		switch (mphy->chandef.width) {
  		case NL80211_CHAN_WIDTH_20:
  			skb_put_data(skb, &la->eht[3], 8);
-@@ -7227,8 +7247,9 @@ int mt7996_mcu_set_txpower_sku(struct mt
+@@ -7223,8 +7243,9 @@ int mt7996_mcu_set_txpower_sku(struct mt
  
  	/* HE RU26, RU52, RU106, RU242, RU484, RU996, and RU2x996 */
  	skb_put_data(skb, &la->ru[0], 84);
@@ -118,7 +118,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	 */
  	skb_put_data(skb, &la->eht[0], 256);
  
-@@ -7241,8 +7262,9 @@ int mt7996_mcu_set_txpower_sku(struct mt
+@@ -7237,8 +7258,9 @@ int mt7996_mcu_set_txpower_sku(struct mt
  		goto out;
  
  	/* only set per-path power table when it's configured */
@@ -130,7 +130,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	skb = mt76_mcu_msg_alloc(&dev->mt76, NULL,
  				 sizeof(req) + MT7996_SKU_PATH_NUM);
-@@ -7258,7 +7280,7 @@ int mt7996_mcu_set_txpower_sku(struct mt
+@@ -7254,7 +7276,7 @@ int mt7996_mcu_set_txpower_sku(struct mt
  	/* FW would NOT compensate in the case of BF backoff table
  	 * driver needs to compensate for LPI PSD
  	 */
@@ -139,7 +139,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		switch (mphy->chandef.width) {
  		case NL80211_CHAN_WIDTH_20:
  			skb_put_data(skb, &la->path.ru[5], 5);
-@@ -7300,6 +7322,14 @@ int mt7996_mcu_set_txpower_sku(struct mt
+@@ -7296,6 +7318,14 @@ int mt7996_mcu_set_txpower_sku(struct mt
  
  	ret = mt76_mcu_skb_send_msg(&dev->mt76, skb,
  				    MCU_WM_UNI_CMD(TXPOWER), true);
@@ -154,7 +154,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  out:
  	kfree(la);
  	return ret;
-@@ -7326,6 +7356,9 @@ int mt7996_mcu_set_lpi_psd(struct mt7996
+@@ -7322,6 +7352,9 @@ int mt7996_mcu_set_lpi_psd(struct mt7996
  		.psd_limit = enable ? mt7996_is_psd_country(dev->mt76.alpha2) : 0,
  	};
  
@@ -167,7 +167,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 --- a/mt7996/main.c
 +++ b/mt7996/main.c
 @@ -51,6 +51,9 @@ int mt7996_run(struct mt7996_phy *phy)
- 	phy->sr_enable = true;
+ 	phy->sr_enable = false;
  	phy->enhanced_sr_enable = true;
  
 +	dev_info(dev->mt76.dev, "%s: band = %d, sku enable = %d, path enable = %d\n", __func__, phy->mt76->band_idx,

@@ -3,7 +3,11 @@ Date: Mon, 10 Jul 2023 11:47:29 +0800
 Subject: [PATCH] wifi: mt76: mt7996: add spatial reuse debug commands
 
 This commit adds the following debug commands in debugfs:
-1. sr_enable: enable/disable spatial reuse feature. Default is on.
+1. sr_enable: enable/disable spatial reuse feature. Each write goes
+to the firmware. A read gives the last value written or the value
+that the firmware reports; it starts at off when the radio starts.
+The OBSS PD setup of an AP also switches the feature, and a read
+does not show that.
 2. sr_enhanced_enable: enable/disable enhanced spatial reuse feature.
 Default is on. This feature is mtk proprietary feature.
 3. sr_stats: Check the Spatial reuse tx statistics.
@@ -16,10 +20,10 @@ environment can SR Tx or not.
  mt7996/main.c        |    6 ++
  mt7996/mcu.c         |    5 +
  mt7996/mt7996.h      |    7 ++
- mt7996/mtk_debugfs.c |   89 ++++++++++++++++++++++++++++++++++
+ mt7996/mtk_debugfs.c |   88 ++++++++++++++++++++++++++++++++++
  mt7996/mtk_mcu.c     |  131 +++++++++++++++++++++++++++++++++++++++++++++++++++
  mt7996/mtk_mcu.h     |   56 +++++++++++++++++++++
- 7 files changed, 295 insertions(+)
+ 7 files changed, 294 insertions(+)
 
 --- a/mt76_connac_mcu.h
 +++ b/mt76_connac_mcu.h
@@ -47,7 +51,7 @@ environment can SR Tx or not.
  		goto disable_radio;
  
  #ifdef CONFIG_MTK_DEBUG
-+	phy->sr_enable = true;
++	phy->sr_enable = false;
 +	phy->enhanced_sr_enable = true;
 +
  	ret = mt7996_mcu_set_tx_power_ctrl(phy, UNI_TXPOWER_SKU_POWER_LIMIT_CTRL,
@@ -92,7 +96,7 @@ environment can SR Tx or not.
  int mt7996_mcu_apply_group_cal(struct mt7996_dev *dev);
 --- a/mt7996/mtk_debugfs.c
 +++ b/mt7996/mtk_debugfs.c
-@@ -2750,6 +2750,83 @@ static int mt7996_show_eeprom_mode(struc
+@@ -2750,6 +2750,82 @@ static int mt7996_show_eeprom_mode(struc
  	return 0;
  }
  
@@ -112,12 +116,11 @@ environment can SR Tx or not.
 +	struct mt7996_phy *phy = data;
 +	int ret;
 +
-+	if (!!val == phy->sr_enable)
-+		return 0;
-+
 +	ret = mt7996_mcu_set_sr_enable(phy, UNI_CMD_SR_CFG_SR_ENABLE, val, true);
 +	if (ret)
 +		return ret;
++
++	phy->sr_enable = !!val;
 +
 +	return mt7996_mcu_set_sr_enable(phy, UNI_CMD_SR_CFG_SR_ENABLE, 0, false);
 +}
@@ -176,7 +179,7 @@ environment can SR Tx or not.
  int mt7996_mtk_init_debugfs(struct mt7996_dev *dev, struct dentry *dir)
  {
  	struct ieee80211_hw *hw = mt76_hw(dev);
-@@ -2837,6 +2914,18 @@ int mt7996_mtk_init_debugfs(struct mt799
+@@ -2837,6 +2913,18 @@ int mt7996_mtk_init_debugfs(struct mt799
  
  		snprintf(buf, sizeof(buf), "txpower_path%d", i);
  		debugfs_create_file(buf, 0600, dir, phy, &mt7996_txpower_path_fops);

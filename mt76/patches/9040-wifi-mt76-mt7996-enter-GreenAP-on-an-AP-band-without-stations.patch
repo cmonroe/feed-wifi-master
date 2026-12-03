@@ -435,7 +435,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	.cancel_remain_on_channel = mt76_cancel_remain_on_channel,
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
-@@ -4710,6 +4710,7 @@ mt7996_mcu_init_rx_airtime(struct mt7996
+@@ -4706,6 +4706,7 @@ mt7996_mcu_init_rx_airtime(struct mt7996
  
  int mt7996_mcu_init_firmware(struct mt7996_dev *dev)
  {
@@ -443,7 +443,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	int ret;
  
  	/* force firmware operation mode into normal state,
-@@ -4731,6 +4732,9 @@ int mt7996_mcu_init_firmware(struct mt79
+@@ -4727,6 +4728,9 @@ int mt7996_mcu_init_firmware(struct mt79
  	if (ret)
  		return ret;
  
@@ -453,7 +453,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	set_bit(MT76_STATE_MCU_RUNNING, &dev->mphy.state);
  	ret = mt7996_mcu_fw_debug_set(dev, MCU_FW_LOG_WM, true);
  	if (ret)
-@@ -6535,6 +6539,27 @@ int mt7996_mcu_set_radio_en(struct mt799
+@@ -6531,6 +6535,27 @@ int mt7996_mcu_set_radio_en(struct mt799
  				 &req, sizeof(req), true);
  }
  
@@ -552,7 +552,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	return min(MT7996_MAX_INTERFACES * (1 + mt7996_band_valid(dev, MT_BAND1) +
 --- a/mt7996/mtk_debugfs.c
 +++ b/mt7996/mtk_debugfs.c
-@@ -2843,6 +2843,47 @@ mt7996_sr_scene_cond_show(struct seq_fil
+@@ -2842,6 +2842,47 @@ mt7996_sr_scene_cond_show(struct seq_fil
  }
  DEFINE_SHOW_ATTRIBUTE(mt7996_sr_scene_cond);
  
@@ -600,7 +600,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int mt7996_mtk_init_debugfs(struct mt7996_dev *dev, struct dentry *dir)
  {
  	struct ieee80211_hw *hw = mt76_hw(dev);
-@@ -2943,6 +2984,12 @@ int mt7996_mtk_init_debugfs(struct mt799
+@@ -2942,6 +2983,12 @@ int mt7996_mtk_init_debugfs(struct mt799
  
  		snprintf(buf, sizeof(buf), "sr_scene_cond%d", i);
  		debugfs_create_file(buf, 0400, dir, phy, &mt7996_sr_scene_cond_fops);

@@ -38,7 +38,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7996/init.c
 +++ b/mt7996/init.c
-@@ -1534,6 +1534,361 @@ int mt7996_global_wcid_init(struct mt799
+@@ -1536,6 +1536,361 @@ int mt7996_global_wcid_init(struct mt799
  	return 0;
  }
  
@@ -400,7 +400,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  void mt7996_afe_init(struct mt7996_dev *dev)
  {
  	if (!is_mt7992(&dev->mt76))
-@@ -1577,6 +1932,10 @@ static int mt7996_init_hardware(struct m
+@@ -1579,6 +1934,10 @@ static int mt7996_init_hardware(struct m
  	if (ret)
  		return ret;
  
@@ -411,7 +411,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	ret = mt7996_eeprom_init(dev);
  	if (ret < 0)
  		return ret;
-@@ -2118,6 +2477,10 @@ void mt7996_unregister_device(struct mt7
+@@ -2120,6 +2479,10 @@ void mt7996_unregister_device(struct mt7
  	 * debugfs, which happens after this point
  	 */
  	disable_delayed_work_sync(&dev->scs_work);
@@ -599,7 +599,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		mt7996_mcu_rf_regval(dev, MT_ADIE_CHIP_ID(adie_idx), &regval, false);
  		adie_chip_id = FIELD_GET(MT_ADIE_CHIP_ID_MASK, regval);
  		adie_chip_ver = FIELD_GET(MT_ADIE_VERSION_MASK, regval);
-@@ -2884,6 +2883,34 @@ mt7996_green_ap_active_get(void *data, u
+@@ -2883,6 +2882,34 @@ mt7996_green_ap_active_get(void *data, u
  DEFINE_DEBUGFS_ATTRIBUTE(fops_green_ap_active, mt7996_green_ap_active_get,
  			 NULL, "%lld\n");
  
@@ -634,7 +634,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int mt7996_mtk_init_debugfs(struct mt7996_dev *dev, struct dentry *dir)
  {
  	struct ieee80211_hw *hw = mt76_hw(dev);
-@@ -2953,6 +2980,8 @@ int mt7996_mtk_init_debugfs(struct mt799
+@@ -2952,6 +2979,8 @@ int mt7996_mtk_init_debugfs(struct mt799
  
  	debugfs_create_u8("sku_disable", 0600, dir, &dev->dbg.sku_disable);
  	debugfs_create_bool("mgmt_pwr_enhance", 0600, dir, &dev->mt76.mgmt_pwr_enhance);
@@ -684,7 +684,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  MODULE_DEVICE_TABLE(pci, mt7996_pci_device_table);
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
-@@ -5128,7 +5128,13 @@ int mt7996_mcu_rdd_background_enable(str
+@@ -5124,7 +5124,13 @@ int mt7996_mcu_rdd_background_enable(str
  		break;
  	}
  

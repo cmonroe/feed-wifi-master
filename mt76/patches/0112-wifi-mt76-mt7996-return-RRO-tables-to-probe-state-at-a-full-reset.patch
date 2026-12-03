@@ -24,7 +24,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7996/init.c
 +++ b/mt7996/init.c
-@@ -970,10 +970,51 @@ void mt7996_rro_hw_init(struct mt7996_de
+@@ -972,10 +972,51 @@ void mt7996_rro_hw_init(struct mt7996_de
  		MT_RRO_HOST_INT_ENA_HOST_RRO_DONE_ENA);
  }
  
@@ -77,7 +77,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	void *ptr;
  	int i;
  
-@@ -994,8 +1035,6 @@ static int mt7996_wed_rro_init(struct mt
+@@ -996,8 +1037,6 @@ static int mt7996_wed_rro_init(struct mt
  	}
  
  	for (i = 0; i < ARRAY_SIZE(dev->wed_rro.addr_elem); i++) {
@@ -86,7 +86,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		ptr = dmam_alloc_coherent(dev->mt76.dma_dev,
  				MT7996_RRO_WINDOW_MAX_SIZE * sizeof(*addr),
  				&dev->wed_rro.addr_elem[i].phy_addr,
-@@ -1004,14 +1043,6 @@ static int mt7996_wed_rro_init(struct mt
+@@ -1006,14 +1045,6 @@ static int mt7996_wed_rro_init(struct mt
  			return -ENOMEM;
  
  		dev->wed_rro.addr_elem[i].ptr = ptr;
@@ -101,7 +101,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  		if (is_mt7996(&dev->mt76) &&
  		    mt76_npu_device_active(&dev->mt76))
-@@ -1039,9 +1070,6 @@ static int mt7996_wed_rro_init(struct mt
+@@ -1041,9 +1072,6 @@ static int mt7996_wed_rro_init(struct mt
  			return -ENOMEM;
  
  		dev->wed_rro.msdu_pg[i].ptr = ptr;
@@ -111,7 +111,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  
  	if (!mtk_wed_device_active(&dev->mt76.mmio.wed) &&
-@@ -1073,16 +1101,12 @@ static int mt7996_wed_rro_init(struct mt
+@@ -1075,16 +1103,12 @@ static int mt7996_wed_rro_init(struct mt
  		return -ENOMEM;
  
  	dev->wed_rro.session.ptr = ptr;

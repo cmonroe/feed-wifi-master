@@ -34,7 +34,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7996/init.c
 +++ b/mt7996/init.c
-@@ -2477,6 +2477,7 @@ void mt7996_unregister_device(struct mt7
+@@ -2479,6 +2479,7 @@ void mt7996_unregister_device(struct mt7
  	 * debugfs, which happens after this point
  	 */
  	disable_delayed_work_sync(&dev->scs_work);
@@ -42,7 +42,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	/* each band stop of the teardown below sets bits while the switch
  	 * is on, and the MCU answers only until the NAPI disable
  	 */
-@@ -2497,8 +2498,11 @@ void mt7996_unregister_device(struct mt7
+@@ -2499,8 +2500,11 @@ void mt7996_unregister_device(struct mt7
  	/* the cleanup writes ring registers outside the register fence; the
  	 * reset work is cancelled, so no later reset takes the link down
  	 */
@@ -182,7 +182,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int mt7996_rf_power_band_start(struct mt7996_phy *phy);
 --- a/mt7996/mtk_debugfs.c
 +++ b/mt7996/mtk_debugfs.c
-@@ -2911,6 +2911,78 @@ mt7996_rf_band_power_save_set(void *data
+@@ -2910,6 +2910,78 @@ mt7996_rf_band_power_save_set(void *data
  DEFINE_DEBUGFS_ATTRIBUTE(fops_rf_band_power_save, mt7996_rf_band_power_save_get,
  			 mt7996_rf_band_power_save_set, "%lld\n");
  
@@ -261,7 +261,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int mt7996_mtk_init_debugfs(struct mt7996_dev *dev, struct dentry *dir)
  {
  	struct ieee80211_hw *hw = mt76_hw(dev);
-@@ -2982,6 +3054,9 @@ int mt7996_mtk_init_debugfs(struct mt799
+@@ -2981,6 +3053,9 @@ int mt7996_mtk_init_debugfs(struct mt799
  	debugfs_create_bool("mgmt_pwr_enhance", 0600, dir, &dev->mt76.mgmt_pwr_enhance);
  	debugfs_create_file("rf_band_power_save", 0600, dir, dev,
  			    &fops_rf_band_power_save);

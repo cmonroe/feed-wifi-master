@@ -26,7 +26,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7996/init.c
 +++ b/mt7996/init.c
-@@ -2089,6 +2089,10 @@ void mt7996_unregister_device(struct mt7
+@@ -2091,6 +2091,10 @@ void mt7996_unregister_device(struct mt7
  	cancel_work_sync(&dev->rc_work);
  	mt7996_for_each_phy(dev, phy)
  		cancel_delayed_work_sync(&phy->mt76->mac_work);
@@ -72,7 +72,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
-@@ -7023,10 +7023,17 @@ void mt7996_mcu_scs_sta_poll(struct work
+@@ -7019,10 +7019,17 @@ void mt7996_mcu_scs_sta_poll(struct work
  		    !phy->scs_ctrl.scs_enable)
  			continue;
  
@@ -91,7 +91,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		if (mt7996_mcu_set_scs_stats(phy))
  			dev_err(dev->mt76.dev, "Failed to send scs mcu cmd\n");
  		phy->scs_ctrl.sta_min_rssi = 0;
-@@ -7058,7 +7065,8 @@ int mt7996_mcu_set_carrier_sense(struct
+@@ -7054,7 +7061,8 @@ int mt7996_mcu_set_carrier_sense(struct
  
  	phy->scs_ctrl.scs_enable = enable;
  

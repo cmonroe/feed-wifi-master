@@ -5,7 +5,8 @@ Subject: [PATCH] wifi: mt76: mt7915: improve MCU command timeout diagnostics
 On MCU command timeout, decode the command and extension IDs,
 distinguish the first failure from follow-on failures and report
 the last command that still succeeded, so the log shows what the
-MCU was doing when it wedged. The two tracking fields live in
+MCU was doing when it wedged. A command counts as succeeded only
+when its own answer arrives. The two tracking fields live in
 struct mt76_dev but are only used by mt7915.
 
 Signed-off-by: Chad Monroe <chad@monroe.io>
@@ -38,19 +39,9 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  		spin_lock_bh(&dev->mt76.lock);
  		if (dev->recovery.hw_init_done &&
-@@ -194,9 +205,22 @@ mt7915_mcu_parse_response(struct mt76_de
- 	if (cmd != MCU_CMD(PATCH_SEM_CONTROL) && skb->len < sizeof(*rxd))
+@@ -195,8 +206,12 @@ mt7915_mcu_parse_response(struct mt76_de
  		return -EINVAL;
  
-+	mdev->last_successful_mcu_cmd = cmd;
-+
-+	if (mdev->first_failed_mcu_cmd) {
-+		dev_err(mdev->dev, "MCU: First success after failure: Message %08x (cid %lx ext_cid: %lx seq %d)\n",
-+			cmd, FIELD_GET(__MCU_CMD_FIELD_ID, cmd),
-+			FIELD_GET(__MCU_CMD_FIELD_EXT_ID, cmd), seq);
-+		mdev->first_failed_mcu_cmd = 0;
-+	}
-+
  	rxd = (struct mt76_connac2_mcu_rxd *)skb->data;
 -	if (seq != rxd->seq)
 +	if (seq != rxd->seq) {
@@ -62,6 +53,22 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	if (cmd == MCU_CMD(PATCH_SEM_CONTROL)) {
  		skb_pull(skb, sizeof(*rxd) - 4);
+@@ -211,6 +226,15 @@ mt7915_mcu_parse_response(struct mt76_de
+ 		skb_pull(skb, sizeof(struct mt76_connac2_mcu_rxd));
+ 	}
+ 
++	mdev->last_successful_mcu_cmd = cmd;
++
++	if (mdev->first_failed_mcu_cmd) {
++		dev_err(mdev->dev, "MCU: First success after failure: Message %08x (cid %lx ext_cid: %lx seq %d)\n",
++			cmd, FIELD_GET(__MCU_CMD_FIELD_ID, cmd),
++			FIELD_GET(__MCU_CMD_FIELD_EXT_ID, cmd), seq);
++		mdev->first_failed_mcu_cmd = 0;
++	}
++
+ 	return ret;
+ }
+ 
 --- a/mt76.h
 +++ b/mt76.h
 @@ -1087,6 +1087,9 @@ struct mt76_dev {
