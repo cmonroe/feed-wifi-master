@@ -81,7 +81,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  	unsigned long ampdu_state;
  
  	u16 idx;
-@@ -1545,6 +1558,22 @@ static inline int mt76_decr(int val, int
+@@ -1546,6 +1559,22 @@ static inline int mt76_decr(int val, int
  
  u8 mt76_ac_to_hwq(u8 ac);
  
@@ -506,7 +506,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  out:
  	rcu_read_unlock();
  }
-@@ -3687,14 +3483,49 @@ void mt7996_mac_sta_rc_work(struct work_
+@@ -3744,14 +3540,49 @@ void mt7996_mac_sta_rc_work(struct work_
  	mutex_unlock(&dev->mt76.mutex);
  }
  
@@ -556,7 +556,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  
  	/* reset, reconfig and channel set queue this work without a test
  	 * of the radio state
-@@ -3702,18 +3533,29 @@ void mt7996_mac_work(struct work_struct
+@@ -3759,18 +3590,29 @@ void mt7996_mac_work(struct work_struct
  	if (!test_bit(MT76_STATE_RUNNING, &mphy->state))
  		return;
  
@@ -593,7 +593,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  		}
  
  		if (!phy->dev->recovery.restart &&
-@@ -3721,10 +3563,10 @@ void mt7996_mac_work(struct work_struct
+@@ -3778,10 +3620,10 @@ void mt7996_mac_work(struct work_struct
  			mt7996_mac_token_check(phy);
  	}
  
@@ -1325,7 +1325,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  	unsigned long changed;
  
  	struct mt76_connac_sta_key_conf bip;
-@@ -969,7 +980,9 @@ void mt7996_mcu_rx_event(struct mt7996_d
+@@ -971,7 +982,9 @@ void mt7996_mcu_rx_event(struct mt7996_d
  int mt7996_mcu_power_off(struct mt7996_dev *dev);
  int mt7996_mcu_driver_own(struct mt7996_dev *dev);
  void mt7996_mcu_exit(struct mt7996_dev *dev);
@@ -1336,7 +1336,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  int mt7996_mcu_wed_rro_reset_sessions(struct mt7996_dev *dev, u16 id);
  int mt7996_mcu_set_sniffer_mode(struct mt7996_phy *phy, bool enabled);
  int mt7996_mcu_set_dup_wtbl(struct mt7996_dev *dev);
-@@ -1081,8 +1094,6 @@ static inline bool mt7996_has_ext_eeprom
+@@ -1083,8 +1096,6 @@ static inline bool mt7996_has_ext_eeprom
  void mt7996_mac_init(struct mt7996_dev *dev);
  u32 mt7996_mac_wtbl_lmac_addr(struct mt7996_dev *dev, u16 wcid, u8 dw);
  bool mt7996_mac_wtbl_update(struct mt7996_dev *dev, int idx, u32 mask);

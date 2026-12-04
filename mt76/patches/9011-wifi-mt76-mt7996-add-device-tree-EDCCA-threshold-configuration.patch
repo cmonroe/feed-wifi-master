@@ -38,7 +38,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/eeprom.c
 +++ b/eeprom.c
-@@ -590,6 +590,62 @@ s8 mt76_get_rate_power_limits(struct mt7
+@@ -591,6 +591,62 @@ s8 mt76_get_rate_power_limits(struct mt7
  }
  EXPORT_SYMBOL_GPL(mt76_get_rate_power_limits);
  
@@ -115,7 +115,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  struct mt76_ethtool_worker_info {
  	u64 *data;
  	int idx;
-@@ -2320,6 +2325,9 @@ s8 mt76_get_rate_power_limits(struct mt7
+@@ -2321,6 +2326,9 @@ s8 mt76_get_rate_power_limits(struct mt7
  			      struct ieee80211_channel *chan,
  			      struct mt76_power_limits *dest,
  			      s8 target_power);
@@ -262,7 +262,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		phy->mt76->sband_2g.sband.ht_cap.cap |=
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -2446,8 +2446,10 @@ __mt7996_mac_restart_hw(struct mt7996_de
+@@ -2503,8 +2503,10 @@ __mt7996_mac_restart_hw(struct mt7996_de
  		return ret;
  
  	mt7996_mac_init(dev);
@@ -328,7 +328,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	struct mt7996_scs_ctrl scs_ctrl;
  };
-@@ -935,6 +937,9 @@ void mt7996_dma_start(struct mt7996_dev
+@@ -937,6 +939,9 @@ void mt7996_dma_start(struct mt7996_dev
  int mt7996_init_tx_queues(struct mt7996_phy *phy, int idx,
  			  int n_desc, int ring_base, struct mtk_wed_device *wed);
  void mt7996_init_txpower(struct mt7996_phy *phy);
@@ -338,7 +338,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  void mt7996_led_apply(struct mt7996_phy *phy);
  int mt7996_txbf_init(struct mt7996_dev *dev);
  void mt7996_reset(struct mt7996_dev *dev);
-@@ -1268,6 +1273,7 @@ void mt7996_vendor_register(struct mt799
+@@ -1271,6 +1276,7 @@ void mt7996_vendor_register(struct mt799
  #endif
  
  int mt7996_mcu_edcca_enable(struct mt7996_phy *phy, bool enable);

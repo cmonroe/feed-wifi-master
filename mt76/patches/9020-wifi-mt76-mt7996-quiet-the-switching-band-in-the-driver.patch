@@ -38,7 +38,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	wiphy->txq_memory_limit = 32 << 20; /* 32 MiB */
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -2557,6 +2557,8 @@ mt7996_mac_restart_state_reset(struct mt
+@@ -2614,6 +2614,8 @@ mt7996_mac_restart_state_reset(struct mt
  		phy->omac_mask = 0;
  		phy->rxfilter |= MT_WF_RFCR_DROP_OTHER_UC;
  		phy->beacon_rate = -1;
@@ -47,7 +47,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  	dev->mld_idx_mask = 0;
  	dev->mld_remap_idx_mask = 0;
-@@ -2597,10 +2599,14 @@ static void
+@@ -2654,10 +2656,14 @@ static void
  mt7996_mac_reset_vif_iter(void *data, u8 *mac, struct ieee80211_vif *vif)
  {
  	struct mt76_vif_link *mlink = (struct mt76_vif_link *)vif->drv_priv;
@@ -62,7 +62,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	/* the reloaded firmware has no BSS for this link until mac80211
  	 * assigns the channel context again, so nothing may resolve a phy
  	 * through it and send BSS commands before that
-@@ -3735,6 +3741,21 @@ static int mt7996_dfs_start_radar_detect
+@@ -3792,6 +3798,21 @@ static int mt7996_dfs_start_radar_detect
  	return err;
  }
  
@@ -84,7 +84,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int mt7996_dfs_init_radar_detector(struct mt7996_phy *phy)
  {
  	struct mt7996_dev *dev = phy->dev;
-@@ -3758,7 +3779,7 @@ int mt7996_dfs_init_radar_detector(struc
+@@ -3815,7 +3836,7 @@ int mt7996_dfs_init_radar_detector(struc
  		if (err < 0)
  			return err;
  
@@ -93,7 +93,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  
  	if (dfs_state == MT_DFS_STATE_CAC)
-@@ -3766,11 +3787,11 @@ int mt7996_dfs_init_radar_detector(struc
+@@ -3823,11 +3844,11 @@ int mt7996_dfs_init_radar_detector(struc
  
  	err = mt7996_mcu_rdd_cmd(dev, RDD_CAC_END, rdd_idx, 0);
  	if (err < 0) {
@@ -107,7 +107,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	return 0;
  
  stop:
-@@ -3779,7 +3800,7 @@ stop:
+@@ -3836,7 +3857,7 @@ stop:
  		return err;
  
  	mt7996_dfs_stop_radar_detector(phy);

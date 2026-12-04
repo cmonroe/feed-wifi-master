@@ -36,7 +36,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	ret = mt7996_eeprom_parse_hw_cap(dev, phy);
  	if (ret)
-@@ -2010,6 +2011,8 @@ int mt7996_register_device(struct mt7996
+@@ -2045,6 +2046,8 @@ int mt7996_register_device(struct mt7996
  	dev->mt76.phy.priv = &dev->phy;
  	INIT_WORK(&dev->rc_work, mt7996_mac_sta_rc_work);
  	INIT_DELAYED_WORK(&dev->mphy.mac_work, mt7996_mac_work);
@@ -47,7 +47,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	INIT_LIST_HEAD(&dev->twt_list);
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -3811,6 +3811,63 @@ stop:
+@@ -3868,6 +3868,63 @@ stop:
  	return 0;
  }
  
@@ -147,7 +147,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	bool sku_limit_en;
  	bool sku_path_en;
  
-@@ -1237,6 +1241,7 @@ bool mt7996_rx_check(struct mt76_dev *md
+@@ -1240,6 +1244,7 @@ bool mt7996_rx_check(struct mt76_dev *md
  void mt7996_stats_work(struct work_struct *work);
  int mt76_dfs_start_rdd(struct mt7996_dev *dev, bool force);
  int mt7996_dfs_init_radar_detector(struct mt7996_phy *phy);

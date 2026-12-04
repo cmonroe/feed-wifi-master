@@ -11,16 +11,21 @@ A firmware reload first resets the module through the reset GPIO of
 its device node. Without that GPIO, or with another device below a
 port of the module, a reload keeps the WFSYS reset only. The driver
 sets Link Disable on each port for the pulse because a link that
-drops without it raises a Surprise Down error. It stores config space
-of each PCI function at probe because a function that does not answer
-has no config to save. While a link is down, the driver fences
-register access, keeps TX in reset and refuses MCU commands. If a
-link stays down after the last try, the driver marks the chip off so
-that the next start resets the module again. A chip that refuses
-driver own at power-on also gets a module reset. A failed module
-reset leaves a function without its BARs, so a bind restores the
-stored config of such a function. A bind fails if its function does
-not answer or its BAR stays lost.
+drops without it raises a Surprise Down error. If the chip answers,
+the driver switches GPIO 0 to 31 to input before the pulse, because
+the pulse latches the A-die straps again and a pin that the firmware
+drives changes them: an MT7996 with three A-dies then reads as the
+variant with two, also after a warm reboot. The vendor sources do
+not name the direction register; its role follows from a bench test.
+The driver stores config space of each PCI function at probe because
+a function that does not answer has no config to save. While a link
+is down, the driver fences register access, keeps TX in reset and
+refuses MCU commands. If a link stays down after the last try, the
+driver marks the chip off so that the next start resets the module
+again. A chip that refuses driver own at power-on also gets a module
+reset. A failed module reset leaves a function without its BARs, so
+a bind restores the stored config of such a function. A bind fails
+if its function does not answer or its BAR stays lost.
 
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
@@ -31,9 +36,10 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  mt7996/mac.c    |   72 +++++++-
  mt7996/mmio.c   |   16 +
  mt7996/mt7996.h |   10 -
- mt7996/pci.c    |  459 +++++++++++++++++++++++++++++++++++++++++++++++++++++++-
+ mt7996/pci.c    |  469 +++++++++++++++++++++++++++++++++++++++++++++++++++++++-
+ mt7996/regs.h   |    2 
  npu.c           |    3 
- 9 files changed, 594 insertions(+), 36 deletions(-)
+ 10 files changed, 606 insertions(+), 36 deletions(-)
 
 --- a/mt7996/init.c
 +++ b/mt7996/init.c
@@ -372,7 +378,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		val = readl(hif->regs + MT_PCIE_RECOG_ID);
  		val &= MT_PCIE_RECOG_ID_MASK;
  		if (val != idx)
-@@ -102,6 +137,409 @@ static int mt7996_pci_hif2_probe(struct
+@@ -102,6 +137,419 @@ static int mt7996_pci_hif2_probe(struct
  	return 0;
  }
  
@@ -717,6 +723,16 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	if (ret)
 +		goto unlock;
 +
++	/* the reset pulse latches the A-die straps again, and a pin that the
++	 * firmware drives as a GPIO output changes them; the read completes
++	 * the posted write before the link goes down
++	 */
++	if (mt7996_reg_is_accessible(dev, MT_GPIO_DIR0) &&
++	    mt7996_pci_mem_decoded(pdevs[0])) {
++		mt76_wr(dev, MT_GPIO_DIR0, 0);
++		mt76_rr(dev, MT_GPIO_DIR0);
++	}
++
 +	/* the link goes down, and the core refuses MCU commands while the
 +	 * bus is hung
 +	 */
@@ -782,7 +798,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static int mt7996_pci_probe(struct pci_dev *pdev,
  			    const struct pci_device_id *id)
  {
-@@ -111,6 +549,10 @@ static int mt7996_pci_probe(struct pci_d
+@@ -111,6 +559,10 @@ static int mt7996_pci_probe(struct pci_d
  	int irq, hif2_irq, ret;
  	struct mt76_dev *mdev;
  
@@ -793,7 +809,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	ret = pcim_enable_device(pdev);
  	if (ret)
  		return ret;
-@@ -136,12 +578,21 @@ static int mt7996_pci_probe(struct pci_d
+@@ -136,12 +588,21 @@ static int mt7996_pci_probe(struct pci_d
  	    id->device == MT7990_DEVICE_ID_2)
  		return mt7996_pci_hif2_probe(pdev);
  
@@ -815,7 +831,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mt7996_wfsys_reset(dev);
  	hif2 = mt7996_pci_init_hif2(pdev);
  	dev->hif2 = hif2;
-@@ -198,6 +649,10 @@ static int mt7996_pci_probe(struct pci_d
+@@ -198,6 +659,10 @@ static int mt7996_pci_probe(struct pci_d
  		mt76_wr(dev, MT_PCIE1_MAC_INT_ENABLE, 0xff);
  	}
  
@@ -826,7 +842,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	ret = mt7996_register_device(dev);
  	if (ret)
  		goto free_hif2_irq;
-@@ -238,13 +693,15 @@ static void mt7996_hif_remove(struct pci
+@@ -238,13 +703,15 @@ static void mt7996_hif_remove(struct pci
  
  static void mt7996_pci_remove(struct pci_dev *pdev)
  {
@@ -982,3 +998,14 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	return 0;
  }
+--- a/mt7996/regs.h
++++ b/mt7996/regs.h
+@@ -778,6 +778,8 @@ enum offs_rev {
+ #define MT_PAD_GPIO_ADIE_COMB_7992		GENMASK(17, 16)
+ #define MT_PAD_GPIO_ADIE_SINGLE			BIT(15)
+ 
++#define MT_GPIO_DIR0				0x70005000 /* GPIO 0 to 31 */
++
+ #define MT_HW_REV				0x70010204
+ #define MT_HW_REV1				0x8a00
+ 

@@ -44,7 +44,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/eeprom.c
 +++ b/eeprom.c
-@@ -423,13 +423,16 @@ mt76_apply_array_limit(struct mt76_dev *
+@@ -424,13 +424,16 @@ mt76_apply_array_limit(struct mt76_dev *
  
  static void
  mt76_apply_multi_array_limit(struct mt76_dev *dev, s8 *pwr, size_t pwr_len,
@@ -62,7 +62,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (!data)
  		return;
  
-@@ -455,7 +458,7 @@ mt76_apply_multi_array_limit(struct mt76
+@@ -456,7 +459,7 @@ mt76_apply_multi_array_limit(struct mt76
  		    i > connac2_backoff_ru_idx)
  			type = MT76_SKU_BACKOFF_BF_OFFSET;
  
@@ -71,7 +71,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  				       target_power, nss_delta, max_power,
  				       n_chains, type);
  		if (--cur > 0)
-@@ -523,6 +526,12 @@ s8 mt76_get_rate_power_limits(struct mt7
+@@ -524,6 +527,12 @@ s8 mt76_get_rate_power_limits(struct mt7
  
  	txs_delta = mt76_get_txs_delta(np, hweight16(phy->chainmask));
  
@@ -84,7 +84,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	val = mt76_get_of_array_s8(np, "rates-cck", &len, ARRAY_SIZE(dest->cck));
  	mt76_apply_array_limit(dev, dest->cck, ARRAY_SIZE(dest->cck), val,
  			       target_power, txs_delta, &max_power, n_chains, MT76_SKU_RATE);
-@@ -533,42 +542,47 @@ s8 mt76_get_rate_power_limits(struct mt7
+@@ -534,42 +543,47 @@ s8 mt76_get_rate_power_limits(struct mt7
  
  	val = mt76_get_of_array_s8(np, "rates-mcs", &len, ARRAY_SIZE(dest->mcs[0]) + 1);
  	mt76_apply_multi_array_limit(dev, dest->mcs[0], ARRAY_SIZE(dest->mcs[0]),

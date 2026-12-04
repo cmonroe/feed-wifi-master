@@ -39,9 +39,9 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/eeprom.c
 +++ b/eeprom.c
-@@ -172,6 +172,29 @@ static int mt76_get_of_eeprom(struct mt7
- 	return mt76_get_of_data_from_nvmem(dev, eep, "eeprom", len);
+@@ -173,6 +173,29 @@ int mt76_get_of_eeprom(struct mt76_dev *
  }
+ EXPORT_SYMBOL_GPL(mt76_get_of_eeprom);
  
 +bool mt76_check_bin_file_mode(struct mt76_dev *dev)
 +{
@@ -81,7 +81,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	int first_failed_mcu_cmd;
  	int last_successful_mcu_cmd;
  };
-@@ -1445,6 +1448,7 @@ int mt76_eeprom_override(struct mt76_phy
+@@ -1446,6 +1449,7 @@ int mt76_eeprom_override(struct mt76_phy
  int mt76_get_of_data_from_mtd(struct mt76_dev *dev, void *eep, int offset, int len);
  int mt76_get_of_data_from_nvmem(struct mt76_dev *dev, void *eep,
  				const char *cell_name, int len);
