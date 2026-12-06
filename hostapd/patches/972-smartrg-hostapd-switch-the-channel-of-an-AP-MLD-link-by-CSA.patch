@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Chad Monroe <chad@monroe.io>
+Date: Sun, 06 Dec 2026 10:22:37 -0800
+Subject: [PATCH] hostapd: switch the channel of an AP MLD link by CSA
+
+A config change of the channel of a radio becomes a channel switch
+announcement, except on a radio that holds a link of an AP MLD. Such
+a radio restarts, which removes the link. A station MLD that stays
+associated does not add the link again, so it runs with one link
+less until it connects again.
+
+Each link of an AP MLD is an interface of its own on its radio, and
+the switch_channel binding starts the switch for each BSS of that
+interface with the link ID of the BSS. The switch of one link needs
+no step on the other links, so a radio with an AP MLD link takes the
+same path as each other radio. A DFS target still restarts the
+radio, because it needs a CAC.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ openwrt/files/hostapd.uc |   10 +---------
+ 1 file changed, 1 insertion(+), 9 deletions(-)
+
+--- a/openwrt/files/hostapd.uc
++++ b/openwrt/files/hostapd.uc
+@@ -1214,15 +1214,7 @@ function iface_channel_switch(name, conf
+ 	if (radio.channel_follow && hostapd.data.apsta_freq[name])
+ 		return true;
+ 
+-	/*
+-	 * A single iface-level CSA cannot coordinate the links of an MLD AP
+-	 * that span multiple radios, and DFS targets need CAC before use.
+-	 * Fall back to a full restart for both.
+-	 */
+-	for (let bss in config.bss)
+-		if (bss.mld_ap)
+-			return false;
+-
++	/* DFS targets need CAC before use. Fall back to a full restart. */
+ 	if (!radio.frequency || iface_channel_is_dfs(radio))
+ 		return false;
+ 
