@@ -5325,7 +5325,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +#endif
 --- /dev/null
 +++ b/mt7996/mtk_mcu.c
-@@ -0,0 +1,62 @@
+@@ -0,0 +1,63 @@
 +// SPDX-License-Identifier: ISC
 +/*
 + * Copyright (C) 2023 MediaTek Inc.
@@ -5354,7 +5354,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	int ret;
 +
 +	ret = mt76_mcu_send_and_get_msg(&dev->mt76,
-+					MCU_WM_UNI_CMD_QUERY(TXPOWER),
++					MCU_WM_UNI_CMD_QUERY(TXPOWER) |
++					MT76_MCU_CMD_READ,
 +					&req, sizeof(req), true, &skb);
 +	if (ret)
 +		return ret;

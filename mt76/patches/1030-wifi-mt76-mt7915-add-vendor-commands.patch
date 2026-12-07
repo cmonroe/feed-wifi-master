@@ -39,7 +39,7 @@ Squash of the following MediaTek commits:
  			return ret;
 --- a/mt7915/mcu.c
 +++ b/mt7915/mcu.c
-@@ -4779,6 +4779,84 @@ int mt7915_mcu_set_amsdu_algo(struct mt7
+@@ -4779,6 +4779,85 @@ int mt7915_mcu_set_amsdu_algo(struct mt7
  }
  #endif
  
@@ -102,8 +102,9 @@ Squash of the following MediaTek commits:
 +	int ret;
 +	struct mt7915_mcu_edcca_info *res;
 +
-+	ret = mt76_mcu_send_and_get_msg(&dev->mt76, MCU_EXT_CMD(EDCCA), &req, sizeof(req),
-+				        true, &skb);
++	ret = mt76_mcu_send_and_get_msg(&dev->mt76,
++					MCU_EXT_CMD(EDCCA) | MT76_MCU_CMD_READ,
++					&req, sizeof(req), true, &skb);
 +	if (ret)
 +		return ret;
 +

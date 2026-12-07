@@ -428,7 +428,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	UNI_BAND_CONFIG_BSSID_MAPPING_ADDR = 0x12,
 --- a/mt7996/mtk_mcu.c
 +++ b/mt7996/mtk_mcu.c
-@@ -59,4 +59,96 @@ int mt7996_mcu_muru_dbg_info(struct mt79
+@@ -60,4 +60,97 @@ int mt7996_mcu_muru_dbg_info(struct mt79
  	return mt76_mcu_send_msg(&dev->mt76, MCU_WM_UNI_CMD(MURU), &req,
  				 sizeof(req), true);
  }
@@ -505,7 +505,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	}
 +
 +	ret = mt76_mcu_send_and_get_msg(&phy->dev->mt76,
-+					MCU_WM_UNI_CMD_QUERY(BAND_CONFIG),
++					MCU_WM_UNI_CMD_QUERY(BAND_CONFIG) |
++					MT76_MCU_CMD_READ,
 +					&req, sizeof(req), true, &skb);
 +
 +	if (ret)
