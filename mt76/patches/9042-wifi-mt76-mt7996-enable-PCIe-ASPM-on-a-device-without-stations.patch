@@ -57,7 +57,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	    !mtk_wed_device_active(&dev->mt76.mmio.wed))
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -2759,6 +2759,8 @@ mt7996_mac_full_reset(struct mt7996_dev
+@@ -2757,6 +2757,8 @@ mt7996_mac_full_reset(struct mt7996_dev
  
  	mutex_lock(&dev->mt76.mutex);
  
@@ -66,7 +66,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	/* mac80211 restores the AP links of a started device before its
  	 * stations, and it ends the restart with reconfig_complete, a stop or
  	 * a failed start
-@@ -2913,6 +2915,10 @@ void mt7996_mac_reset_work(struct work_s
+@@ -2911,6 +2913,10 @@ void mt7996_mac_reset_work(struct work_s
  	dev_info(dev->mt76.dev,"==== %s L1 SER recovery start ====",
  		 wiphy_name(hw->wiphy));
  
@@ -77,7 +77,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mt7996_npu_hw_stop(dev);
  	ieee80211_stop_queues(mt76_hw(dev));
  
-@@ -3211,6 +3217,7 @@ mt7996_chip_power_off(struct mt7996_dev
+@@ -3209,6 +3215,7 @@ mt7996_chip_power_off(struct mt7996_dev
  	WRITE_ONCE(dev->power.owner, NULL);
  
  	dev_info(mdev->dev, "chip powered off\n");
@@ -85,7 +85,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	return 0;
  
-@@ -3295,6 +3302,8 @@ int mt7996_chip_power_on(struct mt7996_d
+@@ -3293,6 +3300,8 @@ int mt7996_chip_power_on(struct mt7996_d
  	if (!mt7996_chip_is_off(dev))
  		return 0;
  
@@ -94,7 +94,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	WRITE_ONCE(dev->power.owner, current);
  	ret = __mt7996_chip_power_on(dev);
  	WRITE_ONCE(dev->power.owner, NULL);
-@@ -3637,6 +3646,8 @@ static void mt7996_mac_token_check(struc
+@@ -3635,6 +3644,8 @@ static void mt7996_mac_token_check(struc
  	if (band < 0)
  		return;
  
@@ -103,7 +103,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (is_mt7996(&dev->mt76))
  		mt76_wr(dev, MT_SWDEF_SER_ENABLE_MT7996, MT_SWDEF_SER_ENABLE_VAL);
  	else if (is_mt7992(&dev->mt76))
-@@ -3812,6 +3823,11 @@ void mt7996_mac_work(struct work_struct
+@@ -3810,6 +3821,11 @@ void mt7996_mac_work(struct work_struct
  				break;
  		}
  

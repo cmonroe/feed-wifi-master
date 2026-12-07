@@ -30,7 +30,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -2751,6 +2751,13 @@ mt7996_mac_full_reset(struct mt7996_dev
+@@ -2749,6 +2749,13 @@ mt7996_mac_full_reset(struct mt7996_dev
  	mt76_abort_scan(&dev->mt76);
  
  	mutex_lock(&dev->mt76.mutex);
@@ -44,7 +44,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	memset(fail, 0, sizeof(*fail));
  	i = 0;
  	do {
-@@ -2807,6 +2814,8 @@ mt7996_mac_full_reset(struct mt7996_dev
+@@ -2805,6 +2812,8 @@ mt7996_mac_full_reset(struct mt7996_dev
  		mt7996_led_apply(&dev->phy);
  	}
  
@@ -53,7 +53,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mutex_unlock(&dev->mt76.mutex);
  
  	ieee80211_wake_queues(mt76_hw(dev));
-@@ -3278,12 +3287,15 @@ int mt7996_chip_power_on(struct mt7996_d
+@@ -3276,12 +3285,15 @@ int mt7996_chip_power_on(struct mt7996_d
  	ret = __mt7996_chip_power_on(dev);
  	WRITE_ONCE(dev->power.owner, NULL);
  
@@ -73,7 +73,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
  
  static bool
-@@ -3791,6 +3803,11 @@ void mt7996_mac_work(struct work_struct
+@@ -3789,6 +3801,11 @@ void mt7996_mac_work(struct work_struct
  		if (!phy->dev->recovery.restart &&
  		    mt76_token_check_due(&phy->dev->mt76))
  			mt7996_mac_token_check(phy);

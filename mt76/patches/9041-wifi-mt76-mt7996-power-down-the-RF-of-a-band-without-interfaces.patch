@@ -438,7 +438,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mt7996_rro_tables_init(dev);
  	mt7996_rro_hw_init(dev);
  
-@@ -2815,6 +2822,7 @@ mt7996_mac_full_reset(struct mt7996_dev
+@@ -2813,6 +2820,7 @@ mt7996_mac_full_reset(struct mt7996_dev
  	}
  
  	mt7996_green_ap_update_all(dev);
@@ -446,7 +446,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	mutex_unlock(&dev->mt76.mutex);
  
-@@ -3166,6 +3174,10 @@ mt7996_chip_power_off(struct mt7996_dev
+@@ -3164,6 +3172,10 @@ mt7996_chip_power_off(struct mt7996_dev
  	if (!mt7996_chip_power_off_allowed(dev))
  		return -EBUSY;
  
@@ -457,7 +457,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	WRITE_ONCE(dev->power.owner, current);
  	set_bit(MT76_STATE_POWER_OFF, &dev->mphy.state);
  
-@@ -3808,6 +3820,11 @@ void mt7996_mac_work(struct work_struct
+@@ -3806,6 +3818,11 @@ void mt7996_mac_work(struct work_struct
  		 * link only after the last driver callback of that change
  		 */
  		mt7996_green_ap_update(phy);

@@ -15,8 +15,9 @@ Each restart attempt stops NPU beside WED and pauses the WED poll
 until WED starts again, because a failed attempt leaves both running.
 Each attempt restores NPU configuration, and it fails when any
 restart command times out, because MAC init ignores its command
-results. The beacon rate reset moves to the state reset that
-power-on shares with full reset. Full reset programs
+results. It goes on when the firmware refuses the duplicate WTBL
+range, as probe does. The beacon rate reset moves to the state reset
+that power-on shares with full reset. Full reset programs
 hardware RRO without WED, because WFSYS reset clears RRO registers on
 NPU boards. It returns RRO tables to probe state first, because the
 chip holds no session after that reset. Probe initializes MSDU page
@@ -433,7 +434,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		mt76_for_each_q_rx(&dev->mt76, i) {
  			if (mt76_queue_is_wed_rro_ind(&dev->mt76.q_rx[i]) ||
  			    mt76_queue_is_wed_rro_msdu_pg(&dev->mt76.q_rx[i]))
-@@ -2483,16 +2551,41 @@ mt7996_mac_restart(struct mt7996_dev *de
+@@ -2483,17 +2551,40 @@ mt7996_mac_restart(struct mt7996_dev *de
  	/* set the necessary init items */
  	ret = mt7996_mcu_set_eeprom(dev);
  	if (ret)
@@ -447,11 +448,9 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (ret)
 -		goto out;
 +		return ret;
-+
-+	ret = mt7996_mcu_set_dup_wtbl(dev);
-+	if (ret)
-+		return ret;
-+
+ 
+ 	mt7996_mcu_set_dup_wtbl(dev);
+ 
 +	ret = __mt7996_npu_hw_init(dev);
 +	if (ret)
 +		return ret;
@@ -470,15 +469,15 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +{
 +	struct mt7996_phy *phy;
 +	int ret;
- 
--	mt7996_mcu_set_dup_wtbl(dev);
++
 +	ret = __mt7996_mac_restart_hw(dev);
 +	if (ret)
 +		goto out;
- 
++
  	mt7996_for_each_phy(dev, phy) {
  		if (!test_bit(MT76_STATE_RUNNING, &phy->mt76->state))
-@@ -2520,16 +2613,39 @@ out:
+ 			continue;
+@@ -2520,16 +2611,39 @@ out:
  	mt7996_for_each_phy(dev, phy)
  		clear_bit(MT76_RESET, &phy->mt76->state);
  
@@ -523,7 +522,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  mt7996_mac_reset_sta_iter(void *data, struct ieee80211_sta *sta)
  {
  	struct mt7996_sta *msta = (struct mt7996_sta *)sta->drv_priv;
-@@ -2592,7 +2708,6 @@ mt7996_mac_full_reset(struct mt7996_dev
+@@ -2592,7 +2706,6 @@ mt7996_mac_full_reset(struct mt7996_dev
  	struct ieee80211_hw *hw = mt76_hw(dev);
  	struct mt7996_twt_flow *flow, *tmp;
  	struct mt7996_phy *phy;
@@ -531,7 +530,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	int i;
  
  	dev->recovery.hw_full_reset = true;
-@@ -2623,13 +2738,7 @@ mt7996_mac_full_reset(struct mt7996_dev
+@@ -2623,13 +2736,7 @@ mt7996_mac_full_reset(struct mt7996_dev
  	if (dev->rdd2_phy)
  		cfg80211_background_cac_abort(dev->rdd2_phy->mt76->hw->wiphy);
  
@@ -546,7 +545,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	ieee80211_iterate_stations_atomic(hw, mt7996_mac_reset_sta_iter, dev);
  	mt76_reset_device(&dev->mt76);
-@@ -2654,19 +2763,6 @@ mt7996_mac_full_reset(struct mt7996_dev
+@@ -2654,19 +2761,6 @@ mt7996_mac_full_reset(struct mt7996_dev
  	dev->twt.table_mask = 0;
  	dev->twt.n_agrt = 0;
  
@@ -566,7 +565,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mt7996_global_wcid_init(dev);
  	dev->recovery.hw_full_reset = false;
  
-@@ -2769,21 +2865,7 @@ void mt7996_mac_reset_work(struct work_s
+@@ -2769,21 +2863,7 @@ void mt7996_mac_reset_work(struct work_s
  	dev_info(dev->mt76.dev,"%s L1 SER disable tx_work done",
  		wiphy_name(dev->mt76.hw->wiphy));
  
@@ -589,7 +588,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	dev_info(dev->mt76.dev,"%s L1 SER napi disable done",
  		 wiphy_name(dev->mt76.hw->wiphy));
-@@ -2850,15 +2932,7 @@ void mt7996_mac_reset_work(struct work_s
+@@ -2850,15 +2930,7 @@ void mt7996_mac_reset_work(struct work_s
  		clear_bit(MT76_RESET, &phy->mt76->state);
  
  	mt76_for_each_q_rx(&dev->mt76, i) {
