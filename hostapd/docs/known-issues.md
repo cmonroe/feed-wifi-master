@@ -175,10 +175,12 @@ station entry.
 
 ## FT and FILS Authentication Replies Go to the MLD Address of the Client
 
-**Severity:** low. The shipped settings cannot reach it: no SmartRG package
-sets the `mlo` option of a `wifi-iface`, so no unit runs an AP MLD. Found
-from the code during the investigation of SDG-10128 on 2026-10-20. Not tested;
-the lab has no AP MLD.
+**Severity:** low. The default settings cannot reach it. The only AP MLD is
+the MLO Multi-AP AP `i56g_map` (`w56gM`) of the mesh backhaul, and its
+clients are satellites. A model with `PDB_MESH_MLO_BACKHAUL=1` creates it, but
+it stays off until an operator sets `intellifi.global.mlo_backhaul=1`; the
+default is 0. Found from the code during the investigation of SDG-10128 on
+2026-10-20. Not tested.
 
 ### What happens
 
@@ -202,7 +204,7 @@ as patch 193 does for SAE.
 
 ## A usteer Ban Does Not Stop a Client of an AP MLD
 
-**Severity:** low. The shipped settings cannot reach it, for the same reason
+**Severity:** low. The default settings cannot reach it, for the same reason
 as the entry above. Found from the code during the investigation of
 SDG-10128 on 2026-10-20. Not tested.
 
