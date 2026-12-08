@@ -597,6 +597,24 @@ ifneq ($(wildcard $(PKG_BUILD_DIR)/.config_*),$(subst .configured_,.config_,$(ST
   endef
 endif
 
+SMARTRG_PATCH_DIR:=$(CURDIR)/patches-smartrg
+
+define Build/Patch
+	$(if $(QUILT),rm -rf $(PKG_BUILD_DIR)/patches; mkdir -p $(PKG_BUILD_DIR)/patches)
+	$(call PatchDir,$(PKG_BUILD_DIR),$(PATCH_DIR),openwrt/)
+	$(call PatchDir,$(PKG_BUILD_DIR),$(SMARTRG_PATCH_DIR),smartrg/)
+	$(if $(QUILT),touch $(PKG_BUILD_DIR)/.quilt_used)
+endef
+
+define Quilt/Refresh/Package
+	@[ -z "$$$$(grep -v '^openwrt/' $(PKG_BUILD_DIR)/patches/series | grep -v '^smartrg/')" ] || { \
+		echo "All hostapd patches must start with either openwrt/ or smartrg/"; \
+		false; \
+	}
+	$(call Quilt/RefreshDir,$(PKG_BUILD_DIR),$(PATCH_DIR),openwrt/)
+	$(call Quilt/RefreshDir,$(PKG_BUILD_DIR),$(SMARTRG_PATCH_DIR),smartrg/)
+endef
+
 define Build/Configure
 	$(Build/Configure/rebuild)
 	$(if $(wildcard ./files/hostapd-$(CONFIG_VARIANT).config), \
