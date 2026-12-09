@@ -23,7 +23,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  const DEFAULT_RETRY = 3;
  const DEFAULT_SCRIPT_TIMEOUT = 30 * 1000;
-@@ -401,6 +403,15 @@ function wdev_reset(wdev)
+@@ -514,6 +516,15 @@ function wdev_reset(wdev)
  	delete wdev.retry_setup_failed;
  }
  
@@ -39,7 +39,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  function update(data)
  {
  	if (is_equal(this.data, data))
-@@ -410,6 +421,7 @@ function update(data)
+@@ -523,6 +534,7 @@ function update(data)
  		this.data = data;
  		this.ifindex_cache = {};
  		delete this.retry_setup_failed;
@@ -47,15 +47,15 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		delete this.delete;
  	}
  
-@@ -493,6 +505,7 @@ function wdev_mark_up(wdev)
+@@ -606,6 +618,7 @@ function wdev_mark_up(wdev)
  	}
  
  	wdev_reset(wdev);
 +	delete wdev.setup_fail_count;
+ 	client_bridge_stale_release(wdev);
  
  	let netdevs = lsdir("/sys/class/net") ?? [];
- 	for (let section, data in wdev.handler_data) {
-@@ -573,6 +586,35 @@ function notify(req)
+@@ -687,6 +700,35 @@ function notify(req)
  		else
  			this.retry = DEFAULT_RETRY;
  		return 0;
@@ -93,7 +93,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
 --- a/src/usr/share/ucode/wifi/hostapd.uc
 +++ b/src/usr/share/ucode/wifi/hostapd.uc
-@@ -634,6 +634,7 @@ export function setup(data) {
+@@ -629,6 +629,7 @@ export function setup(data) {
  	let msg = {
  		phy: data.phy,
  		radio: data.config.radio,

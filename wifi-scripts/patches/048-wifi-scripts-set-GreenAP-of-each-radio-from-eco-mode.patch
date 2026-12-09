@@ -21,7 +21,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/src/lib/netifd/wireless/mac80211.sh
 +++ b/src/lib/netifd/wireless/mac80211.sh
-@@ -64,6 +64,18 @@ function get_channel_frequency(band, cha
+@@ -65,6 +65,18 @@ function get_channel_frequency(band, cha
  	}
  }
  
@@ -40,10 +40,10 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  function setup_phy(phy, config, data) {
  	if (config.channel == "auto")
  		config.channel = 0;
-@@ -114,6 +126,8 @@ function setup_phy(phy, config, data) {
- 		system(`iw phy ${phy} set frag ${config.frag}`);
- 	if (config.rts)
+@@ -117,6 +129,8 @@ function setup_phy(phy, config, data) {
  		system(`iw phy ${phy} set rts ${config.rts}`);
+ 
+ 	txq.setup(phy, config);
 +
 +	green_ap_set(phy, config);
  }
