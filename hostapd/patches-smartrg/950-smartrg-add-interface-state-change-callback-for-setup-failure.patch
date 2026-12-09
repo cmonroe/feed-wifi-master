@@ -24,7 +24,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
-@@ -57,6 +57,7 @@
+@@ -58,6 +58,7 @@
  #include "airtime_policy.h"
  #include "wpa_auth_kay.h"
  #include "hw_features.h"
@@ -32,7 +32,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  
  static int hostapd_flush_old_stations(struct hostapd_data *hapd, u16 reason);
-@@ -5656,10 +5657,13 @@ const char * hostapd_state_text(enum hos
+@@ -6528,10 +6529,13 @@ const char * hostapd_state_text(enum hos
  
  void hostapd_set_state(struct hostapd_iface *iface, enum hostapd_iface_state s)
  {
@@ -49,7 +49,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
 --- a/src/ap/ucode.c
 +++ b/src/ap/ucode.c
-@@ -1612,3 +1612,16 @@ void hostapd_ucode_apup_newpeer(struct h
+@@ -1735,3 +1735,16 @@ void hostapd_ucode_apup_newpeer(struct h
  	ucv_put(val);
  }
  #endif // def CONFIG_APUP
@@ -68,8 +68,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +}
 --- a/src/ap/ucode.h
 +++ b/src/ap/ucode.h
-@@ -4,6 +4,8 @@
- #include "utils/ucode.h"
+@@ -6,6 +6,8 @@
+ #endif
  
  struct hostapd_data;
 +struct hostapd_iface;
@@ -77,7 +77,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  struct hostapd_ucode_bss {
  #ifdef UCODE_SUPPORT
-@@ -47,6 +49,10 @@ struct wpabuf *hostapd_ucode_dpp_gas_req
+@@ -50,6 +52,10 @@ struct wpabuf *hostapd_ucode_dpp_gas_req
  					 unsigned int freq);
  #endif /* CONFIG_DPP */
  
@@ -88,7 +88,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #else
  
  static inline int hostapd_ucode_init(struct hapd_interfaces *ifaces)
-@@ -82,6 +88,11 @@ static inline void hostapd_ucode_wps_m7_
+@@ -88,6 +94,11 @@ static inline void hostapd_ucode_wps_m7_
  					    int *skip_cred)
  {
  }
@@ -102,7 +102,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static inline int hostapd_ucode_dpp_rx_action(struct hostapd_data *hapd,
 --- a/openwrt/files/hostapd.uc
 +++ b/openwrt/files/hostapd.uc
-@@ -67,6 +67,18 @@ hostapd.data.bss_info_fields = {
+@@ -69,6 +69,18 @@ hostapd.data.bss_info_fields = {
  hostapd.data.mld = {};
  hostapd.data.dpp_hooks = {};
  
@@ -121,7 +121,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  function iface_remove(cfg)
  {
  	if (!cfg || !cfg.bss || !cfg.bss[0] || !cfg.bss[0].ifname)
-@@ -600,7 +612,7 @@ function iface_restart(phydev, config, o
+@@ -635,7 +647,7 @@ function iface_restart(phydev, config, o
  				delete cur.bssid;
  		if (pending)
  			iface_supplicant_start(phydev);
@@ -130,7 +130,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  	iface_macaddr_sync(phydev, config);
  
-@@ -1219,7 +1231,10 @@ function iface_start_failed(name)
+@@ -1285,7 +1297,10 @@ function iface_start_failed(name)
  // beacons of a stopped interface; a disabled one needs a restart.
  function iface_resume(name, iface)
  {
@@ -142,8 +142,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		return false;
  
  	delete hostapd.data.apsta_stopped[name];
-@@ -1828,7 +1843,7 @@ function iface_link_reload_expired(phy,
- 	return true;
+@@ -1959,7 +1974,7 @@ function iface_link_reload_timed(phy, na
+ 		reload.timer.set(wait_ms);
  }
  
 -function iface_set_config(name, config)
@@ -151,7 +151,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  {
  	let old_config = hostapd.data.config[name];
  	let reload = hostapd.data.link_reload[name];
-@@ -1880,8 +1895,20 @@ function iface_set_config(name, config)
+@@ -2011,8 +2026,20 @@ function iface_set_config(name, config)
  		return 0;
  
  	hostapd.printf(`Restart interface for phy ${name}`);
@@ -173,7 +173,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	return ret;
  }
  
-@@ -2411,14 +2438,19 @@ let main_obj = {
+@@ -2618,14 +2645,19 @@ let main_obj = {
  			if (!req.args.up) {
  				delete hostapd.data.apsta_freq[phy];
  				hostapd.data.apsta_stopped[phy] = true;
@@ -194,7 +194,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  				return 0;
  			};
  
-@@ -2483,7 +2515,15 @@ let main_obj = {
+@@ -2690,7 +2722,15 @@ let main_obj = {
  			if (!freq_info)
  				return 0;
  
@@ -211,7 +211,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  				return fail();
  
  			delete hostapd.data.apsta_stopped[phy];
-@@ -2549,6 +2589,7 @@ let main_obj = {
+@@ -2756,6 +2796,7 @@ let main_obj = {
  			radio: 0,
  			config: "",
  			prev_config: "",
@@ -219,7 +219,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		},
  		call: function(req) {
  			let phy = req.args.phy;
-@@ -2556,21 +2597,28 @@ let main_obj = {
+@@ -2763,22 +2804,29 @@ let main_obj = {
  			let name = phy_name(phy, radio);
  			let file = req.args.config;
  			let prev_file = req.args.prev_config;
@@ -243,6 +243,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +				config.device = device;
  
  			hostapd.printf(`Set new config for phy ${name}: ${file}`);
+ 			mld_links_return(name, config);
 -			iface_set_config(name, config);
 +			let ret = iface_set_config(name, config);
 +			if (ret === false || ret === libubus.STATUS_UNKNOWN_ERROR)
@@ -250,7 +251,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  			if (hostapd.data.auth_obj)
  				hostapd.data.auth_obj.notify("reload", { phy, radio });
-@@ -2844,4 +2892,26 @@ return {
+@@ -3087,4 +3135,26 @@ return {
  			return null;
  		return response;
  	},

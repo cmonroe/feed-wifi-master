@@ -11,16 +11,15 @@ by the AID and did not release the ID, because only the link STA that
 allocated the ID knew it. Each association left one interface and one
 ID behind, until the ID space was used up.
 
-Use the MLD-wide ID in the association callback as well, give a new ID
-to every link STA of the station, and remove the interface by the ID
-whenever a link STA has one.
+Use the MLD-wide ID in the association callback as well, and give a
+new ID to every link STA of the station.
 
 Fixes: ec2ecd606cd1 ("WDS: Support WDS interface creation in AP MLD")
 Fixes: 7561cfa1ea9a ("WDS: Interface removal in MLO cases")
 ---
 --- a/src/ap/ieee802_11.c
 +++ b/src/ap/ieee802_11.c
-@@ -5177,6 +5177,14 @@ static int hostapd_get_wds_mld_ifname_id
+@@ -6865,6 +6865,14 @@ static int hostapd_get_wds_mld_ifname_id
  	sta->wds_ifname_id = ifname_id;
  	mld->wds_ifname_id[i] |= BIT(j);
  	wpa_printf(MSG_DEBUG, "  new WDS ifname_id %d", sta->wds_ifname_id);
@@ -35,7 +34,7 @@ Fixes: 7561cfa1ea9a ("WDS: Interface removal in MLO cases")
  	return 0;
  }
  #endif /* CONFIG_IEEE80211BE */
-@@ -9681,18 +9689,34 @@ skip_update:
+@@ -11882,18 +11890,34 @@ skip_update:
  		int ifname_id = sta->aid;
  
  #ifdef CONFIG_IEEE80211BE
@@ -58,7 +57,7 @@ Fixes: 7561cfa1ea9a ("WDS: Interface removal in MLO cases")
 -			   MAC2STR(sta->addr), ifname_id);
 -		ret = hostapd_set_wds_sta(hapd, ifname_wds, sta->addr,
 -					  ifname_id, 1);
--		sta->wds_vlan = 1;
+-		sta->wds_vlan_id = ifname_id;
 -		if (!ret)
 -			hostapd_set_wds_encryption(hapd, sta, ifname_wds);
 +		if (ifname_id > 0) {
@@ -68,7 +67,7 @@ Fixes: 7561cfa1ea9a ("WDS: Interface removal in MLO cases")
 +				   MAC2STR(sta->addr), ifname_id);
 +			ret = hostapd_set_wds_sta(hapd, ifname_wds, sta->addr,
 +						  ifname_id, 1);
-+			sta->wds_vlan = 1;
++			sta->wds_vlan_id = ifname_id;
 +			if (!ret)
 +				hostapd_set_wds_encryption(hapd, sta,
 +							   ifname_wds);
@@ -80,14 +79,3 @@ Fixes: 7561cfa1ea9a ("WDS: Interface removal in MLO cases")
  	}
  
  	if (sta->auth_alg == WLAN_AUTH_FT)
---- a/src/ap/sta_info.c
-+++ b/src/ap/sta_info.c
-@@ -448,7 +448,7 @@ void ap_free_sta(struct hostapd_data *ha
- 		int ifname_id = sta->aid;
- 
- #ifdef CONFIG_IEEE80211BE
--		if (hapd->conf->mld_ap && (sta->flags & WLAN_STA_WDS))
-+		if (hapd->conf->mld_ap && sta->wds_ifname_id > 0)
- 			ifname_id = sta->wds_ifname_id;
- 
- 		if (ap_sta_is_mld(hapd, sta)) {

@@ -56,7 +56,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		ret = os_snprintf(pos, end - pos, "psk=%s\n", hex);
  		if (os_snprintf_error(end - pos, ret))
  			return pos - buf;
-@@ -1605,6 +1606,21 @@ static int hostapd_ctrl_iface_disable(st
+@@ -1614,6 +1615,21 @@ static int hostapd_ctrl_iface_disable(st
  }
  
  
@@ -78,7 +78,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static int
  hostapd_ctrl_iface_kick_mismatch_psk_sta_iter(struct hostapd_data *hapd,
  					      struct sta_info *sta, void *ctx)
-@@ -1619,9 +1635,18 @@ hostapd_ctrl_iface_kick_mismatch_psk_sta
+@@ -1628,9 +1644,18 @@ hostapd_ctrl_iface_kick_mismatch_psk_sta
  
  	pmk = wpa_auth_get_pmk(sta->wpa_sm, &pmk_len);
  
@@ -100,7 +100,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		sta_match = psk->group == 0 &&
  			ether_addr_equal(sta->addr, psk->addr);
  		bss_match = psk->group == 1;
-@@ -1646,7 +1671,8 @@ static int hostapd_ctrl_iface_reload_wpa
+@@ -1655,7 +1680,8 @@ static int hostapd_ctrl_iface_reload_wpa
  	struct hostapd_bss_config *conf = hapd->conf;
  	int err;
  
@@ -110,7 +110,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	err = hostapd_setup_wpa_psk(conf);
  	if (err < 0) {
-@@ -5856,9 +5882,11 @@ static int hostapd_ctrl_iface_dup_param(
+@@ -6088,9 +6114,11 @@ static int hostapd_ctrl_iface_dup_param(
  					struct hostapd_data *dst_hapd,
  					const char *param)
  {
@@ -122,7 +122,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	value = os_zalloc(HOSTAPD_CLI_DUP_VALUE_MAX_LEN);
  	if (!value) {
  		wpa_printf(MSG_ERROR,
-@@ -5895,9 +5923,9 @@ static int hostapd_ctrl_iface_dup_param(
+@@ -6127,9 +6155,9 @@ static int hostapd_ctrl_iface_dup_param(
  		os_snprintf(value, HOSTAPD_CLI_DUP_VALUE_MAX_LEN, "%s",
  			    src_hapd->conf->ssid.wpa_passphrase);
  	} else if (os_strcmp(param, "wpa_psk") == 0 &&
@@ -136,7 +136,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		goto error_return;
 --- a/src/ap/ap_config.c
 +++ b/src/ap/ap_config.c
-@@ -477,8 +477,10 @@ static int hostapd_config_read_wpa_psk(c
+@@ -490,8 +490,10 @@ static int hostapd_config_read_wpa_psk(c
  
  static int hostapd_derive_psk(struct hostapd_ssid *ssid)
  {
@@ -149,7 +149,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		wpa_printf(MSG_ERROR, "Unable to alloc space for PSK");
  		return -1;
  	}
-@@ -489,13 +491,21 @@ static int hostapd_derive_psk(struct hos
+@@ -502,13 +504,21 @@ static int hostapd_derive_psk(struct hos
  			      os_strlen(ssid->wpa_passphrase));
  	if (pbkdf2_sha1(ssid->wpa_passphrase,
  			ssid->ssid, ssid->ssid_len,
@@ -174,7 +174,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	return 0;
  }
  
-@@ -581,17 +591,21 @@ int hostapd_setup_wpa_psk(struct hostapd
+@@ -588,17 +598,21 @@ int hostapd_setup_wpa_psk(struct hostapd
  	if (hostapd_setup_sae_pt(conf) < 0)
  		return -1;
  
@@ -206,7 +206,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  
  	return hostapd_config_read_wpa_psk(ssid->wpa_psk_file, &conf->ssid);
-@@ -754,6 +768,21 @@ void hostapd_config_clear_wpa_psk(struct
+@@ -761,6 +775,21 @@ void hostapd_config_clear_wpa_psk(struct
  }
  
  
@@ -230,7 +230,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  void hostapd_config_clear_rxkhs(struct hostapd_bss_config *conf)
 --- a/src/ap/beacon.c
 +++ b/src/ap/beacon.c
-@@ -2594,9 +2594,11 @@ int ieee802_11_build_ap_params(struct ho
+@@ -2994,9 +2994,11 @@ int ieee802_11_build_ap_params(struct ho
  	if (wpa_key_mgmt_wpa_psk_no_sae(hapd->conf->wpa_key_mgmt) &&
  	    (hapd->iface->drv_flags2 &
  	     WPA_DRIVER_FLAGS2_4WAY_HANDSHAKE_AP_PSK)) {
@@ -247,7 +247,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			   pbkdf2_sha1(hapd->conf->ssid.wpa_passphrase,
 --- a/src/ap/ap_config.h
 +++ b/src/ap/ap_config.h
-@@ -1501,6 +1501,7 @@ void hostapd_config_free_radius_attr(str
+@@ -1551,6 +1551,7 @@ void hostapd_config_free_radius_attr(str
  void hostapd_config_free_eap_user(struct hostapd_eap_user *user);
  void hostapd_config_free_eap_users(struct hostapd_eap_user *user);
  void hostapd_config_clear_wpa_psk(struct hostapd_wpa_psk **p);
@@ -257,7 +257,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  void hostapd_config_free_bss(struct hostapd_bss_config *conf);
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
-@@ -128,8 +128,6 @@ void hostapd_reconfig_encryption(struct
+@@ -142,8 +142,6 @@ void hostapd_reconfig_encryption(struct
  
  static void hostapd_reload_bss(struct hostapd_data *hapd)
  {
@@ -266,7 +266,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (!hapd->started)
  		return;
  
-@@ -142,15 +140,6 @@ static void hostapd_reload_bss(struct ho
+@@ -156,15 +154,6 @@ static void hostapd_reload_bss(struct ho
  		radius_client_reconfig(hapd->radius, hapd->conf->radius);
  #endif /* CONFIG_NO_RADIUS */
  

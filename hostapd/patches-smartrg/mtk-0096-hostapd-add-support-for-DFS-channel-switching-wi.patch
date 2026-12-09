@@ -39,7 +39,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/hostapd/ctrl_iface.c
 +++ b/hostapd/ctrl_iface.c
-@@ -2683,12 +2683,13 @@ static int hostapd_ctrl_iface_chan_switc
+@@ -2708,12 +2708,13 @@ static int hostapd_ctrl_iface_chan_switc
  					  char *pos)
  {
  #ifdef NEED_AP_MLME
@@ -57,7 +57,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	unsigned int num_err = 0;
  	int err = 0;
  
-@@ -2720,63 +2721,72 @@ static int hostapd_ctrl_iface_chan_switc
+@@ -2745,63 +2746,72 @@ static int hostapd_ctrl_iface_chan_switc
  		settings.link_id = iface->bss[0]->mld_link_id;
  #endif /* CONFIG_IEEE80211BE */
  
@@ -165,7 +165,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  
  	if (iface->cac_started) {
-@@ -2785,6 +2795,23 @@ static int hostapd_ctrl_iface_chan_switc
+@@ -2810,6 +2820,23 @@ static int hostapd_ctrl_iface_chan_switc
  		return hostapd_force_channel_switch(iface, &settings);
  	}
  
@@ -189,7 +189,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	for (i = 0; i < iface->num_bss; i++) {
  
  		/* Save CHAN_SWITCH VHT, HE, and EHT config */
-@@ -2798,8 +2825,13 @@ static int hostapd_ctrl_iface_chan_switc
+@@ -2823,8 +2850,13 @@ static int hostapd_ctrl_iface_chan_switc
  		}
  	}
  
@@ -204,7 +204,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	/* The kernel skips the CAC only for a switch that it accepts */
  	if (settings.freq_params.radar_background)
-@@ -2811,6 +2843,52 @@ static int hostapd_ctrl_iface_chan_switc
+@@ -2836,6 +2868,52 @@ static int hostapd_ctrl_iface_chan_switc
  			settings.freq_params.center_freq2,
  			HOSTAPD_CHAN_DFS_AVAILABLE);
  
@@ -257,7 +257,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	return 0;
  #else /* NEED_AP_MLME */
  	return -1;
-@@ -4479,9 +4557,9 @@ hostapd_ctrl_iface_set_offchan_ctrl(stru
+@@ -4697,9 +4775,9 @@ hostapd_ctrl_iface_set_offchan_ctrl(stru
  	else
  		return -1;
  
@@ -271,8 +271,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			break;
 --- a/src/ap/beacon.c
 +++ b/src/ap/beacon.c
-@@ -2837,6 +2837,11 @@ static int __ieee802_11_set_beacon(struc
- 	}
+@@ -3335,6 +3335,11 @@ static int __ieee802_11_set_beacon(struc
+ 	first = !hapd->beacon_set_done;
  #endif /* CONFIG_IEEE80211AX */
  
 +	if (iface->cac_started) {
@@ -285,7 +285,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
 --- a/src/ap/ctrl_iface_ap.c
 +++ b/src/ap/ctrl_iface_ap.c
-@@ -1433,6 +1433,7 @@ int hostapd_parse_csa_settings(struct ho
+@@ -1555,6 +1555,7 @@ int hostapd_parse_csa_settings(struct ho
  	struct hostapd_hw_modes *target_mode;
  	char *end;
  	int ret;
@@ -293,7 +293,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	os_memset(settings, 0, sizeof(*settings));
  	settings->cs_count = strtol(pos, &end, 10);
-@@ -1452,6 +1453,13 @@ int hostapd_parse_csa_settings(struct ho
+@@ -1574,6 +1575,13 @@ int hostapd_parse_csa_settings(struct ho
  
  	settings->freq_params.radar_background = !!os_strstr(pos, " skip_cac");
  
@@ -365,7 +365,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			if (chan2 && abs(chan2->chan - chan->chan) > 12) {
  				/* two channels are not adjacent */
  				sec_chan_idx_80p80 = chan2->chan;
-@@ -1494,10 +1494,10 @@ int hostapd_dfs_complete_cac(struct host
+@@ -1500,10 +1500,10 @@ int hostapd_dfs_complete_cac(struct host
  			 * another radio.
  			 */
  			if (iface->state != HAPD_IFACE_ENABLED &&
@@ -379,7 +379,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  			/*
  			 * When background radar is enabled but the CAC completion
-@@ -1511,6 +1511,13 @@ int hostapd_dfs_complete_cac(struct host
+@@ -1517,6 +1517,13 @@ int hostapd_dfs_complete_cac(struct host
  	} else if (hostapd_dfs_is_background_event(iface, freq)) {
  		iface->radar_background.cac_started = 0;
  		hostapd_dfs_update_background_chain(iface);
@@ -393,7 +393,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  
  	iface->radar_detected = false;
-@@ -1556,6 +1563,9 @@ int hostapd_dfs_pre_cac_expired(struct h
+@@ -1562,6 +1569,9 @@ int hostapd_dfs_pre_cac_expired(struct h
  		return 0;
  	}
  
@@ -403,7 +403,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	return 0;
  }
  
-@@ -2204,7 +2214,8 @@ int hostapd_dfs_start_cac(struct hostapd
+@@ -2210,7 +2220,8 @@ int hostapd_dfs_start_cac(struct hostapd
  		/* This is called when the driver indicates that an offloaded
  		 * DFS has started CAC. radar_detected might be set for previous
  		 * DFS channel. Clear it for this new CAC process. */
@@ -413,7 +413,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		iface->cac_started = 1;
  
  		/* Clear radar_detected in case it is for the previous
-@@ -2272,14 +2283,15 @@ int hostapd_handle_dfs_offload(struct ho
+@@ -2278,14 +2289,15 @@ int hostapd_handle_dfs_offload(struct ho
  }
  
  
@@ -433,7 +433,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	if (!iface->conf->ieee80211h || !mode ||
  	    mode->mode != HOSTAPD_MODE_IEEE80211A)
-@@ -2312,18 +2324,164 @@ int hostapd_is_dfs_overlap(struct hostap
+@@ -2318,18 +2330,164 @@ int hostapd_is_dfs_overlap(struct hostap
  		if (!(chan->flag & HOSTAPD_CHAN_RADAR))
  			continue;
  
@@ -639,9 +639,9 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #endif /* DFS_H */
 --- a/src/ap/ieee802_11.c
 +++ b/src/ap/ieee802_11.c
-@@ -9251,6 +9251,11 @@ int ieee802_11_mgmt(struct hostapd_data
- 		return 1;
+@@ -11374,6 +11374,11 @@ int ieee802_11_mgmt(struct hostapd_data
  	}
+ #endif /* CONFIG_IEEE80211BE */
  
 +	if (hapd->iface->cac_started) {
 +		wpa_printf(MSG_DEBUG, "MGMT: Ignore management frame during CAC");
@@ -649,11 +649,11 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	}
 +
  	if (stype == WLAN_FC_STYPE_PROBE_REQ) {
- 		handle_probe_req(hapd, mgmt, len, fi);
+ 		handle_probe_req(hapd, mgmt, len, fi, no_sta);
  		return 1;
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
-@@ -6439,6 +6439,8 @@ int hostapd_force_channel_switch(struct
+@@ -7541,6 +7541,8 @@ int hostapd_force_channel_switch(struct
  		return ret;
  	}
  

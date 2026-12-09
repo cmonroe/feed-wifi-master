@@ -27,7 +27,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/src/ap/ap_drv_ops.c
 +++ b/src/ap/ap_drv_ops.c
-@@ -1182,6 +1182,7 @@ int hostapd_start_dfs_cac(struct hostapd
+@@ -1286,6 +1286,7 @@ int hostapd_start_dfs_cac(struct hostapd
  		if (radar_background) {
  			iface->radar_background.cac_started = 1;
  			iface->radar_background.chwidth = oper_chwidth;
@@ -37,7 +37,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		}
 --- a/src/ap/dfs.c
 +++ b/src/ap/dfs.c
-@@ -1195,6 +1195,15 @@ void hostapd_dfs_csa_finished(struct hos
+@@ -1201,6 +1201,15 @@ void hostapd_dfs_csa_finished(struct hos
  }
  
  
@@ -65,7 +65,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			     int ht_enabled, int chan_offset, int chan_width,
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
-@@ -4968,6 +4968,10 @@ int hostapd_enable_iface(struct hostapd_
+@@ -5837,6 +5837,10 @@ int hostapd_enable_iface(struct hostapd_
  	if (hapd_iface->interfaces == NULL ||
  	    hapd_iface->interfaces->driver_init == NULL ||
  	    hapd_iface->interfaces->driver_init(hapd_iface)) {
@@ -76,7 +76,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		hostapd_deinit_driver(hapd_iface->bss[0]->driver,
  				      hapd_iface->bss[0]->drv_priv,
  				      hapd_iface);
-@@ -4975,6 +4979,9 @@ int hostapd_enable_iface(struct hostapd_
+@@ -5844,6 +5848,9 @@ int hostapd_enable_iface(struct hostapd_
  	}
  
  	if (hostapd_setup_interface(hapd_iface)) {
@@ -86,16 +86,16 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		hostapd_deinit_driver(hapd_iface->bss[0]->driver,
  				      hapd_iface->bss[0]->drv_priv,
  				      hapd_iface);
-@@ -5057,6 +5064,8 @@ int hostapd_disable_iface(struct hostapd
- #endif /* CONFIG_IEEE80211AX */
- 	for (j = 0; j < hapd_iface->num_bss; j++)
+@@ -5921,6 +5928,8 @@ int hostapd_disable_iface(struct hostapd
  		hostapd_cleanup_cs_params(hapd_iface->bss[j]);
+ 		hostapd_postponed_switches_drop(hapd_iface->bss[j]);
+ 	}
 +	/* the netdev goes down and ends the chain; no drv gets that report */
 +	hostapd_dfs_chain_drop(hapd_iface);
  #endif /* NEED_AP_MLME */
  	hapd_iface->radar_background.update_after_csa = 0;
  
-@@ -5403,6 +5412,11 @@ static int hostapd_remove_bss(struct hos
+@@ -6271,6 +6280,11 @@ static int hostapd_remove_bss(struct hos
  	if (idx < iface->num_bss) {
  		struct hostapd_data *hapd = iface->bss[idx];
  
@@ -109,7 +109,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			   __func__, hapd, hapd->conf->iface);
 --- a/src/ap/hostapd.h
 +++ b/src/ap/hostapd.h
-@@ -727,6 +727,8 @@ struct hostapd_iface {
+@@ -845,6 +845,8 @@ struct hostapd_iface {
  		int centr_freq_seg1_idx;
  		/* The AP width can change later without a chain move */
  		int chwidth;
@@ -120,7 +120,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		 */
 --- a/src/ap/ucode.c
 +++ b/src/ap/ucode.c
-@@ -468,6 +468,11 @@ uc_hostapd_bss_delete(uc_vm_t *vm, size_
+@@ -474,6 +474,11 @@ uc_hostapd_bss_delete(uc_vm_t *vm, size_
  		hostapd_free_link_stas(hapd);
  #endif /* CONFIG_IEEE80211BE */
  

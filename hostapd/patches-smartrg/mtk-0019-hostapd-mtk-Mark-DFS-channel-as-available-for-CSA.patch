@@ -23,7 +23,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/hostapd/ctrl_iface.c
 +++ b/hostapd/ctrl_iface.c
-@@ -2752,7 +2752,7 @@ static int hostapd_ctrl_iface_chan_switc
+@@ -2777,7 +2777,7 @@ static int hostapd_ctrl_iface_chan_switc
  		dfs_range += hostapd_is_dfs_overlap(
  			iface, bandwidth, settings.freq_params.center_freq2);
  
@@ -32,7 +32,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		ret = ieee80211_freq_to_chan(settings.freq_params.freq, &chan);
  		if (ret == NUM_HOSTAPD_MODES) {
  			wpa_printf(MSG_ERROR,
-@@ -2798,7 +2798,20 @@ static int hostapd_ctrl_iface_chan_switc
+@@ -2823,7 +2823,20 @@ static int hostapd_ctrl_iface_chan_switc
  		}
  	}
  
@@ -56,7 +56,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #endif /* NEED_AP_MLME */
 --- a/hostapd/hostapd_cli.c
 +++ b/hostapd/hostapd_cli.c
-@@ -1895,7 +1895,7 @@ static const struct hostapd_cli_cmd host
+@@ -1913,7 +1913,7 @@ static const struct hostapd_cli_cmd host
  	  "<addr> = send QoS Map Configure frame" },
  	{ "chan_switch", hostapd_cli_cmd_chan_switch, NULL,
  	  "<cs_count> <freq> [sec_channel_offset=] [center_freq1=]\n"
@@ -67,7 +67,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	{ "color_change", hostapd_cli_cmd_color_change, NULL,
 --- a/src/ap/ctrl_iface_ap.c
 +++ b/src/ap/ctrl_iface_ap.c
-@@ -1450,6 +1450,8 @@ int hostapd_parse_csa_settings(struct ho
+@@ -1572,6 +1572,8 @@ int hostapd_parse_csa_settings(struct ho
  		return ret;
  	}
  

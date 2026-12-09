@@ -18,20 +18,20 @@ Signed-off-by: Koral Ilgun <koral.ilgun@adtran.com>
 ---
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
-@@ -1526,6 +1526,12 @@ void hostapd_adv_ttlm_event(struct hosta
+@@ -2357,6 +2357,12 @@ void hostapd_free_hapd_data(struct hosta
+ 		hostapd_link_remove_next(hapd);
+ #endif /* CONFIG_IEEE80211BE */
  
- void hostapd_free_hapd_data(struct hostapd_data *hapd)
- {
 +#ifdef CONFIG_IEEE80211AX
 +	/* A color collision event arms this timer also for a BSS that is not
 +	 * started, and the BSS can be freed before the timer expires. */
 +	eloop_cancel_timeout(hostapd_switch_color_timeout_handler, hapd, NULL);
 +#endif /* CONFIG_IEEE80211AX */
 +
- #ifdef CONFIG_IEEE80211BE
- 	eloop_cancel_timeout(hostapd_link_remove_timeout_handler, hapd, NULL);
- 	eloop_cancel_timeout(hostapd_link_remove_finish, hapd, NULL);
-@@ -1704,11 +1710,6 @@ void hostapd_free_hapd_data(struct hosta
+ #ifdef NEED_AP_MLME
+ 	hostapd_cleanup_cs_refused(hapd);
+ 	hostapd_reply_holdoff_flush(hapd);
+@@ -2502,11 +2508,6 @@ void hostapd_free_hapd_data(struct hosta
  	}
  	eloop_cancel_timeout(auth_sae_process_commit, hapd, NULL);
  #endif /* CONFIG_SAE */

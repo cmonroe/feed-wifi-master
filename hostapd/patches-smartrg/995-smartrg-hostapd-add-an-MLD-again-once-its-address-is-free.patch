@@ -22,7 +22,7 @@ taken would log at each answer.
 ---
 --- a/openwrt/files/hostapd.uc
 +++ b/openwrt/files/hostapd.uc
-@@ -332,12 +332,30 @@ function iface_macaddr_options(config)
+@@ -366,12 +366,30 @@ function iface_macaddr_options(config)
  	};
  }
  
@@ -54,8 +54,8 @@ taken would log at each answer.
  }
  
  function iface_macaddr_sync(phydev, config)
-@@ -348,7 +366,8 @@ function iface_macaddr_sync(phydev, conf
- 		list[bss_macaddr_name(phydev.name, bss)] = bss_macaddr_entry(phydev, bss);
+@@ -382,7 +400,8 @@ function iface_macaddr_sync(phydev, conf
+ 		list[bss_macaddr_name(phydev.name, bss)] = bss_macaddr_entry(phydev, config, bss);
  
  	macaddr_sync_defer(ubus, "hostapd", phydev.name, list,
 -			   iface_macaddr_options(config));
@@ -64,7 +64,7 @@ taken would log at each answer.
  }
  
  function iface_supplicant_start(phydev)
-@@ -2168,7 +2187,7 @@ function mld_radio_mask(radios)
+@@ -2318,7 +2337,7 @@ function mld_radio_mask(radios)
  	return radio_mask;
  }
  
@@ -73,7 +73,7 @@ taken would log at each answer.
  {
  	let ret = phydev.macaddr_get(ubus, "hostapd", name, {
  		group: "mld",
-@@ -2181,18 +2200,20 @@ function mld_macaddr_get(phydev, name, c
+@@ -2331,18 +2350,20 @@ function mld_macaddr_get(phydev, name, c
  		return ret.macaddr;
  
  	let addr = ret.transport ? (config.macaddr ?? prev) : null;
@@ -97,7 +97,7 @@ taken would log at each answer.
  	wdev_remove(name);
  	let phydev = phy_list[config.phy];
  	if (!phydev) {
-@@ -2203,7 +2224,7 @@ function mld_add_bss(name, data, phy_lis
+@@ -2353,7 +2374,7 @@ function mld_add_bss(name, data, phy_lis
  		phy_list[config.phy] = phydev;
  	}
  
@@ -106,7 +106,7 @@ taken would log at each answer.
  	if (!data.macaddr)
  		return;
  
-@@ -2255,6 +2276,40 @@ function mld_reload_interface(name)
+@@ -2407,6 +2428,40 @@ function mld_reload_interface(name)
  	iface_set_config(name, config);
  }
  
@@ -147,7 +147,7 @@ taken would log at each answer.
  function mld_prev_set(new_mld, prev_mld)
  {
  	let news = {};
-@@ -2393,8 +2448,12 @@ function mld_set_config(config)
+@@ -2546,8 +2601,12 @@ function mld_set_config(config, recreate
  		if (!data.ifname)
  			mld_add_bss(name, data, phy_list, prev_mld[data.prev_name ?? name]);
  

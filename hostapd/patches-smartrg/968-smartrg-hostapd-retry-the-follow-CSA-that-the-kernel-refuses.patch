@@ -46,7 +46,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/openwrt/files/hostapd.uc
 +++ b/openwrt/files/hostapd.uc
-@@ -567,6 +567,29 @@ function iface_link_reload_cancel(name)
+@@ -601,6 +601,29 @@ function iface_link_reload_cancel(name)
  	delete hostapd.data.link_reload[name];
  }
  
@@ -76,7 +76,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  function iface_restart(phydev, config, old_config)
  {
  	let phy = phydev.name;
-@@ -574,6 +597,7 @@ function iface_restart(phydev, config, o
+@@ -608,6 +631,7 @@ function iface_restart(phydev, config, o
  
  	csa_timer_cancel(phy);
  	iface_link_reload_cancel(phy);
@@ -84,7 +84,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	if (pending)
  		pending.abort();
-@@ -1088,6 +1112,90 @@ function iface_csa_check(name)
+@@ -1143,6 +1167,90 @@ function iface_csa_check(name)
  		iface_restart(phydev, config, config);
  }
  
@@ -175,7 +175,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  function iface_channel_switch(name, config)
  {
  	let radio = config.radio;
-@@ -1140,17 +1248,8 @@ function iface_channel_switch(name, conf
+@@ -1195,17 +1303,8 @@ function iface_channel_switch(name, conf
  	hostapd.data.csa_timer ??= {};
  	csa_timer_cancel(name);
  
@@ -195,7 +195,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	return true;
  }
-@@ -2435,12 +2534,10 @@ let main_obj = {
+@@ -2642,12 +2741,10 @@ let main_obj = {
  			if (!iface)
  				return 0;
  
@@ -211,7 +211,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  				return 0;
  			}
  
-@@ -2500,7 +2597,7 @@ let main_obj = {
+@@ -2707,7 +2804,7 @@ let main_obj = {
  				if (req.args.csa) {
  					freq_info.csa_count = req.args.csa_count ?? 10;
  					if (!iface.switch_channel(freq_info))
@@ -220,7 +220,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  					delete hostapd.data.apsta_stopped[phy];
  					return 0;
-@@ -2516,6 +2613,14 @@ let main_obj = {
+@@ -2723,6 +2820,14 @@ let main_obj = {
  				return 0;
  
  			/*
@@ -237,7 +237,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			 * reported as a setup failure.
 --- a/src/ap/ucode.c
 +++ b/src/ap/ucode.c
-@@ -750,8 +750,15 @@ uc_hostapd_iface_stop(uc_vm_t *vm, size_
+@@ -785,8 +785,15 @@ uc_hostapd_iface_stop(uc_vm_t *vm, size_
  	if (iface->state != HAPD_IFACE_ENABLED)
  		uc_hostapd_disable_iface(iface);
  
@@ -254,7 +254,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	/* TRIGGER_ACS reports a channel for a running AP only */
  	hostapd_manual_acs_end(iface);
-@@ -927,8 +934,33 @@ uc_hostapd_iface_switch_channel(uc_vm_t
+@@ -966,8 +973,33 @@ uc_hostapd_iface_switch_channel(uc_vm_t
  
  	/* mac80211 completes the switch only if every BSS of the radio
  	 * takes part */
@@ -292,7 +292,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
 --- a/openwrt/files/wpa_supplicant.uc
 +++ b/openwrt/files/wpa_supplicant.uc
-@@ -1202,11 +1202,13 @@ function iface_hostapd_notify(ifname, if
+@@ -1211,11 +1211,13 @@ function iface_hostapd_notify(ifname, if
  	}
  }
  
@@ -308,7 +308,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		csa_count: info.csa_count ? info.csa_count - 1 : 0,
  		frequency: info.frequency,
  		sec_chan_offset: info.sec_chan_offset,
-@@ -1392,6 +1394,8 @@ return {
+@@ -1492,6 +1494,8 @@ return {
  	event: function(ifname, iface, ev, info) {
  		if (ev == "CH_SWITCH_STARTED" || ev == "LINK_CH_SWITCH_STARTED")
  			iface_channel_switch(ifname, iface, info);

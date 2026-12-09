@@ -2,31 +2,32 @@ From: Chad Monroe <chad@monroe.io>
 Date: Thu, 08 Oct 2026 17:56:45 -0700
 Subject: [PATCH] FT: Keep room for AssocResp elements that follow the RIC Response
 
-The (Re)Association Response gives all remaining room to the FT
-elements. The RIC Response in them has one RIC Data element for each
-RIC Data element in the request, so the request can make it fill that
-room. Most elements after the FT elements do not check the room, from
-HT Capabilities to the Multi-Link element. hostapd then writes them
-past the end of the heap buffer. Commit fcae90b60f0e ("FT: Fix
-off-by-2 buffer bounds check in wpa_ft_process_rdie()") corrects only
-the check for one RIC Data element.
+The RIC Response has one RIC Data element for each RIC Data element in
+the request, so the request can make the FT elements fill all the room
+that the (Re)Association Response gives them. Commit ebe890e186bc
+("FT: Do not allow RIC related items to consume all available room")
+keeps 200 octets of that room for the elements after the FT elements.
+Those elements can be longer: the Basic Multi-Link element repeats the
+profile of each other link. Most of their writers do not check the
+room, from HT Capabilities to the Multi-Link element, so hostapd
+writes them past the end of the heap buffer.
 
-The buffer now grows by the maximum length of the elements after the
-FT elements, and this reserve is not part of the room for the FT
-elements. The FT elements get the same room as before, so a response
-that fits today does not change. The RIC Response stops at the first
-RIC Data element that does not fit, with one error message instead of
-one for each remaining element.
+Add the maximum length of the elements after the FT elements to the
+buffer, and keep this reserve away from the FT elements, in addition
+to the 200 octets. The FT elements get the same room as without the
+reserve, so a response that fits does not change. The RIC Response
+stops at the first RIC Data element that does not fit, with one error
+message instead of one for each remaining element.
 
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- src/ap/ieee802_11.c  |   95 +++++++++++++++++++++++++++++++++++++++++++++++----
- src/ap/wpa_auth_ft.c |   12 ++++--
- 2 files changed, 97 insertions(+), 10 deletions(-)
+ src/ap/ieee802_11.c  |  106 ++++++++++++++++++++++++++++++++++++++++++++++++---
+ src/ap/wpa_auth_ft.c |   12 +++--
+ 2 files changed, 108 insertions(+), 10 deletions(-)
 
 --- a/src/ap/ieee802_11.c
 +++ b/src/ap/ieee802_11.c
-@@ -6962,6 +6962,91 @@ static int add_associated_sta(struct hos
+@@ -8876,6 +8876,102 @@ static int add_associated_sta(struct hos
  }
  
  
@@ -69,7 +70,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +{
 +	size_t len = ASSOC_RESP_TAIL_FIXED_LEN;
 +
-+	len += 2 + MAX(EXT_CAPA_MAX_LEN, hapd->iface->extended_capa_len);
++	len += 2 + MAX(EXT_CAPAB_DEFINED_OCTETS,
++		       hapd->iface->extended_capa_len);
 +	len += 2 + hapd->conf->qos_map_set_len;
 +	len += hostapd_mbo_ie_len(hapd);
 +	if (hapd->conf->assocresp_elements)
@@ -86,11 +88,21 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	len += 14; /* MSCS Descriptor element with an MSCS Status */
 +#endif /* CONFIG_ROBUST_AV */
 +	len += hostapd_eid_wfa_capab_len(hapd);
++#ifdef CONFIG_IEEE80211AX
++	if (hostapd_sta_rtwt_capab(sta))
++		len += hostapd_eid_rtwt_len(hapd);
++#endif /* CONFIG_IEEE80211AX */
 +#ifdef CONFIG_IEEE80211BE
 +	len += hostapd_eid_eht_ml_assoc_len(hapd, sta);
 +	len += hostapd_eid_eht_ml_tid_to_link_map_len(hapd);
-+	len += 2 + 2; /* TID-To-Link Mapping that rejects a negotiation */
++	len += hostapd_eid_neg_ttlm_assoc_len();
 +#endif /* CONFIG_IEEE80211BE */
++#ifdef CONFIG_IEEE80211BN
++	if (hostapd_is_uhr_enabled(hapd)) {
++		len += hostapd_eid_uhr_capab_len(hapd, IEEE80211_MODE_AP);
++		len += 3 + IEEE80211_UHR_OPER_MAX_SIZE;
++	}
++#endif /* CONFIG_IEEE80211BN */
 +	/*
 +	 * wpa_write_rsn_ie() writes the RSNE header before it checks the
 +	 * room, so the RSNE writers after the FT elements need a reserve too.
@@ -116,39 +128,45 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +
 +
  static u16 send_assoc_resp(struct hostapd_data *hapd, struct sta_info *sta,
- 			   const u8 *addr, u16 status_code, int reassoc,
- 			   const u8 *ies, size_t ies_len, int rssi,
-@@ -6969,15 +7054,13 @@ static u16 send_assoc_resp(struct hostap
+ 			   const u8 *addr, bool no_sta, u16 status_code,
+ 			   int reassoc, const u8 *ies, size_t ies_len, int rssi,
+@@ -8883,21 +8979,19 @@ static u16 send_assoc_resp(struct hostap
  {
  	int send_len;
- 	u8 *buf;
+ 	u8 *buf, *end;
 -	size_t buflen;
 +	size_t buflen, tail_len;
  	struct ieee80211_mgmt *reply;
  	u8 *p;
+ 	/* see wpa_driver_ap_params::sta_prof_cntdwn_offs, here in reply */
+ 	u16 sta_prof_cntdwn_offs[MAX_NUM_MLD_LINKS][2] = { { 0 } };
  	u16 res = WLAN_STATUS_SUCCESS;
  
--	buflen = sizeof(struct ieee80211_mgmt) + 1024;
+-	buflen = sizeof(struct ieee80211_mgmt) + 1224;
++	tail_len = assoc_resp_tail_len(hapd, sta);
++	buflen = sizeof(struct ieee80211_mgmt) + 1224 + tail_len;
+ #ifdef CONFIG_IEEE80211AX
+ 	if (hostapd_sta_rtwt_capab(sta))
+ 		buflen += hostapd_eid_rtwt_len(hapd);
+ #endif /* CONFIG_IEEE80211AX */
 -#ifdef CONFIG_ROBUST_AV
 -	buflen += 14; /* MSCS Descriptor element with an MSCS Status */
 -#endif /* CONFIG_ROBUST_AV */
-+	tail_len = assoc_resp_tail_len(hapd, sta);
-+	buflen = sizeof(struct ieee80211_mgmt) + 1024 + tail_len;
+ 
  #ifdef CONFIG_FILS
  	if (sta && sta->fils_hlp_resp)
- 		buflen += wpabuf_len(sta->fils_hlp_resp);
-@@ -7051,7 +7134,7 @@ static u16 send_assoc_resp(struct hostap
- 		/* IEEE 802.11r: Mobility Domain Information, Fast BSS
- 		 * Transition Information, RSN, [RIC Response] */
- 		p = wpa_sm_write_assoc_resp_ies(sta->wpa_sm, p,
--						buf + buflen - p,
-+						buf + buflen - tail_len - p,
- 						sta->auth_alg, ies, ies_len,
- 						omit_rsnxe, reassoc,
- 						sta->vlan_id);
+@@ -8980,7 +9074,7 @@ static u16 send_assoc_resp(struct hostap
+ 
+ #ifdef CONFIG_IEEE80211R_AP
+ 	if (sta && status_code == WLAN_STATUS_SUCCESS) {
+-		size_t left = end - p;
++		size_t left = end - tail_len - p;
+ 
+ 		/* Try to minimize risk of running out of room for additional
+ 		 * elements after the FT related ones. */
 --- a/src/ap/wpa_auth_ft.c
 +++ b/src/ap/wpa_auth_ft.c
-@@ -2418,7 +2418,7 @@ static u8 * wpa_ft_process_rdie(struct w
+@@ -2906,7 +2906,7 @@ static u8 * wpa_ft_process_rdie(struct w
  
  	if (end - pos < 2 + (int) sizeof(*rdie)) {
  		wpa_printf(MSG_ERROR, "FT: Not enough room for response RDIE");
@@ -157,7 +175,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  
  	*pos++ = WLAN_EID_RIC_DATA;
-@@ -2490,6 +2490,7 @@ static u8 * wpa_ft_process_ric(struct wp
+@@ -2976,6 +2976,7 @@ static u8 * wpa_ft_process_ric(struct wp
  {
  	const u8 *rpos, *start;
  	const struct rsn_rdie *rdie;
@@ -165,7 +183,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	wpa_hexdump(MSG_MSGDUMP, "FT: RIC Request", ric, ric_len);
  
-@@ -2508,9 +2509,12 @@ static u8 * wpa_ft_process_ric(struct wp
+@@ -2994,9 +2995,12 @@ static u8 * wpa_ft_process_ric(struct wp
  				break;
  			rpos += 2 + rpos[1];
  		}

@@ -5,32 +5,22 @@ Subject: [PATCH] hostapd: refresh the ucode BSS list when a BSS starts
 A stop of an interface releases the ucode resource of each BSS, and
 the next start gives each BSS a new resource. The hostapd.bss list
 of the script keeps the released resources, so the next in-place
-reload passes them to the BSS order call, which reads their NULL data.
+reload passes them to the BSS order call, which rejects them. The
+reload then fails, and the script restarts the interface.
 
 Each start of a BSS replaces its own entry in the list, because every
 setup path passes that point and no teardown path reaches it. Only the
 entry of that BSS changes, because a resource made for a stopped BSS
-can outlive the BSS. The BSS order call also rejects a released BSS
-or a BSS of another interface, because a script can pass any value.
-The reload then fails, and the script restarts the interface.
+can outlive the BSS.
 
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- src/ap/ucode.c |   21 ++++++++++++++++++++-
- 1 file changed, 20 insertions(+), 1 deletion(-)
+ src/ap/ucode.c |   19 +++++++++++++++++++
+ 1 file changed, 19 insertions(+)
 
 --- a/src/ap/ucode.c
 +++ b/src/ap/ucode.c
-@@ -627,7 +627,7 @@ uc_hostapd_iface_set_bss_order(uc_vm_t *
- 		struct hostapd_data *bss;
- 
- 		bss = ucv_resource_data(ucv_array_get(bss_list, i), "hostapd.bss");
--		if (bss->iface != iface)
-+		if (!bss || bss->iface != iface)
- 			goto free;
- 
- 		for (size_t k = 0; k < i; k++)
-@@ -1598,6 +1598,19 @@ void hostapd_ucode_forget_bss(struct hos
+@@ -1711,6 +1711,19 @@ void hostapd_ucode_forget_bss(struct hos
  	hapd->ucode.idx = 0;
  }
  
@@ -50,7 +40,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  void hostapd_ucode_bss_cb(struct hostapd_data *hapd, const char *type)
  {
  	uc_value_t *val;
-@@ -1606,6 +1619,12 @@ void hostapd_ucode_bss_cb(struct hostapd
+@@ -1719,6 +1732,12 @@ void hostapd_ucode_bss_cb(struct hostapd
  		return;
  
  	val = hostapd_ucode_bss_get_uval(hapd);

@@ -3,11 +3,17 @@ Date: Sun, 11 Oct 2026 19:38:42 -0700
 Subject: [PATCH] hostapd: answer a repeated FT request with the same ANonce
 
 A non-AP STA that does not receive the FT response in time sends its
-request again, with the same SNonce. The AP processed the second
-request as a new exchange and generated a new ANonce, which replaced
-the first one. The STA can use either response for its Reassociation
-Request frame. When it used the first one, the AP rejected the
+request again, with the same SNonce. An AP that processes the second
+request as a new exchange generates a new ANonce, which replaces the
+first one. The STA can use either response for its Reassociation
+Request frame. When it uses the first one, the AP rejects the
 reassociation with status 55 (Invalid FTE).
+
+OpenWrt commit 23fca87bb04e ("hostapd: answer a repeated FT
+authentication request with the same response") answers a repeated
+request over the air that has the same elements. It does not see a
+request over the DS, or a repeated request whose other elements
+differ.
 
 Keep the ANonce when the request repeats the pending one: same SNonce,
 same PMKR1Name, and no valid Reassociation Request frame for it yet.
@@ -24,7 +30,7 @@ FT over the air and FT over the DS use the same function.
 
 --- a/src/ap/wpa_auth_ft.c
 +++ b/src/ap/wpa_auth_ft.c
-@@ -3150,10 +3150,14 @@ static int wpa_ft_process_auth_req(struc
+@@ -3685,10 +3685,14 @@ static int wpa_ft_process_auth_req(struc
  	size_t identity_len = 0, radius_cui_len = 0;
  	size_t pmk_r1_len, kdk_len, len;
  	int retval = WLAN_STATUS_UNSPECIFIED_FAILURE;
@@ -39,7 +45,7 @@ FT over the air and FT over the DS use the same function.
  	sm->pmk_r1_name_valid = 0;
  	conf = &sm->wpa_auth->conf;
  
-@@ -3276,6 +3280,9 @@ static int wpa_ft_process_auth_req(struc
+@@ -3811,6 +3815,9 @@ static int wpa_ft_process_auth_req(struc
  
  pmk_r1_derived:
  	wpa_hexdump_key(MSG_DEBUG, "FT: Selected PMK-R1", pmk_r1, pmk_r1_len);
@@ -49,7 +55,7 @@ FT over the air and FT over the DS use the same function.
  	sm->pmk_r1_name_valid = 1;
  	os_memcpy(sm->pmk_r1_name, pmk_r1_name, WPA_PMK_NAME_LEN);
  	os_memcpy(sm->pmk_r1, pmk_r1, pmk_r1_len);
-@@ -3300,12 +3307,6 @@ pmk_r1_derived:
+@@ -3835,12 +3842,6 @@ pmk_r1_derived:
  	else
  		sm->hash_alg = RSN_HASH_SHA256;
  
@@ -62,7 +68,7 @@ FT over the air and FT over the DS use the same function.
  	/* Now that we know the correct PMK-R1 length and as such, the length
  	 * of the MIC field, fetch the SNonce. */
  	if (pmk_r1_len == SHA512_MAC_LEN) {
-@@ -3318,7 +3319,7 @@ pmk_r1_derived:
+@@ -3853,7 +3854,7 @@ pmk_r1_derived:
  			goto out;
  		}
  
@@ -71,7 +77,7 @@ FT over the air and FT over the DS use the same function.
  	} else if (pmk_r1_len == SHA384_MAC_LEN) {
  		const struct rsn_ftie_sha384 *ftie;
  
-@@ -3329,7 +3330,7 @@ pmk_r1_derived:
+@@ -3864,7 +3865,7 @@ pmk_r1_derived:
  			goto out;
  		}
  
@@ -80,7 +86,7 @@ FT over the air and FT over the DS use the same function.
  	} else {
  		const struct rsn_ftie *ftie;
  
-@@ -3340,8 +3341,27 @@ pmk_r1_derived:
+@@ -3875,8 +3876,27 @@ pmk_r1_derived:
  			goto out;
  		}
  
@@ -109,7 +115,7 @@ FT over the air and FT over the DS use the same function.
  
  	wpa_hexdump(MSG_DEBUG, "FT: Received SNonce",
  		    sm->SNonce, WPA_NONCE_LEN);
-@@ -3372,7 +3392,10 @@ pmk_r1_derived:
+@@ -3908,7 +3928,10 @@ pmk_r1_derived:
  
  	sm->pairwise = pairwise;
  	sm->PTK_valid = true;
@@ -118,10 +124,10 @@ FT over the air and FT over the DS use the same function.
 +	 * must not go to the driver a second time. */
 +	if (!repeated)
 +		sm->tk_already_set = false;
- 	wpa_ft_install_ptk(sm, 0);
- 
- 	if (wpa_ft_set_vlan(sm->wpa_auth, sm->addr, &vlan) < 0) {
-@@ -3417,6 +3440,7 @@ pmk_r1_derived:
+ #ifdef CONFIG_IEEE80211BE
+ 	/* The driver station of the address belongs to the association on
+ 	 * another link of the AP MLD: the PTK waits for the reassociation */
+@@ -3962,6 +3985,7 @@ pmk_r1_derived:
  
  	*resp_ies_len = pos - *resp_ies;
  
@@ -129,17 +135,17 @@ FT over the air and FT over the DS use the same function.
  	retval = WLAN_STATUS_SUCCESS;
  	goto out;
  fail:
-@@ -3713,6 +3737,7 @@ int wpa_ft_validate_reassoc(struct wpa_s
+@@ -4317,6 +4341,7 @@ int wpa_ft_validate_reassoc(struct wpa_s
  	}
  #endif /* CONFIG_OCV */
  
 +	sm->ft_reassoc_pending = 0;
  	retval = WLAN_STATUS_SUCCESS;
  out:
- 	wpa_ft_parse_ies_free(&parse);
+ 	wpabuf_free(sta_addrs);
 --- a/src/ap/wpa_auth_i.h
 +++ b/src/ap/wpa_auth_i.h
-@@ -95,6 +95,9 @@ struct wpa_state_machine {
+@@ -97,6 +97,9 @@ struct wpa_state_machine {
  #ifdef CONFIG_IEEE80211R_AP
  	unsigned int ft_completed:1;
  	unsigned int pmk_r1_name_valid:1;
@@ -151,7 +157,7 @@ FT over the air and FT over the DS use the same function.
  	unsigned int pmkid_set:1;
 --- a/src/ap/wpa_auth.c
 +++ b/src/ap/wpa_auth.c
-@@ -2501,6 +2501,7 @@ int wpa_auth_sm_event(struct wpa_state_m
+@@ -2564,6 +2564,7 @@ int wpa_auth_sm_event(struct wpa_state_m
  		sm->xxkey_len = 0;
  		os_memset(sm->pmk_r1, 0, sizeof(sm->pmk_r1));
  		sm->pmk_r1_len = 0;

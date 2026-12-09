@@ -222,7 +222,7 @@
  			   iface->acs_num_retries,
  			   iface->acs_num_completed_scans + 1,
  			   iface->conf->acs_num_scans);
-@@ -1653,15 +1673,17 @@ static int acs_request_scan(struct hosta
+@@ -1653,14 +1673,16 @@ static int acs_request_scan(struct hosta
  		iface->acs_num_retries++;
  		if (iface->acs_num_retries >= ACS_SCAN_RETRY_MAX_COUNT) {
  			wpa_printf(MSG_ERROR,
@@ -233,8 +233,7 @@
  			return -1;
  		}
  
- 		wpa_printf(hostapd_mld_partner_scanning(iface->bss[0]) ?
- 			   MSG_DEBUG : MSG_INFO,
+ 		wpa_printf(MSG_INFO,
 -			   "Failed to request acs scan ret=%d (%s) - try to scan after %d seconds",
 -			   ret, strerror(-ret), ACS_SCAN_RETRY_INTERVAL);
 +			   "ACS(%s): Failed to request scan ret=%d (%s) - try again after %d seconds",
@@ -243,7 +242,7 @@
  		eloop_cancel_timeout(acs_scan_retry, iface, NULL);
  		eloop_register_timeout(ACS_SCAN_RETRY_INTERVAL, 0,
  				       acs_scan_retry, iface, NULL);
-@@ -1669,7 +1691,8 @@ static int acs_request_scan(struct hosta
+@@ -1668,7 +1690,8 @@ static int acs_request_scan(struct hosta
  	}
  
  	if (ret < 0) {
@@ -253,7 +252,7 @@
  		acs_cleanup(iface);
  		return -1;
  	}
-@@ -1697,7 +1720,8 @@ static void acs_scan_retry(void *eloop_d
+@@ -1696,7 +1719,8 @@ static void acs_scan_retry(void *eloop_d
  
  	if (acs_request_scan(iface)) {
  		wpa_printf(MSG_ERROR,
@@ -263,7 +262,7 @@
  		acs_fail(iface);
  	}
  }
-@@ -1707,10 +1731,12 @@ enum hostapd_chan_status acs_init(struct
+@@ -1706,10 +1730,12 @@ enum hostapd_chan_status acs_init(struct
  {
  	int err;
  

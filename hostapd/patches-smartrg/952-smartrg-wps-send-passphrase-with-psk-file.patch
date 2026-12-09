@@ -28,7 +28,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/src/ap/wps_hostapd.c
 +++ b/src/ap/wps_hostapd.c
-@@ -430,6 +430,7 @@ static int hapd_wps_reconfig_in_memory(s
+@@ -456,6 +456,7 @@ static int hapd_wps_reconfig_in_memory(s
  			    hexstr2bin((const char *) cred->key,
  				       bss->ssid.wpa_psk->psk, PMK_LEN) == 0) {
  				bss->ssid.wpa_psk->group = 1;
@@ -36,7 +36,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  				os_free(bss->ssid.wpa_passphrase);
  				bss->ssid.wpa_passphrase = NULL;
  			}
-@@ -1097,6 +1098,7 @@ int hostapd_init_wps(struct hostapd_data
+@@ -1123,6 +1124,7 @@ int hostapd_init_wps(struct hostapd_data
  	struct wps_context *wps;
  	struct wps_registrar_config cfg;
  	u8 *multi_ap_netw_key = NULL;
@@ -44,7 +44,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	if (conf->wps_state == 0) {
  		hostapd_wps_clear_ies(hapd, 0);
-@@ -1235,17 +1237,16 @@ int hostapd_init_wps(struct hostapd_data
+@@ -1261,17 +1263,16 @@ int hostapd_init_wps(struct hostapd_data
  		wps->auth_types |= WPS_AUTH_OPEN;
  	}
  
@@ -66,7 +66,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		wps->network_key_len = 2 * PMK_LEN;
  #ifdef CONFIG_WEP
  	} else if (conf->ssid.wep.keys_set && conf->ssid.wep.key[0]) {
-@@ -1258,8 +1259,8 @@ int hostapd_init_wps(struct hostapd_data
+@@ -1284,8 +1285,8 @@ int hostapd_init_wps(struct hostapd_data
  #endif /* CONFIG_WEP */
  	}
  
@@ -77,7 +77,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		wps->psk_set = 1;
  	}
  
-@@ -1463,6 +1464,7 @@ void hostapd_update_wps(struct hostapd_d
+@@ -1489,6 +1490,7 @@ void hostapd_update_wps(struct hostapd_d
  {
  	struct wps_context *wps = hapd->wps;
  	struct hostapd_bss_config *conf = hapd->conf;
@@ -85,7 +85,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	if (!wps)
  		return;
-@@ -1483,19 +1485,18 @@ void hostapd_update_wps(struct hostapd_d
+@@ -1509,19 +1511,18 @@ void hostapd_update_wps(struct hostapd_d
  	wps->network_key = NULL;
  	wps->network_key_len = 0;
  	wps->psk_set = 0;
@@ -109,7 +109,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		wps->network_key_len = 2 * PMK_LEN;
  #ifdef CONFIG_WEP
  	} else if (conf->ssid.wep.keys_set && conf->ssid.wep.key[0]) {
-@@ -1508,8 +1509,8 @@ void hostapd_update_wps(struct hostapd_d
+@@ -1534,8 +1535,8 @@ void hostapd_update_wps(struct hostapd_d
  #endif /* CONFIG_WEP */
  	}
  
@@ -122,7 +122,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
 --- a/hostapd/config_file.c
 +++ b/hostapd/config_file.c
-@@ -3095,6 +3095,7 @@ static int hostapd_config_fill(struct ho
+@@ -3189,6 +3189,7 @@ static int hostapd_config_fill(struct ho
  			return 1;
  		}
  		bss->ssid.wpa_psk->group = 1;
@@ -132,7 +132,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		bss->ssid.wpa_psk_set = 1;
 --- a/src/ap/ap_config.c
 +++ b/src/ap/ap_config.c
-@@ -495,10 +495,29 @@ static int hostapd_derive_psk(struct hos
+@@ -508,10 +508,29 @@ static int hostapd_derive_psk(struct hos
  	}
  	wpa_hexdump_key(MSG_DEBUG, "PSK (from passphrase)",
  			ssid->wpa_psk->psk, PMK_LEN);
@@ -172,7 +172,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	char keyid[KEYID_LEN];
  	int wps;
  	u8 psk[PMK_LEN];
-@@ -1508,6 +1509,8 @@ int hostapd_maclist_found(struct mac_acl
+@@ -1563,6 +1564,8 @@ bool hostapd_epcs_ac_params_higher(const
  const u8 * hostapd_get_psk(const struct hostapd_bss_config *conf,
  			   const u8 *addr, const u8 *p2p_dev_addr,
  			   const u8 *prev_psk, int *vlan_id);
@@ -183,7 +183,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		       struct vlan_description *vlan_desc);
 --- a/wpa_supplicant/ap.c
 +++ b/wpa_supplicant/ap.c
-@@ -601,6 +601,7 @@ static int wpa_supplicant_conf_ap(struct
+@@ -616,6 +616,7 @@ static int wpa_supplicant_conf_ap(struct
  			return -1;
  		os_memcpy(bss->ssid.wpa_psk->psk, ssid->psk, PMK_LEN);
  		bss->ssid.wpa_psk->group = 1;

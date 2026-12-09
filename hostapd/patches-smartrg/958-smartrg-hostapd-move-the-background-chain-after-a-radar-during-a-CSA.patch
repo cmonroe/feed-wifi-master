@@ -21,7 +21,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/src/ap/dfs.c
 +++ b/src/ap/dfs.c
-@@ -1178,6 +1178,17 @@ static void hostapd_dfs_update_backgroun
+@@ -1184,6 +1184,17 @@ static void hostapd_dfs_update_backgroun
  }
  
  
@@ -39,7 +39,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static bool
  hostapd_is_freq_in_current_hw_info(struct hostapd_iface *iface, int freq)
  {
-@@ -1448,8 +1459,12 @@ hostapd_dfs_background_start_channel_swi
+@@ -1454,8 +1465,12 @@ hostapd_dfs_background_start_channel_swi
  		   hostapd_csa_in_progress(iface) ? "yes" : "no");
  
  	/* Check if CSA in progress */
@@ -55,7 +55,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		/*
 --- a/src/ap/drv_callbacks.c
 +++ b/src/ap/drv_callbacks.c
-@@ -1445,6 +1445,7 @@ void hostapd_event_ch_switch(struct host
+@@ -1469,6 +1469,7 @@ event:
  		wpa_msg(hapd->msg_ctx, MSG_INFO, AP_CSA_FINISHED
  			"freq=%d dfs=%d", freq, is_dfs);
  		hostapd_ubus_notify_csa(hapd, freq);
@@ -63,7 +63,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	} else if (hapd->iface->drv_flags & WPA_DRIVER_FLAGS_DFS_OFFLOAD) {
  		/* Complete AP configuration for the first bring up. */
  		if (is_dfs0 > 0 &&
-@@ -2402,6 +2403,10 @@ static void hostapd_event_dfs_cac_aborte
+@@ -2515,6 +2516,10 @@ static void hostapd_event_dfs_cac_aborte
  	hostapd_dfs_complete_cac(hapd->iface, 0, radar->freq, radar->ht_enabled,
  				 radar->chan_offset, radar->chan_width,
  				 radar->cf1, radar->cf2);
@@ -76,9 +76,9 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
-@@ -5063,6 +5063,7 @@ int hostapd_disable_iface(struct hostapd
- 	for (j = 0; j < hapd_iface->num_bss; j++)
- 		hostapd_cleanup_cs_params(hapd_iface->bss[j]);
+@@ -5927,6 +5927,7 @@ int hostapd_disable_iface(struct hostapd
+ 		hostapd_postponed_switches_drop(hapd_iface->bss[j]);
+ 	}
  #endif /* NEED_AP_MLME */
 +	hapd_iface->radar_background.update_after_csa = 0;
  
@@ -86,7 +86,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	for (j = 0; j < hapd_iface->num_bss; j++) {
 --- a/src/ap/hostapd.h
 +++ b/src/ap/hostapd.h
-@@ -728,6 +728,8 @@ struct hostapd_iface {
+@@ -846,6 +846,8 @@ struct hostapd_iface {
  		unsigned int temp_ch:1;
  		/* CAC started on radar offchain */
  		unsigned int cac_started:1;
@@ -95,7 +95,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	} radar_background;
  
  	u16 hw_flags;
-@@ -952,6 +954,7 @@ void hostapd_channel_list_updated(struct
+@@ -1083,6 +1085,7 @@ void hostapd_channel_list_updated(struct
  void hostapd_set_state(struct hostapd_iface *iface, enum hostapd_iface_state s);
  const char * hostapd_state_text(enum hostapd_iface_state s);
  int hostapd_csa_in_progress(struct hostapd_iface *iface);

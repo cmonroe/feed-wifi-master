@@ -33,7 +33,7 @@ once, and the chain is off during that restart.
  #include "common/ieee802_11_defs.h"
  #include "common/hw_features_common.h"
  #include "common/wpa_ctrl.h"
-@@ -1438,6 +1439,11 @@ static void hostapd_dfs_update_backgroun
+@@ -1444,6 +1445,11 @@ static void hostapd_dfs_update_backgroun
  
  void hostapd_dfs_csa_finished(struct hostapd_iface *iface)
  {
@@ -45,7 +45,7 @@ once, and the chain is off during that restart.
  	if (!iface->radar_background.update_after_csa)
  		return;
  
-@@ -1449,6 +1455,7 @@ void hostapd_dfs_csa_finished(struct hos
+@@ -1455,6 +1461,7 @@ void hostapd_dfs_csa_finished(struct hos
  
  void hostapd_dfs_chain_drop(struct hostapd_iface *iface)
  {
@@ -53,7 +53,7 @@ once, and the chain is off during that restart.
  	iface->radar_background.channel = -1;
  	iface->radar_background.cac_started = 0;
  	iface->radar_background.temp_ch = 0;
-@@ -1651,15 +1658,64 @@ hostapd_dfs_start_channel_switch_backgro
+@@ -1657,15 +1664,64 @@ hostapd_dfs_start_channel_switch_backgro
  		hostapd_set_oper_centr_freq_seg1_idx(iface->conf, seg1);
  	}
  
@@ -120,7 +120,7 @@ once, and the chain is off during that restart.
  int hostapd_dfs_complete_cac(struct hostapd_iface *iface, int success, int freq,
  			     int ht_enabled, int chan_offset, int chan_width,
  			     int cf1, int cf2, bool background)
-@@ -2296,6 +2352,12 @@ int hostapd_dfs_radar_detected(struct ho
+@@ -2302,6 +2358,12 @@ int hostapd_dfs_radar_detected(struct ho
  			   cf1, cf2, HOSTAPD_CHAN_DFS_UNAVAILABLE))
  		return 0;
  
@@ -135,7 +135,7 @@ once, and the chain is off during that restart.
  	 * radar there moves the AP. */
 --- a/src/ap/hostapd.h
 +++ b/src/ap/hostapd.h
-@@ -743,6 +743,8 @@ struct hostapd_iface {
+@@ -856,6 +856,8 @@ struct hostapd_iface {
  		unsigned int cac_started:1;
  		/* Chain move deferred until the running CSA ends */
  		unsigned int update_after_csa:1;
@@ -156,7 +156,7 @@ once, and the chain is off during that restart.
  				  unsigned int mode);
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
-@@ -4362,6 +4362,7 @@ void hostapd_interface_deinit(struct hos
+@@ -5224,6 +5224,7 @@ void hostapd_interface_deinit(struct hos
  
  #ifdef NEED_AP_MLME
  	hostapd_dfs_detect_mode_clear(iface);
@@ -164,7 +164,7 @@ once, and the chain is off during that restart.
  #endif /* NEED_AP_MLME */
  
  	for (j = (int) iface->num_bss - 1; j >= 0; j--) {
-@@ -5068,6 +5069,9 @@ int hostapd_disable_iface(struct hostapd
+@@ -5933,6 +5934,9 @@ int hostapd_disable_iface(struct hostapd
  
  	/* a forced restart must not enable an interface that was disabled */
  	hostapd_ubus_csa_fallback_cancel(hapd_iface);
@@ -176,7 +176,7 @@ once, and the chain is off during that restart.
  		return hapd_iface->disable_iface_cb(hapd_iface);
 --- a/src/ap/ucode.c
 +++ b/src/ap/ucode.c
-@@ -762,6 +762,13 @@ uc_hostapd_iface_stop(uc_vm_t *vm, size_
+@@ -797,6 +797,13 @@ uc_hostapd_iface_stop(uc_vm_t *vm, size_
  		hostapd_bss_stop_ap(iface->bss[i]);
  	}
  

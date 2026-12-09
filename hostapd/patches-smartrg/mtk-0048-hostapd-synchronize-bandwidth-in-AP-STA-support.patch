@@ -29,17 +29,17 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
  openwrt/files/hostapd.uc        |   18 +++
  openwrt/files/wpa_supplicant.uc |    6 +
- src/ap/ucode.c                  |   89 ++++++++++++++----
+ src/ap/ucode.c                  |   85 ++++++++++++++---
  src/drivers/driver.h            |   16 +++
  src/drivers/driver_nl80211.c    |   62 ++++++++++--
  src/utils/ucode.c               |   20 ++--
  wpa_supplicant/driver_i.h       |   10 ++
  wpa_supplicant/ucode.c          |  195 ++++++++++++++++++++++++++++++++++------
- 8 files changed, 350 insertions(+), 66 deletions(-)
+ 8 files changed, 348 insertions(+), 64 deletions(-)
 
 --- a/src/ap/ucode.c
 +++ b/src/ap/ucode.c
-@@ -746,6 +746,9 @@ uc_hostapd_iface_stop(uc_vm_t *vm, size_
+@@ -781,6 +781,9 @@ uc_hostapd_iface_stop(uc_vm_t *vm, size_
  	if (!iface)
  		return NULL;
  
@@ -49,34 +49,29 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (iface->state != HAPD_IFACE_ENABLED)
  		uc_hostapd_disable_iface(iface);
  
-@@ -778,8 +781,21 @@ uc_hostapd_iface_start(uc_vm_t *vm, size
- 	if (!iface)
+@@ -817,6 +820,18 @@ uc_hostapd_iface_start(uc_vm_t *vm, size
  		return NULL;
  
--	if (!info)
+ 	conf = iface->conf;
++
 +	wpa_printf(MSG_INFO, "%s: start iface for %s in state %s\n",
 +			__func__, iface->phy, hostapd_state_text(iface->state));
 +
-+	conf = iface->conf;
++	/*
++	 * Without channel info a parked iface would start on stale channel
++	 * data, so it must keep start_disabled.
++	 */
++	if (!info && iface->state != HAPD_IFACE_ENABLED &&
++	    iface->state != HAPD_IFACE_DFS)
++		return ucv_boolean_new(false);
 +
-+	if (!info) {
-+		/*
-+		 * Starting a parked iface without channel info would clear
-+		 * start_disabled and bring the AP up on stale channel data;
-+		 * only a live iface may take this path (parameter refresh).
-+		 */
-+		if (iface->state != HAPD_IFACE_ENABLED)
-+			return ucv_boolean_new(false);
- 		goto out;
-+	}
- 
- 	if (ucv_type(info) != UC_OBJECT)
- 		return NULL;
-@@ -793,27 +809,40 @@ uc_hostapd_iface_start(uc_vm_t *vm, size
+ 	for (i = 0; i < iface->num_bss; i++)
+ 		iface->bss[i]->conf->start_disabled = 0;
+ 	iface->conf->channel_defer = 0;
+@@ -837,26 +852,40 @@ uc_hostapd_iface_start(uc_vm_t *vm, size
  		}								\
  	} while(0)
  
--	conf = iface->conf;
 +#define OPER_CHANGED(field, name)						\
 +	do {									\
 +		intval = ucv_int64_get(ucv_object_get(info, name, NULL));	\
@@ -125,7 +120,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	intval = ucv_int64_get(ucv_object_get(info, "frequency", NULL));
  	if (!errno)
-@@ -847,6 +876,15 @@ out:
+@@ -886,6 +915,15 @@ out:
  		return ucv_boolean_new(true);
  	}
  
@@ -141,7 +136,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	for (i = 0; i < iface->num_bss; i++) {
  		struct hostapd_data *hapd = iface->bss[i];
  
-@@ -893,10 +931,14 @@ uc_hostapd_iface_switch_channel(uc_vm_t
+@@ -932,10 +970,14 @@ uc_hostapd_iface_switch_channel(uc_vm_t
  		return ucv_boolean_new(false);
  	}
  
@@ -158,7 +153,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		csa.freq_params.sec_channel_offset = intval;
  
  	csa.freq_params.ht_enabled = conf->ieee80211n;
-@@ -925,13 +967,24 @@ uc_hostapd_iface_switch_channel(uc_vm_t
+@@ -964,13 +1006,24 @@ uc_hostapd_iface_switch_channel(uc_vm_t
  		break;
  	}
  
@@ -321,7 +316,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (event == EVENT_LINK_CH_SWITCH_STARTED)
  		ucv_object_add(val, "link_id", ucv_int64_new(data->ch_switch.link_id));
  
-@@ -618,7 +659,7 @@ out:
+@@ -638,7 +679,7 @@ out:
  }
  
  static void
@@ -330,7 +325,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  {
  	int sec_chan = 0;
  	const u8 *ie;
-@@ -640,6 +681,124 @@ uc_wpas_iface_status_bss(uc_value_t *ret
+@@ -660,6 +701,124 @@ uc_wpas_iface_status_bss(uc_value_t *ret
  	ucv_object_add(ret, "frequency", ucv_int64_new(bss->freq));
  }
  
@@ -388,7 +383,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +		return;
 +
 +	os_memset(&ci, 0, sizeof(ci));
-+	if (wpa_drv_channel_info(wpa_s, &ci) < 0 ||
++	if (wpa_drv_channel_info(wpa_s, -1, &ci) < 0 ||
 +	    !ci.frequency || ci.chanwidth == CHAN_WIDTH_UNKNOWN)
 +		return;
 +
@@ -455,7 +450,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static void
  uc_wpas_iface_status_multi_ap(uc_vm_t *vm, uc_value_t *ret, struct wpa_supplicant *wpa_s)
  {
-@@ -661,7 +820,6 @@ static uc_value_t *
+@@ -681,7 +840,6 @@ static uc_value_t *
  uc_wpas_iface_status(uc_vm_t *vm, size_t nargs)
  {
  	struct wpa_supplicant *wpa_s = uc_fn_thisval("wpas.iface");
@@ -463,7 +458,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	uc_value_t *ret;
  
  	if (!wpa_s)
-@@ -671,31 +829,10 @@ uc_wpas_iface_status(uc_vm_t *vm, size_t
+@@ -691,31 +849,10 @@ uc_wpas_iface_status(uc_vm_t *vm, size_t
  
  	ucv_object_add(ret, "state", ucv_string_new(wpa_supplicant_state_txt(wpa_s->wpa_state)));
  
@@ -501,7 +496,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		uc_wpas_iface_status_multi_ap(vm, ret, wpa_s);
 --- a/openwrt/files/hostapd.uc
 +++ b/openwrt/files/hostapd.uc
-@@ -164,10 +164,14 @@ function radio_freq_info_width(radio)
+@@ -167,10 +167,14 @@ function radio_freq_info_width(radio)
  function iface_freq_info(iface, config, params)
  {
  	let freq = params.frequency;
@@ -517,7 +512,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (width == null)
  		return null;
  
-@@ -176,7 +180,8 @@ function iface_freq_info(iface, config,
+@@ -179,7 +183,8 @@ function iface_freq_info(iface, config,
  		sec_offset = 0;
  
  	for (let line in config.radio.data) {
@@ -527,7 +522,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			sec_offset = null; // auto-detect
  			break;
  		}
-@@ -191,7 +196,7 @@ function iface_freq_info(iface, config,
+@@ -194,7 +199,7 @@ function iface_freq_info(iface, config,
  	if (freq > 5925 && width > 0 && sec_offset == 0)
  		sec_offset = null;
  
@@ -536,7 +531,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
  
  function iface_add(phy, config, phy_status, start_disabled)
-@@ -2589,6 +2594,8 @@ let main_obj = {
+@@ -2796,6 +2801,8 @@ let main_obj = {
  			up: true,
  			frequency: 0,
  			sec_chan_offset: 0,
@@ -545,7 +540,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			csa: true,
  			csa_count: 0,
  			no_link: true,
-@@ -2598,6 +2605,9 @@ let main_obj = {
+@@ -2805,6 +2812,9 @@ let main_obj = {
  			if (req.args.up == null || !phy)
  				return libubus.STATUS_INVALID_ARGUMENT;
  
@@ -555,7 +550,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			let config = hostapd.data.config[phy];
  			if (!config || !config.bss || !config.bss[0] || !config.bss[0].ifname)
  				return 0;
-@@ -2672,6 +2682,8 @@ let main_obj = {
+@@ -2879,6 +2889,8 @@ let main_obj = {
  				if (!freq_info)
  					return fail();
  
@@ -566,7 +561,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  					if (!iface.switch_channel(freq_info))
 --- a/openwrt/files/wpa_supplicant.uc
 +++ b/openwrt/files/wpa_supplicant.uc
-@@ -638,6 +638,8 @@ function iface_status_fill_radio_link(ml
+@@ -640,6 +640,8 @@ function iface_status_fill_radio_link(ml
  
  	msg.frequency = link.frequency;
  	msg.sec_chan_offset = link.sec_chan_offset;
@@ -575,7 +570,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
  
  function iface_status_fill_radio(mld, radio, msg, status)
-@@ -1158,6 +1160,8 @@ function iface_hostapd_notify(ifname, if
+@@ -1167,6 +1169,8 @@ function iface_hostapd_notify(ifname, if
  		if (!mld) {
  			msg.frequency = status.frequency;
  			msg.sec_chan_offset = status.sec_chan_offset;
@@ -584,7 +579,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		}
  		break;
  	default:
-@@ -1212,6 +1216,8 @@ function iface_channel_switch(ifname, if
+@@ -1221,6 +1225,8 @@ function iface_channel_switch(ifname, if
  		csa_count: info.csa_count ? info.csa_count - 1 : 0,
  		frequency: info.frequency,
  		sec_chan_offset: info.sec_chan_offset,
@@ -595,7 +590,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	let mld = wpas.data.mld[ifname];
 --- a/src/drivers/driver.h
 +++ b/src/drivers/driver.h
-@@ -3484,6 +3484,9 @@ struct driver_sta_mlo_info {
+@@ -3682,6 +3682,9 @@ struct driver_sta_mlo_info {
  		u8 bssid[ETH_ALEN];
  		unsigned int freq;
  		struct t2lm_mapping t2lmap;
@@ -605,7 +600,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	} links[MAX_NUM_MLD_LINKS];
  };
  
-@@ -5843,6 +5846,19 @@ struct wpa_driver_ops {
+@@ -6088,6 +6091,19 @@ struct wpa_driver_ops {
  				struct driver_sta_mlo_info *mlo_info);
  
  	/**
@@ -627,7 +622,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	 * @link_id: The link ID
 --- a/src/drivers/driver_nl80211.c
 +++ b/src/drivers/driver_nl80211.c
-@@ -1282,6 +1282,21 @@ static int wpa_driver_nl80211_get_ssid(v
+@@ -1284,6 +1284,21 @@ static int wpa_driver_nl80211_get_ssid(v
  }
  
  
@@ -649,7 +644,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static int get_mlo_info(struct nl_msg *msg, void *arg)
  {
  	struct nlattr *tb[NL80211_ATTR_MAX + 1];
-@@ -1290,6 +1305,10 @@ static int get_mlo_info(struct nl_msg *m
+@@ -1292,6 +1307,10 @@ static int get_mlo_info(struct nl_msg *m
  	static struct nla_policy link_policy[NL80211_ATTR_MAX + 1] = {
  		[NL80211_ATTR_MLO_LINK_ID] = { .type = NLA_U8 },
  		[NL80211_ATTR_MAC] = { .minlen = ETH_ALEN, .maxlen = ETH_ALEN },
@@ -660,7 +655,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	};
  	struct driver_sta_mlo_info *info = arg;
  	int rem;
-@@ -1321,6 +1340,15 @@ static int get_mlo_info(struct nl_msg *m
+@@ -1323,6 +1342,15 @@ static int get_mlo_info(struct nl_msg *m
  		if (link_data[NL80211_ATTR_WIPHY_FREQ])
  			info->links[link_id].freq =
  				nla_get_u32(link_data[NL80211_ATTR_WIPHY_FREQ]);
@@ -676,7 +671,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  
  	return NL_SKIP;
-@@ -1350,6 +1378,25 @@ static int nl80211_get_sta_mlo_info(void
+@@ -1352,6 +1380,25 @@ static int nl80211_get_sta_mlo_info(void
  }
  
  
@@ -702,7 +697,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int get_sta_mlo_interface_info(struct i802_bss *bss)
  {
  	struct nl_msg *msg;
-@@ -10926,16 +10973,10 @@ static int get_links_channel_width(struc
+@@ -11301,16 +11348,10 @@ static int get_links_channel_width(struc
  		if (link_id >= MAX_NUM_MLD_LINKS)
  			continue;
  
@@ -723,7 +718,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  
  	return NL_SKIP;
-@@ -17481,6 +17522,7 @@ const struct wpa_driver_ops wpa_driver_n
+@@ -18358,6 +18399,7 @@ const struct wpa_driver_ops wpa_driver_n
  	.dpp_listen = nl80211_dpp_listen,
  #endif /* CONFIG_DPP */
  	.get_sta_mlo_info = nl80211_get_sta_mlo_info,
@@ -733,7 +728,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	.link_remove = driver_nl80211_link_remove,
 --- a/wpa_supplicant/driver_i.h
 +++ b/wpa_supplicant/driver_i.h
-@@ -1250,6 +1250,16 @@ wpas_drv_get_sta_mlo_info(struct wpa_sup
+@@ -1271,6 +1271,16 @@ wpas_drv_get_sta_mlo_info(struct wpa_sup
  }
  
  static inline int

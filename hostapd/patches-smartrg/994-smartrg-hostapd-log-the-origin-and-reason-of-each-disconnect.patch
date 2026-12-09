@@ -24,7 +24,7 @@ disconnect gives one line.
 
 --- a/src/ap/ieee802_11.c
 +++ b/src/ap/ieee802_11.c
-@@ -8530,6 +8530,7 @@ static void hostapd_deauth_sta(struct ho
+@@ -10673,6 +10673,7 @@ static void hostapd_deauth_sta(struct ho
  
  	ap_sta_set_disconnect_cause(sta, le_to_host16(mgmt->u.deauth.reason_code),
  				    false);
@@ -32,7 +32,7 @@ disconnect gives one line.
  	ap_sta_set_authorized(hapd, sta, 0);
  	sta->last_seq_ctrl = WLAN_INVALID_MGMT_SEQ;
  	sta->flags &= ~(WLAN_STA_AUTH | WLAN_STA_ASSOC |
-@@ -8557,6 +8558,7 @@ static void hostapd_disassoc_sta(struct
+@@ -10700,6 +10701,7 @@ static void hostapd_disassoc_sta(struct
  	ap_sta_set_disconnect_cause(sta,
  				    le_to_host16(mgmt->u.disassoc.reason_code),
  				    false);
@@ -42,7 +42,7 @@ disconnect gives one line.
  	sta->flags &= ~(WLAN_STA_ASSOC | WLAN_STA_ASSOC_REQ_OK);
 --- a/src/ap/sta_info.c
 +++ b/src/ap/sta_info.c
-@@ -1012,6 +1012,7 @@ skip_poll:
+@@ -999,6 +999,7 @@ skip_poll:
  			WLAN_REASON_DISASSOC_DUE_TO_INACTIVITY :
  			WLAN_REASON_PREV_AUTH_NOT_VALID;
  		ap_sta_set_disconnect_cause(sta, reason, true);
@@ -50,7 +50,7 @@ disconnect gives one line.
  		ap_sta_set_authorized(hapd, sta, 0);
  		sta->flags &= ~WLAN_STA_ASSOC;
  		hostapd_set_sta_flags(hapd, sta);
-@@ -1077,6 +1078,7 @@ static void ap_handle_session_timer(void
+@@ -1058,6 +1059,7 @@ static void ap_handle_session_timer(void
  	sta->acct_terminate_cause =
  		RADIUS_ACCT_TERMINATE_CAUSE_SESSION_TIMEOUT;
  	ap_sta_set_disconnect_cause(sta, WLAN_REASON_PREV_AUTH_NOT_VALID, true);
@@ -58,7 +58,7 @@ disconnect gives one line.
  	ap_free_sta(hapd, sta);
  }
  
-@@ -1380,6 +1382,7 @@ static void ap_sta_handle_disassociate(s
+@@ -1376,6 +1378,7 @@ static void ap_sta_handle_disassociate(s
  		   hapd->conf->iface, MAC2STR(sta->addr));
  
  	ap_sta_set_disconnect_cause(sta, reason, true);
@@ -66,23 +66,23 @@ disconnect gives one line.
  
  	if (hapd->iface->current_mode &&
  	    hapd->iface->current_mode->mode == HOSTAPD_MODE_IEEE80211AD) {
-@@ -1429,6 +1432,7 @@ static void ap_sta_handle_deauthenticate
+@@ -1428,6 +1431,7 @@ static void ap_sta_handle_deauthenticate
  		   hapd->conf->iface, MAC2STR(sta->addr));
  
  	ap_sta_set_disconnect_cause(sta, reason, true);
 +	ap_sta_disconnect_log(hapd, sta, "deauth");
  
  	sta->flags &= ~(WLAN_STA_AUTH | WLAN_STA_ASSOC | WLAN_STA_ASSOC_REQ_OK);
- 
-@@ -1448,6 +1452,7 @@ static void ap_sta_handle_disconnect(str
+ 	wpabuf_free(sta->unacked_assoc_resp);
+@@ -1449,6 +1453,7 @@ static void ap_sta_handle_disconnect(str
  	/* WPA_DEAUTH can clear the authorized flag through the WPA state
  	 * machine, before ap_sta_disconnect_common() */
  	ap_sta_set_disconnect_cause(sta, reason, true);
 +	ap_sta_disconnect_log(hapd, sta, "deauth");
  
  	sta->flags &= ~(WLAN_STA_AUTH | WLAN_STA_ASSOC);
- 	wpa_auth_sm_event(sta->wpa_sm, WPA_DEAUTH);
-@@ -2108,6 +2113,35 @@ void ap_sta_set_disconnect_cause(struct
+ 	/* IEEE Std 802.11-2024, 11.3.4.4: the PTKSA stays until the
+@@ -2123,6 +2128,35 @@ void ap_sta_set_disconnect_cause(struct
  }
  
  
@@ -118,7 +118,7 @@ disconnect gives one line.
  bool ap_sta_set_authorized_flag(struct hostapd_data *hapd, struct sta_info *sta,
  				int authorized)
  {
-@@ -2567,6 +2601,7 @@ int ap_sta_re_add(struct hostapd_data *h
+@@ -2588,6 +2622,7 @@ int ap_sta_re_add(struct hostapd_data *h
  	 * that association with this authentication, which carries no reason
  	 * code; for any other STA this cause is never reported */
  	ap_sta_set_disconnect_cause(sta, 0, false);
@@ -128,7 +128,7 @@ disconnect gives one line.
  	if (ap_sta_is_mld(hapd, sta)) {
 --- a/src/ap/sta_info.h
 +++ b/src/ap/sta_info.h
-@@ -510,6 +510,8 @@ void ap_sta_disconnect(struct hostapd_da
+@@ -547,6 +547,8 @@ void ap_sta_disconnect(struct hostapd_da
  
  void ap_sta_clear_assoc_req(struct sta_info *sta);
  void ap_sta_set_disconnect_cause(struct sta_info *sta, u16 reason, bool local);

@@ -21,17 +21,17 @@ Co-developed-by: Chad Monroe <chad@monroe.io>
 Signed-off-by: Chad Monroe <chad@monroe.io>
 
 ---
- hostapd/ctrl_iface.c         | 19 +++++++++++--------
- hostapd/hostapd_cli.c        | 14 ++++++++++++++
- src/ap/ap_drv_ops.c          |  8 ++++++--
- src/common/mtk_vendor.h      |  4 +++-
- src/drivers/driver.h         |  8 ++++----
- src/drivers/driver_nl80211.c | 22 +++++++++++++++-------
+ hostapd/ctrl_iface.c         |   19 +++++++++++--------
+ hostapd/hostapd_cli.c        |   14 ++++++++++++++
+ src/ap/ap_drv_ops.c          |    8 ++++++--
+ src/common/mtk_vendor.h      |    4 +++-
+ src/drivers/driver.h         |    8 ++++----
+ src/drivers/driver_nl80211.c |   22 +++++++++++++++-------
  6 files changed, 53 insertions(+), 22 deletions(-)
 
 --- a/hostapd/ctrl_iface.c
 +++ b/hostapd/ctrl_iface.c
-@@ -4006,13 +4006,16 @@ hostapd_ctrl_iface_set_edcca(struct host
+@@ -4224,13 +4224,16 @@ hostapd_ctrl_iface_set_edcca(struct host
  		hapd->iconf->edcca_compensation = (s8) compensation;
  	} else if (os_strcmp(config, "threshold") == 0) {
  		char *thres_value;
@@ -50,7 +50,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  		if (bw_idx < EDCCA_BW_20 || bw_idx > EDCCA_BW_160) {
  			wpa_printf(MSG_ERROR,
-@@ -4028,7 +4031,6 @@ hostapd_ctrl_iface_set_edcca(struct host
+@@ -4246,7 +4249,6 @@ hostapd_ctrl_iface_set_edcca(struct host
  			return -1;
  		}
  
@@ -58,7 +58,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		/* 0x7f means keep the origival value in firmware */
  		os_memset(threshold_arr, 0x7f, sizeof(threshold_arr));
  		threshold_arr[bw_idx] = threshold;
-@@ -4037,7 +4039,7 @@ hostapd_ctrl_iface_set_edcca(struct host
+@@ -4255,7 +4257,7 @@ hostapd_ctrl_iface_set_edcca(struct host
  			return -1;
  	} else {
  		wpa_printf(MSG_ERROR,
@@ -67,7 +67,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		return -1;
  	}
  	return os_snprintf(buf, buflen, "OK\n");
-@@ -4052,15 +4054,16 @@ hostapd_ctrl_iface_get_edcca(struct host
+@@ -4270,15 +4272,16 @@ hostapd_ctrl_iface_get_edcca(struct host
  
  	pos = buf;
  	end = buf + buflen;
@@ -86,8 +86,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		if (!hapd->drv_priv ||
  		    hostapd_drv_get_edcca(hapd, EDCCA_CTRL_GET_THRES, value) != 0)
  			return -1;
-@@ -5267,10 +5270,10 @@ static int hostapd_ctrl_iface_receive_pr
- #endif /* CONFIG_ROBUST_AV */
+@@ -5499,10 +5502,10 @@ static int hostapd_ctrl_iface_receive_pr
+ #endif /* CONFIG_AFC */
  	} else if (os_strncmp(buf, "SET_EDCCA ", 10) == 0) {
  		reply_len = hostapd_ctrl_iface_set_edcca(hapd, buf+10, reply,
 -							  reply_size);
@@ -101,9 +101,9 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  								   reply, reply_size);
 --- a/hostapd/hostapd_cli.c
 +++ b/hostapd/hostapd_cli.c
-@@ -1800,6 +1800,16 @@ static int hostapd_cli_cmd_afc_send_requ
- #endif /* CONFIG_AFC */
- 
+@@ -1818,6 +1818,16 @@ static int hostapd_cli_cmd_get_broadcast
+ 	return hostapd_cli_cmd(ctrl, "GET_BROADCAST_TWT", 0, 0, NULL);
+ }
  
 +static int hostapd_cli_cmd_set_edcca(struct wpa_ctrl *ctrl, int argc, char *argv[])
 +{
@@ -118,10 +118,10 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  struct hostapd_cli_cmd {
  	const char *cmd;
  	int (*handler)(struct wpa_ctrl *ctrl, int argc, char *argv[]);
-@@ -2056,6 +2066,10 @@ static const struct hostapd_cli_cmd host
- 	{ "del_mscs", hostapd_cli_cmd_del_mscs, NULL,
- 	  "<addr> = Remove the MSCS of a station" },
- #endif /* CONFIG_ROBUST_AV */
+@@ -2083,6 +2093,10 @@ static const struct hostapd_cli_cmd host
+ 	{ "afc_send_request", hostapd_cli_cmd_afc_send_request, NULL,
+ 	  " = Send another AFC request and upadte the timeout"},
+ #endif /* CONFIG_AFC */
 +	{ "set_edcca", hostapd_cli_cmd_set_edcca, NULL,
 +		" = Configure EDCCA mode or threshold" },
 +	{ "get_edcca", hostapd_cli_cmd_get_edcca, NULL,
@@ -131,7 +131,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
 --- a/src/ap/ap_drv_ops.c
 +++ b/src/ap/ap_drv_ops.c
-@@ -1524,6 +1524,7 @@ int hostapd_drv_configure_edcca_enable(s
+@@ -1631,6 +1631,7 @@ int hostapd_drv_configure_edcca_enable(s
  	if (!hapd->driver || !hapd->driver->configure_edcca_enable)
  		return 0;
  	return hapd->driver->configure_edcca_enable(hapd->drv_priv,
@@ -139,7 +139,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  						    edcca_enable,
  						    edcca_compensation);
  }
-@@ -1534,7 +1535,9 @@ int hostapd_drv_configure_edcca_threshol
+@@ -1641,7 +1642,9 @@ int hostapd_drv_configure_edcca_threshol
  {
  	if (!hapd->driver || !hapd->driver->configure_edcca_threshold)
  		return 0;
@@ -150,7 +150,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
  
  
-@@ -1542,7 +1545,8 @@ int hostapd_drv_get_edcca(struct hostapd
+@@ -1649,7 +1652,8 @@ int hostapd_drv_get_edcca(struct hostapd
  {
  	if (!hapd->driver || !hapd->driver->get_edcca)
  		return 0;
@@ -183,7 +183,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  enum mtk_vendor_attr_csi_ctrl {
 --- a/src/drivers/driver.h
 +++ b/src/drivers/driver.h
-@@ -6049,10 +6049,10 @@ struct wpa_driver_ops {
+@@ -6319,10 +6319,10 @@ struct wpa_driver_ops {
  	struct hostapd_multi_hw_info *
  	(*get_multi_hw_info)(void *priv, unsigned int *num_multi_hws);
  
@@ -200,7 +200,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	* txpower_ctrl - ctrl txpower operation
 --- a/src/drivers/driver_nl80211.c
 +++ b/src/drivers/driver_nl80211.c
-@@ -16235,7 +16235,7 @@ static int testing_nl80211_radio_disable
+@@ -16964,7 +16964,7 @@ static int testing_nl80211_radio_disable
  
  #endif /* CONFIG_TESTING_OPTIONS */
  
@@ -209,7 +209,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  					  const u8 edcca_enable,
  					  const s8 edcca_compensation)
  {
-@@ -16258,8 +16258,9 @@ static int nl80211_configure_edcca_enabl
+@@ -16987,8 +16987,9 @@ static int nl80211_configure_edcca_enabl
  	    !(data = nla_nest_start(msg, NL80211_ATTR_VENDOR_DATA)) ||
  	    nla_put_u8(msg, MTK_VENDOR_ATTR_EDCCA_CTRL_MODE, EDCCA_CTRL_SET_EN) ||
  	    nla_put_u8(msg, MTK_VENDOR_ATTR_EDCCA_CTRL_PRI20_VAL, edcca_enable) ||
@@ -221,7 +221,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		wpa_printf (MSG_ERROR, "Prepare nl80211 msg fail");
  		nlmsg_free(msg);
  		return -ENOBUFS;
-@@ -16273,7 +16274,7 @@ static int nl80211_configure_edcca_enabl
+@@ -17002,7 +17003,7 @@ static int nl80211_configure_edcca_enabl
  	return ret;
  }
  
@@ -230,7 +230,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  {
  	struct i802_bss *bss = priv;
  	struct wpa_driver_nl80211_data *drv = bss->drv;
-@@ -16302,7 +16303,9 @@ static int nl80211_configure_edcca_thres
+@@ -17031,7 +17032,9 @@ static int nl80211_configure_edcca_thres
  	    nla_put_u8(msg, MTK_VENDOR_ATTR_EDCCA_CTRL_PRI20_VAL, threshold[0] & 0xff) ||
  	    nla_put_u8(msg, MTK_VENDOR_ATTR_EDCCA_CTRL_SEC40_VAL, threshold[1] & 0xff) ||
  	    nla_put_u8(msg, MTK_VENDOR_ATTR_EDCCA_CTRL_SEC80_VAL, threshold[2] & 0xff) ||
@@ -241,7 +241,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		wpa_printf (MSG_ERROR, "Prepare nl80211 msg fail");
  		nlmsg_free(msg);
  		return -ENOBUFS;
-@@ -16344,6 +16347,9 @@ static int edcca_info_handler(struct nl_
+@@ -17073,6 +17076,9 @@ static int edcca_info_handler(struct nl_
  
  	for (i = 0; i < EDCCA_MAX_BW_NUM; i++) {
  		attr = tb_vendor[MTK_VENDOR_ATTR_EDCCA_DUMP_PRI20_VAL + i];
@@ -251,7 +251,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		if (!attr || nla_len(attr) < (int) sizeof(u8)) {
  			wpa_printf(MSG_ERROR,
  				   "nl80211: EDCCA reply without threshold %d",
-@@ -16358,7 +16364,7 @@ static int edcca_info_handler(struct nl_
+@@ -17087,7 +17093,7 @@ static int edcca_info_handler(struct nl_
  }
  
  
@@ -260,7 +260,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  {
  	struct i802_bss *bss = priv;
  	struct wpa_driver_nl80211_data *drv = bss->drv;
-@@ -16378,7 +16384,9 @@ static int nl80211_get_edcca(void *priv,
+@@ -17107,7 +17113,9 @@ static int nl80211_get_edcca(void *priv,
  	    nla_put_u32(msg, NL80211_ATTR_VENDOR_SUBCMD,
  			MTK_NL80211_VENDOR_SUBCMD_EDCCA_CTRL) ||
  	    !(data = nla_nest_start(msg, NL80211_ATTR_VENDOR_DATA | NLA_F_NESTED)) ||

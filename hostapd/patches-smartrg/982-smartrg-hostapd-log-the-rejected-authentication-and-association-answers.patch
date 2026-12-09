@@ -18,13 +18,13 @@ station replaces the oldest.
 ---
  src/ap/hostapd.c    |    2 
  src/ap/hostapd.h    |    1 
- src/ap/ieee802_11.c |  158 +++++++++++++++++++++++++++++++++++++++++++++++++++-
+ src/ap/ieee802_11.c |  155 ++++++++++++++++++++++++++++++++++++++++++++++++++++
  src/ap/ieee802_11.h |    1 
- 4 files changed, 161 insertions(+), 1 deletion(-)
+ 4 files changed, 159 insertions(+)
 
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
-@@ -1541,6 +1541,7 @@ void hostapd_free_hapd_data(struct hosta
+@@ -2359,6 +2359,7 @@ void hostapd_free_hapd_data(struct hosta
  
  #ifdef NEED_AP_MLME
  	hostapd_cleanup_cs_refused(hapd);
@@ -32,17 +32,17 @@ station replaces the oldest.
  #endif /* NEED_AP_MLME */
  
  	os_free(hapd->probereq_cb);
-@@ -4287,6 +4288,7 @@ hostapd_alloc_bss_data(struct hostapd_if
+@@ -5150,6 +5151,7 @@ hostapd_alloc_bss_data(struct hostapd_if
  	dl_list_init(&hapd->sae_commit_queue);
  #endif /* CONFIG_SAE */
  	dl_list_init(&hapd->erp_keys);
 +	dl_list_init(&hapd->reply_holdoff);
- 
- 	return hapd;
- }
+ #ifdef CONFIG_IEEE80211AX
+ 	dl_list_init(&hapd->btwt_sp_list);
+ #endif /* CONFIG_IEEE80211AX */
 --- a/src/ap/hostapd.h
 +++ b/src/ap/hostapd.h
-@@ -440,6 +440,7 @@ struct hostapd_data {
+@@ -478,6 +478,7 @@ struct hostapd_data {
  	int dot11RSNASAERetransPeriod; /* msec */
  	struct dl_list sae_commit_queue; /* struct hostapd_sae_commit_queue */
  #endif /* CONFIG_SAE */
@@ -52,8 +52,8 @@ station replaces the oldest.
  	unsigned int ext_mgmt_frame_handling:1;
 --- a/src/ap/ieee802_11.c
 +++ b/src/ap/ieee802_11.c
-@@ -357,6 +357,158 @@ static u16 auth_shared_key(struct hostap
- #endif /* CONFIG_WEP */
+@@ -970,6 +970,158 @@ static void connect_refused_notify(struc
+ }
  
  
 +/* A STA that repeats a rejected request gets the same answer each time, so
@@ -209,21 +209,17 @@ station replaces the oldest.
 +
 +
  static int send_auth_reply(struct hostapd_data *hapd, struct sta_info *sta,
- 			   const u8 *dst,
+ 			   const u8 *dst, bool no_sta,
  			   u16 auth_alg, u16 auth_transaction, u16 resp,
-@@ -517,8 +669,10 @@ static int send_auth_reply(struct hostap
- 
- 	if (hostapd_drv_send_mlme(hapd, reply, rlen, 0, NULL, 0, 0) < 0)
- 		wpa_printf(MSG_INFO, "send_auth_reply: send failed");
--	else
-+	else {
+@@ -1160,6 +1312,7 @@ static int send_auth_reply(struct hostap
+ 		if (sta)
+ 			sta->last_tx_auth_status = resp;
  		reply_res = WLAN_STATUS_SUCCESS;
 +		reply_log(hapd, dst, true, auth_alg, auth_transaction, resp);
-+	}
+ 	}
  
  	os_free(buf);
- 
-@@ -7513,6 +7667,8 @@ rsnxe_done:
+@@ -9503,6 +9656,8 @@ rsnxe_done:
  		wpa_printf(MSG_INFO, "Failed to send assoc resp: %s",
  			   strerror(errno));
  		res = WLAN_STATUS_UNSPECIFIED_FAILURE;
@@ -234,7 +230,7 @@ station replaces the oldest.
  done:
 --- a/src/ap/ieee802_11.h
 +++ b/src/ap/ieee802_11.h
-@@ -194,6 +194,7 @@ u8 * hostapd_eid_time_adv(struct hostapd
+@@ -216,6 +216,7 @@ u8 * hostapd_eid_time_adv(struct hostapd
  u8 * hostapd_eid_time_zone(struct hostapd_data *hapd, u8 *eid);
  int hostapd_update_time_adv(struct hostapd_data *hapd);
  void hostapd_client_poll_ok(struct hostapd_data *hapd, const u8 *addr);

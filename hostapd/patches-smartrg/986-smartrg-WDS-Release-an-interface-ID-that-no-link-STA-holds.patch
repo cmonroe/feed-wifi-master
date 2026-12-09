@@ -1,0 +1,68 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Wed, 09 Dec 2026 14:13:41 -0800
+Subject: [PATCH] WDS: Release an interface ID that no link STA holds
+
+An AP MLD releases the WDS interface ID of a station only from the
+link STA that holds the AP_VLAN of the station, since OpenWrt commit
+69e29aef3839 ("hostapd: remove the AP_VLAN of a WDS station from the
+entry that made it"). A postponed 4-address enable allocates the ID
+before it creates the AP_VLAN, so a station that leaves before that
+point keeps its ID allocated.
+
+Release the ID when no partner link STA holds it, also where the
+AP_VLAN does not exist.
+
+Based-on-patch-by: Ramasamy Kaliappan <ramasamy.kaliappan@oss.qualcomm.com>
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ src/ap/sta_info.c |   32 +++++++++++++++++++++++++-------
+ 1 file changed, 25 insertions(+), 7 deletions(-)
+
+--- a/src/ap/sta_info.c
++++ b/src/ap/sta_info.c
+@@ -399,6 +399,27 @@ void ap_sta_clear_sae_pt(struct sta_info
+ }
+ 
+ 
++#ifdef CONFIG_IEEE80211BE
++static bool ap_sta_wds_ifname_id_shared(struct hostapd_data *hapd,
++					struct sta_info *sta)
++{
++	struct hostapd_data *phapd;
++	struct sta_info *psta;
++
++	for_each_mld_link(phapd, hapd) {
++		if (phapd == hapd)
++			continue;
++
++		psta = ap_get_sta(phapd, sta->addr);
++		if (psta && psta->wds_ifname_id == sta->wds_ifname_id)
++			return true;
++	}
++
++	return false;
++}
++#endif /* CONFIG_IEEE80211BE */
++
++
+ void ap_free_sta(struct hostapd_data *hapd, struct sta_info *sta)
+ {
+ #ifndef CONFIG_NO_VLAN
+@@ -461,13 +482,10 @@ void ap_free_sta(struct hostapd_data *ha
+ 			~BIT((sta->aid - 1) % 32);
+ 
+ #ifdef CONFIG_IEEE80211BE
+-	if (sta->wds_vlan_id && sta->wds_ifname_id > 0 && remove) {
+-		struct hostapd_mld *mld = hapd->mld;
+-
+-		if (mld)
+-			mld->wds_ifname_id[(sta->wds_ifname_id - 1) / 32] &=
+-				~BIT((sta->wds_ifname_id - 1) % 32);
+-	}
++	if (sta->wds_ifname_id > 0 && hapd->mld &&
++	    !ap_sta_wds_ifname_id_shared(hapd, sta))
++		hapd->mld->wds_ifname_id[(sta->wds_ifname_id - 1) / 32] &=
++			~BIT((sta->wds_ifname_id - 1) % 32);
+ #endif /* CONFIG_IEEE80211BE */
+ 
+ 	hapd->num_sta--;
