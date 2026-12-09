@@ -4,8 +4,9 @@ Subject: [PATCH] wifi: mac80211: expedite the RCU waits of a station removal
 
 mac80211 waits for RCU readers several times when hostapd removes a
 station: once when it deletes a key, once when the station loses its
-authorization, once for each TX aggregation session, once between
-the two parts of the removal and once when the tailroom count rises.
+authorization and the driver can flush its queues, once for each TX
+aggregation session, once between the two parts of the removal and
+once when the tailroom count rises.
 These waits call synchronize_net(), which is expedited only under
 the RTNL. Since a05829a7222e ("cfg80211: avoid holding the RTNL when
 calling the driver") a station or key command holds the wiphy mutex
@@ -41,7 +42,7 @@ Expedite these waits, as synchronize_net() does under the RTNL.
  					WLAN_BACK_RECIPIENT :
 --- a/net/mac80211/ieee80211_i.h
 +++ b/net/mac80211/ieee80211_i.h
-@@ -2034,6 +2034,16 @@ static inline bool ieee80211_sdata_runni
+@@ -2165,6 +2165,16 @@ static inline bool ieee80211_sdata_runni
  	return test_bit(SDATA_STATE_RUNNING, &sdata->state);
  }
  
@@ -69,7 +70,7 @@ Expedite these waits, as synchronize_net() does under the RTNL.
  	}
  }
  
-@@ -796,7 +796,7 @@ static void ieee80211_key_destroy(struct
+@@ -792,7 +792,7 @@ static void ieee80211_key_destroy(struct
  	 * Synchronize so the TX path and rcu key iterators
  	 * can no longer be using this key before we free/remove it.
  	 */
@@ -80,16 +81,16 @@ Expedite these waits, as synchronize_net() does under the RTNL.
  }
 --- a/net/mac80211/sta_info.c
 +++ b/net/mac80211/sta_info.c
-@@ -1522,7 +1522,7 @@ static int _sta_info_move_state(struct s
- 			 * on how the hardware offload works.
+@@ -1532,7 +1532,7 @@ static int _sta_info_move_state(struct s
  			 */
- 			if (local->ops->set_key) {
+ 			if (local->ops->set_key &&
+ 			    (local->ops->flush_sta || local->ops->flush)) {
 -				synchronize_net();
 +				ieee80211_synchronize_net_expedited();
  				if (local->ops->flush_sta)
  					drv_flush_sta(local, sta->sdata, sta);
  				else
-@@ -1671,7 +1671,7 @@ int __must_check __sta_info_destroy(stru
+@@ -1687,7 +1687,7 @@ int __must_check __sta_info_destroy(stru
  	if (err)
  		return err;
  

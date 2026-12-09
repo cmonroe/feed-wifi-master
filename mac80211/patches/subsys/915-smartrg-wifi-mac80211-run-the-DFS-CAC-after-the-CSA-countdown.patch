@@ -41,7 +41,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/include/net/cfg80211.h
 +++ b/include/net/cfg80211.h
-@@ -5467,6 +5467,8 @@ struct mgmt_frame_regs {
+@@ -5621,6 +5621,8 @@ struct mgmt_frame_regs {
   *
   * @start_radar_detection: Start radar detection in the driver.
   *
@@ -50,7 +50,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
   * @end_cac: End running CAC, probably because a related CAC
   *	was finished on another phy.
   *
-@@ -5895,6 +5897,11 @@ struct cfg80211_ops {
+@@ -6077,6 +6079,11 @@ struct cfg80211_ops {
  					 struct net_device *dev,
  					 struct cfg80211_chan_def *chandef,
  					 u32 cac_time_ms, int link_id);
@@ -62,7 +62,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	void	(*end_cac)(struct wiphy *wiphy,
  			   struct net_device *dev, unsigned int link_id);
  	int	(*update_ft_ies)(struct wiphy *wiphy, struct net_device *dev,
-@@ -10334,11 +10341,15 @@ static inline void cfg80211_report_obss_
+@@ -10549,11 +10556,15 @@ static inline void cfg80211_report_obss_
   *	NOTE: If this is set, wiphy mutex must be held.
   * @reg_power: &enum ieee80211_ap_reg_power value indicating the
   *	advertised/used 6 GHz regulatory power setting
@@ -78,7 +78,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  };
  
  /**
-@@ -10402,6 +10413,46 @@ cfg80211_reg_can_beacon_relax(struct wip
+@@ -10617,6 +10628,46 @@ cfg80211_reg_can_beacon_relax(struct wip
  }
  
  /**
@@ -127,8 +127,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
   * @chandef: the new channel definition
 --- a/net/mac80211/cfg.c
 +++ b/net/mac80211/cfg.c
-@@ -2054,7 +2054,7 @@ static int ieee80211_change_beacon(struc
- 	return 0;
+@@ -2410,7 +2410,7 @@ static void ieee80211_beacon_data_free(s
+ 	kfree(beacon);
  }
  
 -static void ieee80211_free_next_beacon(struct ieee80211_link_data *link)
@@ -136,7 +136,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  {
  	if (!link->u.ap.next_beacon)
  		return;
-@@ -4286,18 +4286,15 @@ static void ieee80211_end_cac(struct wip
+@@ -4641,18 +4641,15 @@ static void ieee80211_end_cac(struct wip
  
  	lockdep_assert_wiphy(local->hw.wiphy);
  
@@ -162,7 +162,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  }
  
-@@ -4500,6 +4497,40 @@ static int ieee80211_set_after_csa_beaco
+@@ -4883,6 +4880,40 @@ static int ieee80211_set_after_csa_beaco
  	return 0;
  }
  
@@ -203,7 +203,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static int __ieee80211_csa_finalize(struct ieee80211_link_data *link_data)
  {
  	struct ieee80211_sub_if_data *sdata = link_data->sdata;
-@@ -4533,6 +4564,12 @@ static int __ieee80211_csa_finalize(stru
+@@ -4916,6 +4947,12 @@ static int __ieee80211_csa_finalize(stru
  					&link_data->csa.chanreq.oper))
  		return -EINVAL;
  
@@ -216,7 +216,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	link_conf->csa_active = false;
  
  	err = ieee80211_set_after_csa_beacon(link_data, &changed);
-@@ -4556,25 +4593,36 @@ static int __ieee80211_csa_finalize(stru
+@@ -4939,25 +4976,36 @@ static int __ieee80211_csa_finalize(stru
  	return 0;
  }
  
@@ -265,7 +265,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
  
  void ieee80211_csa_finalize_work(struct wiphy *wiphy, struct wiphy_work *work)
-@@ -4755,6 +4803,7 @@ __ieee80211_channel_switch(struct wiphy
+@@ -5188,6 +5236,7 @@ __ieee80211_channel_switch(struct wiphy
  	struct ieee80211_link_data *link_data;
  	u64 changed = 0;
  	u8 link_id = params->link_id;
@@ -273,7 +273,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	int err;
  
  	lockdep_assert_wiphy(local->hw.wiphy);
-@@ -4762,9 +4811,6 @@ __ieee80211_channel_switch(struct wiphy
+@@ -5195,9 +5244,6 @@ __ieee80211_channel_switch(struct wiphy
  	if (ieee80211_is_scan_ongoing(wiphy, local, &params->chandef))
  		return -EBUSY;
  
@@ -283,7 +283,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (WARN_ON(link_id >= IEEE80211_MLD_MAX_NUM_LINKS))
  		return -EINVAL;
  
-@@ -4777,8 +4823,10 @@ __ieee80211_channel_switch(struct wiphy
+@@ -5210,8 +5256,10 @@ __ieee80211_channel_switch(struct wiphy
  	if (chanreq.oper.punctured && !link_conf->eht_support)
  		return -EINVAL;
  
@@ -296,9 +296,9 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		return -EBUSY;
  
  	conf = wiphy_dereference(wiphy, link_conf->chanctx_conf);
-@@ -4801,6 +4849,12 @@ __ieee80211_channel_switch(struct wiphy
- 
- 	chanctx = container_of(conf, struct ieee80211_chanctx, conf);
+@@ -5243,6 +5291,12 @@ __ieee80211_channel_switch(struct wiphy
+ 	if (err)
+ 		goto out;
  
 +	/* each BSS on the chanctx sends its own switch request */
 +	if (link_conf->csa_active) {
@@ -309,7 +309,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	ch_switch.timestamp = 0;
  	ch_switch.device_timestamp = 0;
  	ch_switch.block_tx = params->block_tx;
-@@ -4848,11 +4902,16 @@ __ieee80211_channel_switch(struct wiphy
+@@ -5290,11 +5344,16 @@ __ieee80211_channel_switch(struct wiphy
  		ieee80211_link_info_change_notify(sdata, link_data, changed);
  		drv_channel_switch_beacon(sdata, &link_data->csa.chanreq.oper);
  	} else {
@@ -328,7 +328,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	return err;
  }
  
-@@ -6199,7 +6258,7 @@ ieee80211_skip_cac(struct wireless_dev *
+@@ -6847,7 +6906,7 @@ ieee80211_skip_cac(struct wireless_dev *
  	wiphy_hrtimer_work_cancel(sdata->local->hw.wiphy,
  				  &link->dfs_cac_timer_work);
  	if (wdev->links[link_id].cac_started) {
@@ -337,7 +337,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		cac_time_ms = wdev->links[link_id].cac_time_ms;
  		wdev->links[link_id].cac_start_time = jiffies -
  				       msecs_to_jiffies(cac_time_ms + 1);
-@@ -6292,6 +6351,7 @@ const struct cfg80211_ops mac80211_confi
+@@ -6940,6 +6999,7 @@ const struct cfg80211_ops mac80211_confi
  #endif
  	.get_channel = ieee80211_cfg_get_channel,
  	.start_radar_detection = ieee80211_start_radar_detection,
@@ -347,7 +347,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	.set_qos_map = ieee80211_set_qos_map,
 --- a/net/mac80211/ieee80211_i.h
 +++ b/net/mac80211/ieee80211_i.h
-@@ -2226,6 +2226,7 @@ int ieee80211_mgmt_tx_cancel_wait(struct
+@@ -2357,6 +2357,7 @@ int ieee80211_mgmt_tx_cancel_wait(struct
  void ieee80211_csa_finalize_work(struct wiphy *wiphy, struct wiphy_work *work);
  int ieee80211_channel_switch(struct wiphy *wiphy, struct net_device *dev,
  			     struct cfg80211_csa_settings *params);
@@ -355,7 +355,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  /* color change handling */
  void ieee80211_color_change_finalize_work(struct wiphy *wiphy,
-@@ -2940,7 +2941,9 @@ bool ieee80211_is_radio_idx_in_scan_req(
+@@ -3115,7 +3116,9 @@ bool ieee80211_is_radio_idx_in_scan_req(
  					struct cfg80211_scan_request *scan_req,
  					int radio_idx);
  
@@ -367,7 +367,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  void ieee80211_dfs_radar_detected_work(struct wiphy *wiphy,
 --- a/net/mac80211/mlme.c
 +++ b/net/mac80211/mlme.c
-@@ -4023,6 +4023,18 @@ void ieee80211_dynamic_ps_timer(struct t
+@@ -4033,6 +4033,18 @@ void ieee80211_dynamic_ps_timer(struct t
  	wiphy_work_queue(local->hw.wiphy, &local->dynamic_ps_enable_work);
  }
  
@@ -386,7 +386,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  void ieee80211_dfs_cac_timer_work(struct wiphy *wiphy, struct wiphy_work *work)
  {
  	struct ieee80211_link_data *link =
-@@ -4034,7 +4046,7 @@ void ieee80211_dfs_cac_timer_work(struct
+@@ -4044,7 +4056,7 @@ void ieee80211_dfs_cac_timer_work(struct
  	lockdep_assert_wiphy(sdata->local->hw.wiphy);
  
  	if (sdata->wdev.links[link->link_id].cac_started) {
@@ -397,7 +397,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  				   GFP_KERNEL, link->link_id);
 --- a/net/mac80211/util.c
 +++ b/net/mac80211/util.c
-@@ -3659,6 +3659,31 @@ u64 ieee80211_calculate_rx_timestamp(str
+@@ -3697,6 +3697,31 @@ u64 ieee80211_calculate_rx_timestamp(str
  }
  EXPORT_SYMBOL_GPL(ieee80211_calculate_rx_timestamp);
  
@@ -429,7 +429,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  /* Cancel CAC for the interfaces under the specified @local. If @ctx is
   * also provided, only the interfaces using that ctx will be canceled.
   */
-@@ -3666,7 +3691,6 @@ void ieee80211_dfs_cac_cancel(struct iee
+@@ -3704,7 +3729,6 @@ void ieee80211_dfs_cac_cancel(struct iee
  			      struct ieee80211_chanctx *ctx)
  {
  	struct ieee80211_sub_if_data *sdata;
@@ -437,7 +437,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	struct ieee80211_link_data *link;
  	struct ieee80211_chanctx_conf *chanctx_conf;
  	unsigned int link_id;
-@@ -3686,17 +3710,7 @@ void ieee80211_dfs_cac_cancel(struct iee
+@@ -3724,17 +3748,7 @@ void ieee80211_dfs_cac_cancel(struct iee
  			if (ctx && &ctx->conf != chanctx_conf)
  				continue;
  
@@ -545,7 +545,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  				 struct cfg80211_chan_def *chandef)
 --- a/net/wireless/nl80211.c
 +++ b/net/wireless/nl80211.c
-@@ -12438,8 +12438,9 @@ skip_beacons:
+@@ -12756,8 +12756,9 @@ skip_beacons:
  			goto free;
  	}
  

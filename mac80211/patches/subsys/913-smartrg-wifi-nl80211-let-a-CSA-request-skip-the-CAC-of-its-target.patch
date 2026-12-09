@@ -28,15 +28,15 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/net/wireless/nl80211.c
 +++ b/net/wireless/nl80211.c
-@@ -12303,6 +12303,7 @@ static int nl80211_channel_switch(struct
+@@ -12652,6 +12652,7 @@ static int nl80211_channel_switch(struct
  	struct net_device *dev = info->user_ptr[1];
  	struct wireless_dev *wdev = dev->ieee80211_ptr;
  	struct cfg80211_csa_settings params;
 +	struct cfg80211_dfs_saved_state dfs_saved = {};
- 	struct nlattr **csa_attrs = NULL;
  	int err;
  	bool need_new_beacon = false;
-@@ -12423,6 +12424,14 @@ static int nl80211_channel_switch(struct
+ 	bool need_handle_dfs_flag = true;
+@@ -12741,6 +12742,14 @@ static int nl80211_channel_switch(struct
  		goto free;
  
  skip_beacons:
@@ -51,7 +51,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (!cfg80211_reg_can_beacon_relax(&rdev->wiphy, &params.chandef,
  					   wdev->iftype)) {
  		err = -EINVAL;
-@@ -12461,6 +12470,8 @@ skip_beacons:
+@@ -12779,6 +12788,8 @@ skip_beacons:
  	err = rdev_channel_switch(rdev, dev, &params);
  
  free:
@@ -59,7 +59,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +		cfg80211_dfs_state_restore(&dfs_saved);
  	kfree(params.beacon_after.mbssid_ies);
  	kfree(params.beacon_csa.mbssid_ies);
- 	kfree(params.beacon_after.rnr_ies);
+ 	kfree(params.beacon_after.mbssid_crit_update);
 --- a/net/wireless/chan.c
 +++ b/net/wireless/chan.c
 @@ -923,6 +923,65 @@ void cfg80211_count_radar_event(struct w

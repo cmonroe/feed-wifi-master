@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Chad Monroe <chad@monroe.io>
+Date: Wed, 31 Jul 2024 13:37:29 -0700
+Subject: [PATCH] wifi: mac80211: do not force a channel config during a scan
+
+With an emulated channel context, mac80211 reports a channel change
+to the driver on each hardware config while a scan runs, also if the
+channel is the same. A scan on the operating channel thus makes the
+driver set its channel again.
+
+Report a channel change only if the channel definition, the
+off-channel state or the radar flag changes, or during a reconfig. A
+scan on another channel changes the channel definition, so the driver
+still gets that change.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ net/mac80211/main.c |    2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+--- a/net/mac80211/main.c
++++ b/net/mac80211/main.c
+@@ -149,7 +149,7 @@ static u32 ieee80211_calc_hw_conf_chan(s
+ 	offchannel_flag ^= local->hw.conf.flags & IEEE80211_CONF_OFFCHANNEL;
+ 
+ 	/* force it also for scanning, since drivers might config differently */
+-	if (offchannel_flag || local->scanning || local->in_reconfig ||
++	if (offchannel_flag || local->in_reconfig ||
+ 	    local->hw.conf.radar_enabled != radar_enabled ||
+ 	    !cfg80211_chandef_identical(&local->hw.conf.chandef, &chandef)) {
+ 		local->hw.conf.chandef = chandef;

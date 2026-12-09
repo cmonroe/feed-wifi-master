@@ -44,7 +44,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +						    IEEE80211_STATUS_SUBDATA_MASK);
 +	}
 +
- 	ieee80211_tx_skb_tid(sdata, skb, tid, -1);
+ 	ieee80211_tx_skb_tid(sdata, skb, NULL, tid, -1);
  }
  
 @@ -426,6 +437,7 @@ static void sta_addba_resp_timer_expired
@@ -100,7 +100,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	ht_dbg(sdata, "activated addBA response timer on %pM tid %d\n",
 --- a/net/mac80211/ieee80211_i.h
 +++ b/net/mac80211/ieee80211_i.h
-@@ -101,6 +101,7 @@ enum ieee80211_status_data {
+@@ -112,6 +112,7 @@ enum ieee80211_status_data {
  	IEEE80211_STATUS_TYPE_NEG_TTLM	= 2,
  	IEEE80211_STATUS_TYPE_UHR_OMP	= 3,
  	IEEE80211_STATUS_TYPE_4ADDR_NULLFUNC = 4,
@@ -126,7 +126,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  DECLARE_EWMA(avg_signal, 10, 8)
  enum ieee80211_agg_stop_reason {
-@@ -165,6 +167,10 @@ struct sta_info;
+@@ -166,6 +168,10 @@ struct sta_info;
   * @tid: TID number
   * @state: session state (see above)
   * @last_tx: jiffies of last tx activity
@@ -137,7 +137,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
   * @stop_initiator: initiator of a session stop
   * @tx_stop: TX DelBA frame when stopping
   * @buf_size: reorder buffer size at receiver
-@@ -191,6 +197,8 @@ struct tid_ampdu_tx {
+@@ -192,6 +198,8 @@ struct tid_ampdu_tx {
  	struct sta_info *sta;
  	unsigned long state;
  	unsigned long last_tx;
