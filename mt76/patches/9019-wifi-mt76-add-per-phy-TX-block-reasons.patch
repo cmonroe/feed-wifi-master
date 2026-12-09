@@ -21,7 +21,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt76.h
 +++ b/mt76.h
-@@ -220,6 +220,11 @@ enum mt76_dfs_state {
+@@ -221,6 +221,11 @@ enum mt76_dfs_state {
  	MT_DFS_STATE_ACTIVE,
  };
  
@@ -33,15 +33,15 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #define MT76_RNR_SCAN_MAX_BSSIDS       16
  struct mt76_scan_rnr_param {
  	u8 bssid[MT76_RNR_SCAN_MAX_BSSIDS][ETH_ALEN];
-@@ -975,6 +980,7 @@ struct mt76_phy {
+@@ -1035,6 +1040,7 @@ struct mt76_phy {
+ 	struct cfg80211_chan_def main_chandef;
  	bool offchannel;
  	bool radar_enabled;
- 	bool no_active_monitor;
 +	unsigned long tx_block;
  
- 	struct delayed_work roc_work;
+ 	struct wiphy_delayed_work roc_work;
  	struct ieee80211_vif *roc_vif;
-@@ -1825,6 +1831,8 @@ void mt76_txq_schedule(struct mt76_phy *
+@@ -1881,6 +1887,8 @@ void mt76_txq_schedule(struct mt76_phy *
  void mt76_txq_schedule_all(struct mt76_phy *phy);
  void mt76_txq_schedule_pending(struct mt76_phy *phy);
  void mt76_txq_purge_pending(struct mt76_phy *phy);
@@ -52,8 +52,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  void mt76_release_buffered_frames(struct ieee80211_hw *hw,
 --- a/tx.c
 +++ b/tx.c
-@@ -593,7 +593,8 @@ mt76_txq_send_burst(struct mt76_phy *phy
- 		goto out;
+@@ -641,7 +641,8 @@ mt76_txq_send_burst(struct mt76_phy *phy
+ 		return idx;
  
  	do {
 -		if (test_bit(MT76_RESET, &phy->state) || phy->offchannel)
@@ -62,7 +62,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			break;
  
  		if (stop || mt76_txq_stopped(q))
-@@ -645,7 +646,8 @@ mt76_txq_schedule_list(struct mt76_phy *
+@@ -692,7 +693,8 @@ mt76_txq_schedule_list(struct mt76_phy *
  			continue;
  
  		phy = mt76_dev_phy(dev, wcid->phy_idx);
@@ -72,7 +72,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			continue;
  
  		q = phy->q_tx[qid];
-@@ -788,7 +790,8 @@ mt76_txq_schedule_pending_wcid(struct mt
+@@ -845,7 +847,8 @@ mt76_txq_schedule_pending_wcid(struct mt
  			qid = skb_get_queue_mapping(skb);
  
  		q = phy->q_tx[qid];
@@ -82,7 +82,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			ret = -1;
  			break;
  		}
-@@ -883,6 +886,62 @@ void mt76_txq_schedule_all(struct mt76_p
+@@ -940,6 +943,62 @@ void mt76_txq_schedule_all(struct mt76_p
  }
  EXPORT_SYMBOL_GPL(mt76_txq_schedule_all);
  

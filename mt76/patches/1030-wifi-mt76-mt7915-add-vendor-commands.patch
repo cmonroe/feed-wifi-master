@@ -13,20 +13,19 @@ Squash of the following MediaTek commits:
   (Yi-Chia Hsieh, 2023-01-26)
 ---
  mt76_connac_mcu.h |    1
- mt76_connac_mcu.h |    1 
  mt7915/Makefile   |    4 -
  mt7915/init.c     |    8 ++
  mt7915/main.c     |    4 +
- mt7915/mcu.c      |   78 +++++++++++++++++++++
+ mt7915/mcu.c      |   79 +++++++++++++++++++++
  mt7915/mcu.h      |   24 ++++++
  mt7915/mt7915.h   |    6 +
  mt7915/vendor.c   |  197 ++++++++++++++++++++++++++++++++++++++++++++++++++++++
  mt7915/vendor.h   |   55 +++++++++++++++
- 9 files changed, 375 insertions(+), 2 deletions(-)
+ 9 files changed, 376 insertions(+), 2 deletions(-)
 
 --- a/mt7915/main.c
 +++ b/mt7915/main.c
-@@ -503,6 +503,10 @@ static int mt7915_config(struct ieee8021
+@@ -504,6 +504,10 @@ static int mt7915_config(struct ieee8021
  			mutex_unlock(&dev->mt76.mutex);
  		}
  #endif
@@ -39,7 +38,7 @@ Squash of the following MediaTek commits:
  			return ret;
 --- a/mt7915/mcu.c
 +++ b/mt7915/mcu.c
-@@ -4779,6 +4779,85 @@ int mt7915_mcu_set_amsdu_algo(struct mt7
+@@ -5062,6 +5062,85 @@ int mt7915_mcu_set_amsdu_algo(struct mt7
  }
  #endif
  
@@ -158,7 +157,7 @@ Squash of the following MediaTek commits:
  #endif
 --- a/mt7915/mt7915.h
 +++ b/mt7915/mt7915.h
-@@ -720,6 +720,12 @@ void mt7915_sta_add_debugfs(struct ieee8
+@@ -738,6 +738,12 @@ void mt7915_sta_add_debugfs(struct ieee8
  int mt7915_mmio_wed_init(struct mt7915_dev *dev, void *pdev_ptr,
  			 bool pci, int *irq);
  
@@ -457,7 +456,7 @@ Squash of the following MediaTek commits:
  	ret = mt76_register_phy(mphy, true, mt76_rates,
  				ARRAY_SIZE(mt76_rates));
  	if (ret)
-@@ -1309,6 +1313,10 @@ int mt7915_register_device(struct mt7915
+@@ -1314,6 +1318,10 @@ int mt7915_register_device(struct mt7915
  	dev->mt76.test_ops = &mt7915_testmode_ops;
  #endif
  
@@ -470,7 +469,7 @@ Squash of the following MediaTek commits:
  	if (ret)
 --- a/mt76_connac_mcu.h
 +++ b/mt76_connac_mcu.h
-@@ -1323,6 +1323,7 @@ enum {
+@@ -1327,6 +1327,7 @@ enum {
  	MCU_EXT_CMD_DPD_PRE_CAL_INFO = 0xac,
  	MCU_EXT_CMD_PHY_STAT_INFO = 0xad,
  	MCU_EXT_CMD_SET_QOS_MAP = 0xb4,

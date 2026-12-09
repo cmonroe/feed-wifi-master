@@ -25,11 +25,11 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  mt7996/main.c    |   14 +++
  mt7996/mcu.h     |    2
  mt7996/mt7996.h  |   31 ++++++++
- mt7996/mtk_mcu.c |   92 +++++++++++++++++++++++
+ mt7996/mtk_mcu.c |   93 +++++++++++++++++++++++
  mt7996/mtk_mcu.h |   15 +++
  mt7996/vendor.c  |  214 +++++++++++++++++++++++++++++++++++++++++++++++++++++++
  mt7996/vendor.h  |   54 ++++++++++++++
- 9 files changed, 434 insertions(+), 1 deletion(-)
+ 9 files changed, 435 insertions(+), 1 deletion(-)
 
 --- /dev/null
 +++ b/mt7996/vendor.c
@@ -323,7 +323,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  mt7996e-$(CONFIG_DEV_COREDUMP) += coredump.o
 --- a/mt7996/init.c
 +++ b/mt7996/init.c
-@@ -491,6 +491,8 @@ mt7996_init_wiphy_band(struct ieee80211_
+@@ -499,6 +499,8 @@ mt7996_init_wiphy_band(struct ieee80211_
  	phy->beacon_rate = -1;
  	phy->txpower = INT_MIN;
  	phy->rxfilter = MT_WF_RFCR_DROP_OTHER_UC;
@@ -332,7 +332,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	if (phy->mt76->cap.has_2ghz) {
  		phy->mt76->sband_2g.sband.ht_cap.cap |=
-@@ -841,6 +843,10 @@ static int mt7996_register_phy(struct mt
+@@ -871,6 +873,10 @@ static int mt7996_register_phy(struct mt
  			goto error;
  	}
  
@@ -343,7 +343,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	ret = mt76_register_phy(mphy, true, mt76_rates,
  				ARRAY_SIZE(mt76_rates));
  	if (ret)
-@@ -1951,6 +1957,10 @@ int mt7996_register_device(struct mt7996
+@@ -2032,6 +2038,10 @@ int mt7996_register_device(struct mt7996
  
  	mt7996_dma_rro_start(dev);
  
@@ -356,7 +356,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (ret)
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -481,6 +481,19 @@ struct mt7996_rro_queue_regs_emi {
+@@ -663,6 +663,19 @@ struct mt7996_rro_queue_regs_emi {
  	} ring[MT7996_MAX_RRO_RRS_RING];
  };
  
@@ -376,7 +376,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  struct mt7996_phy {
  	struct mt76_phy *mt76;
  	struct mt7996_dev *dev;
-@@ -529,6 +542,8 @@ struct mt7996_phy {
+@@ -716,6 +729,8 @@ struct mt7996_phy {
  	bool sku_limit_en;
  	bool sku_path_en;
  
@@ -385,8 +385,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	struct mt7996_scs_ctrl scs_ctrl;
  };
  
-@@ -1142,6 +1157,15 @@ static inline bool mt7996_has_ext_eeprom
- 	return !is_mt7996(&dev->mt76);
+@@ -1439,6 +1454,15 @@ static inline bool mt7996_has_sta_prof_c
+ 	return is_mt7996(&dev->mt76) || is_mt7992(&dev->mt76);
  }
  
 +static inline bool
@@ -399,9 +399,9 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +}
 +
  void mt7996_mac_init(struct mt7996_dev *dev);
- u32 mt7996_mac_wtbl_lmac_addr(struct mt7996_dev *dev, u16 wcid, u8 dw);
- bool mt7996_mac_wtbl_update(struct mt7996_dev *dev, int idx, u32 mask);
-@@ -1227,6 +1251,13 @@ int mt7996_mmio_wed_init(struct mt7996_d
+ void mt7996_mac_reset_counters(struct mt7996_phy *phy);
+ void mt7996_mac_cca_stats_reset(struct mt7996_phy *phy);
+@@ -1541,6 +1565,13 @@ int mt7996_mmio_wed_init(struct mt7996_d
  			 bool hif2, int *irq);
  u32 mt7996_wed_init_buf(void *ptr, dma_addr_t phys, int token_id);
  
@@ -417,7 +417,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int mt7996_mcu_muru_dbg_info(struct mt7996_dev *dev, u16 item, u8 val);
 --- a/mt7996/mcu.h
 +++ b/mt7996/mcu.h
-@@ -1094,6 +1094,8 @@ enum {
+@@ -1273,6 +1273,8 @@ enum {
  
  enum {
  	UNI_BAND_CONFIG_RADIO_ENABLE,
@@ -564,9 +564,9 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +		       sizeof(phy->user_edcca_threshold));
 +
  	set_bit(MT76_STATE_RUNNING, &phy->mt76->state);
+ 	mt7996_mac_set_coverage_class(phy);
  
- 	/* class 0 keeps the timing values that the firmware sets */
-@@ -884,6 +891,13 @@ int mt7996_set_channel(struct mt76_phy *
+@@ -1071,6 +1078,13 @@ int mt7996_set_channel(struct mt76_phy *
  	mt7996_mac_cca_stats_reset(phy);
  
  	mt7996_mac_reset_counters(phy);

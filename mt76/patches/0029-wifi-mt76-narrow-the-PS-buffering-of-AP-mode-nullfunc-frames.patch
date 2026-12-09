@@ -18,7 +18,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/tx.c
 +++ b/tx.c
-@@ -716,14 +716,20 @@ void mt76_txq_schedule(struct mt76_phy *
+@@ -740,14 +740,20 @@ void mt76_txq_schedule(struct mt76_phy *
  EXPORT_SYMBOL_GPL(mt76_txq_schedule);
  
  static bool
@@ -41,12 +41,12 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	return ieee80211_is_bufferable_mmpdu(skb);
  }
-@@ -748,7 +754,7 @@ mt76_txq_schedule_pending_wcid(struct mt
+@@ -802,7 +808,7 @@ mt76_txq_schedule_pending_wcid(struct mt
  		    !(info->flags & IEEE80211_TX_CTL_HW_80211_ENCAP) &&
- 		    !ieee80211_is_data_present(hdr->frame_control) &&
- 		    (!(wcid->tx_info & MT_WCID_TX_INFO_SET) ||
--		     !mt76_tx_ps_bufferable(skb) ||
-+		     !mt76_tx_ps_bufferable(wcid, skb) ||
- 		     ieee80211_is_deauth(hdr->frame_control) ||
- 		     head == &wcid->tx_offchannel))
- 			qid = MT_TXQ_PSD;
+ 		    !ieee80211_is_data_present(hdr->frame_control)) {
+ 			if (!(wcid->tx_info & MT_WCID_TX_INFO_SET) ||
+-			    !mt76_tx_ps_bufferable(skb) ||
++			    !mt76_tx_ps_bufferable(wcid, skb) ||
+ 			    head == &wcid->tx_offchannel)
+ 				qid = MT_TXQ_PSD;
+ 			else if (mt76_tx_disconnect_bufferable(dev, wcid, skb))

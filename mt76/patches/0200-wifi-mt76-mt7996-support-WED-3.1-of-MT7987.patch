@@ -57,7 +57,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  	} else {
 --- a/mt76.h
 +++ b/mt76.h
-@@ -165,6 +165,7 @@ enum mt76_rxq_id {
+@@ -166,6 +166,7 @@ enum mt76_rxq_id {
  	MT_RXQ_RRO_RXDMAD_C,
  	MT_RXQ_NPU0,
  	MT_RXQ_NPU1,
@@ -65,7 +65,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  	__MT_RXQ_MAX
  };
  
-@@ -1339,6 +1340,27 @@ static inline int mt76_wed_dma_setup(str
+@@ -1408,6 +1409,27 @@ static inline int mt76_wed_dma_setup(str
  }
  #endif /* CONFIG_NET_MEDIATEK_SOC_WED */
  
@@ -95,7 +95,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  
 --- a/mt7915/mmio.c
 +++ b/mt7915/mmio.c
-@@ -662,8 +662,8 @@ int mt7915_mmio_wed_init(struct mt7915_d
+@@ -674,8 +674,8 @@ int mt7915_mmio_wed_init(struct mt7915_d
  				       MT_INT_WED_MASK_CSR;
  		wed->wlan.wpdma_phys = pci_resource_start(pci_dev, 0) +
  				       MT_WFDMA_EXT_CSR_BASE;
@@ -106,7 +106,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  		wed->wlan.wpdma_txfree = pci_resource_start(pci_dev, 0) +
  					 MT_RXQ_WED_RING_BASE;
  		wed->wlan.wpdma_rx_glo = pci_resource_start(pci_dev, 0) +
-@@ -688,7 +688,7 @@ int mt7915_mmio_wed_init(struct mt7915_d
+@@ -700,7 +700,7 @@ int mt7915_mmio_wed_init(struct mt7915_d
  		wed->wlan.phy_base = res->start;
  		wed->wlan.wpdma_int = res->start + MT_INT_SOURCE_CSR;
  		wed->wlan.wpdma_mask = res->start + MT_INT_MASK_CSR;
@@ -225,7 +225,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  			dev->mt76.q_rx[MT_RXQ_BAND1].flags = MT_WED_Q_RX(1);
  			dev->mt76.q_rx[MT_RXQ_BAND1].wed = wed;
  		}
-@@ -1071,7 +1112,8 @@ void mt7996_dma_reset(struct mt7996_dev
+@@ -1074,7 +1115,8 @@ void mt7996_dma_reset(struct mt7996_dev
  
  		if (mtk_wed_device_active(&dev->mt76.mmio.wed) && force &&
  		    (mt76_queue_is_wed_rro_ind(q) ||
@@ -237,7 +237,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  		if (force && mt7996_queue_in_rro_block(q))
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -2607,7 +2607,8 @@ __mt7996_mac_restart_hw(struct mt7996_de
+@@ -2727,7 +2727,8 @@ __mt7996_mac_restart_hw(struct mt7996_de
  
  		mt76_for_each_q_rx(&dev->mt76, i) {
  			if (mt76_queue_is_wed_rro_ind(&dev->mt76.q_rx[i]) ||
@@ -249,7 +249,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  
 --- a/mt7996/mmio.c
 +++ b/mt7996/mmio.c
-@@ -539,6 +539,40 @@ out:
+@@ -552,6 +552,40 @@ out:
  
  	return ret;
  }
@@ -290,7 +290,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  #endif
  
  int mt7996_mmio_wed_init(struct mt7996_dev *dev, void *pdev_ptr,
-@@ -547,16 +581,30 @@ int mt7996_mmio_wed_init(struct mt7996_d
+@@ -560,16 +594,30 @@ int mt7996_mmio_wed_init(struct mt7996_d
  #ifdef CONFIG_NET_MEDIATEK_SOC_WED
  	struct mtk_wed_device *wed = &dev->mt76.mmio.wed;
  	struct pci_dev *pci_dev = pdev_ptr;
@@ -323,7 +323,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  	wed->wlan.pci_dev = pci_dev;
  	wed->wlan.bus_type = MTK_WED_BUS_PCIE;
  
-@@ -573,9 +621,9 @@ int mt7996_mmio_wed_init(struct mt7996_d
+@@ -586,9 +634,9 @@ int mt7996_mmio_wed_init(struct mt7996_d
  				      MT_INT_PCIE1_SOURCE_CSR_EXT;
  		wed->wlan.wpdma_mask = wed->wlan.phy_base +
  				       MT_INT_PCIE1_MASK_CSR;
@@ -336,7 +336,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  		if (is_mt7996(&dev->mt76)) {
  			wed->wlan.txfree_tbit = ffs(MT_INT_RX_TXFREE_EXT) - 1;
  			wed->wlan.wpdma_txfree = wed->wlan.phy_base + hif1_ofs +
-@@ -589,24 +637,29 @@ int mt7996_mmio_wed_init(struct mt7996_d
+@@ -602,24 +650,29 @@ int mt7996_mmio_wed_init(struct mt7996_d
  		}
  
  		wed->wlan.wpdma_rx_glo = wed->wlan.phy_base + hif1_ofs + MT_WFDMA0_GLO_CFG;
@@ -375,7 +375,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  
  		wed->wlan.wpdma_rx_rro[0] = wed->wlan.phy_base +
  					    MT_RXQ_RING_BASE(MT7996_RXQ_RRO_BAND0) +
-@@ -619,20 +672,31 @@ int mt7996_mmio_wed_init(struct mt7996_d
+@@ -632,20 +685,31 @@ int mt7996_mmio_wed_init(struct mt7996_d
  			wed->wlan.wpdma_rx_rro[1] = wed->wlan.phy_base + hif1_ofs +
  						    MT_RXQ_RING_BASE(MT7996_RXQ_RRO_BAND1) +
  						    MT7996_RXQ_RRO_BAND1 * MT_RING_SIZE;
@@ -414,7 +414,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  		wed->wlan.rro_rx_tbit[0] = ffs(MT_INT_RX_DONE_RRO_BAND0) - 1;
  		if (is_mt7996(&dev->mt76)) {
  			wed->wlan.rx_tbit[1] = ffs(MT_INT_RX_DONE_BAND2) - 1;
-@@ -642,9 +706,13 @@ int mt7996_mmio_wed_init(struct mt7996_d
+@@ -655,9 +719,13 @@ int mt7996_mmio_wed_init(struct mt7996_d
  			wed->wlan.rro_rx_tbit[1] = ffs(MT_INT_RX_DONE_RRO_BAND1) - 1;
  		}
  
@@ -431,7 +431,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  
  		wed->wlan.tx_tbit[0] = ffs(MT_INT_TX_DONE_BAND0) - 1;
  		wed->wlan.tx_tbit[1] = ffs(MT_INT_TX_DONE_BAND1) - 1;
-@@ -681,8 +749,11 @@ int mt7996_mmio_wed_init(struct mt7996_d
+@@ -694,8 +762,11 @@ int mt7996_mmio_wed_init(struct mt7996_d
  		wed->wlan.reset_complete = mt76_wed_reset_complete;
  	}
  
@@ -444,7 +444,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  
  	/* the host range follows the WED range, so the host pool keeps its
  	 * size when the first flow offloads
-@@ -690,8 +761,8 @@ int mt7996_mmio_wed_init(struct mt7996_d
+@@ -703,8 +774,8 @@ int mt7996_mmio_wed_init(struct mt7996_d
  	dev->mt76.token_start = wed->wlan.nbuf;
  
  	if (!hif2) {
@@ -457,7 +457,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  	}
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -200,6 +200,7 @@ enum mt7996_eeprom_mode {
+@@ -212,6 +212,7 @@ enum mt7996_eeprom_mode {
  #define MT7992_EFUSE_BASE_OFFS_ADIE1	0x1200
  
  enum mt7996_txq_id {
@@ -465,7 +465,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  	MT7996_TXQ_FWDL = 16,
  	MT7996_TXQ_MCU_WM,
  	MT7996_TXQ_BAND0,
-@@ -222,6 +223,7 @@ enum mt7996_rxq_id {
+@@ -234,6 +235,7 @@ enum mt7996_rxq_id {
  	MT7996_RXQ_RRO_BAND2 = 6,
  	MT7996_RXQ_MSDU_PG_BAND0 = 10,
  	MT7996_RXQ_MSDU_PG_BAND1 = 11,
@@ -475,7 +475,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  	MT7996_RXQ_TXFREE1 = 9,
 --- a/mt7996/regs.h
 +++ b/mt7996/regs.h
-@@ -578,6 +578,7 @@ enum offs_rev {
+@@ -606,6 +606,7 @@ enum offs_rev {
  #define MT_INT_RX_DONE_WA_MAIN			BIT(2)
  #define MT_INT_RX_DONE_WA_EXT			BIT(3) /* for mt7992 */
  #define MT_INT_RX_DONE_WA_TRI			BIT(3)
@@ -483,7 +483,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  #define MT_INT_RX_TXFREE_MAIN			BIT(17)
  #define MT_INT_RX_TXFREE_BAND1			BIT(15)
  #define MT_INT_RX_TXFREE_TRI			BIT(15)
-@@ -595,6 +596,7 @@ enum offs_rev {
+@@ -623,6 +624,7 @@ enum offs_rev {
  #define MT_INT_RX_DONE_RRO_RXDMAD_C		BIT(11)
  #define MT_INT_RX_DONE_MSDU_PG_BAND0		BIT(18)
  #define MT_INT_RX_DONE_MSDU_PG_BAND1		BIT(19)

@@ -98,7 +98,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #endif
 --- a/mt76.h
 +++ b/mt76.h
-@@ -2022,6 +2022,8 @@ int mt76_testmode_alloc_skb(struct mt76_
+@@ -2082,6 +2082,8 @@ int mt76_testmode_alloc_skb(struct mt76_
  #ifdef CONFIG_MT76_NPU
  void mt76_npu_check_ppe(struct mt76_dev *dev, struct sk_buff *skb,
  			u32 info);
@@ -107,7 +107,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int mt76_npu_dma_add_buf(struct mt76_phy *phy, struct mt76_queue *q,
  			 struct sk_buff *skb, struct mt76_queue_buf *buf,
  			 void *txwi_ptr);
-@@ -2045,6 +2047,12 @@ static inline void mt76_npu_check_ppe(st
+@@ -2105,6 +2107,12 @@ static inline void mt76_npu_check_ppe(st
  {
  }
  
@@ -122,8 +122,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  				       struct sk_buff *skb,
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -1001,6 +1001,20 @@ mt7996_tx_use_mgmt(struct mt7996_dev *de
- 	return false;
+@@ -1213,6 +1213,20 @@ mt7996_tx_group_stopped(struct mt7996_vi
+ 	return mlink && mlink->wcid == wcid;
  }
  
 +static void
@@ -143,10 +143,10 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int mt7996_tx_prepare_skb(struct mt76_dev *mdev, void *txwi_ptr,
  			  enum mt76_txq_id qid, struct mt76_wcid *wcid,
  			  struct ieee80211_sta *sta,
-@@ -1190,6 +1204,9 @@ int mt7996_tx_prepare_skb(struct mt76_de
- 		/* wcid in txp can only be primary or secondary link */
- 		wcid_txd = mt7996_get_txd_wcid(wcid, tid);
- 		txp->fw.rept_wds_wcid = cpu_to_le16(sta ? wcid_txd->idx : 0xfff);
+@@ -1419,6 +1433,9 @@ int mt7996_tx_prepare_skb(struct mt76_de
+ 
+ 		txp->fw.token = cpu_to_le16(id);
+ 		txp->fw.rept_wds_wcid = cpu_to_le16(sta ? wcid->idx : 0xfff);
 +
 +		if (is_8023 && sta && mlink && mt76_npu_device_active(mdev))
 +			mt7996_npu_check_ppe_tx(dev, tx_info->skb, wcid, mlink);
@@ -155,7 +155,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	tx_info->skb = NULL;
 --- a/mt7996/main.c
 +++ b/mt7996/main.c
-@@ -4100,11 +4100,9 @@ mt7996_net_fill_forward_path(struct ieee
+@@ -5092,11 +5092,9 @@ mt7996_net_fill_forward_path(struct ieee
  		path->mtk_wdma.wdma_idx = wed->wdma_idx;
  	else
  #endif
@@ -172,7 +172,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	path->mtk_wdma.wcid = msta_link->wcid.idx;
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -838,6 +838,16 @@ mt7996_band_valid(struct mt7996_dev *dev
+@@ -1069,6 +1069,16 @@ mt7996_band_valid(struct mt7996_dev *dev
  	return band <= MT_BAND2;
  }
  

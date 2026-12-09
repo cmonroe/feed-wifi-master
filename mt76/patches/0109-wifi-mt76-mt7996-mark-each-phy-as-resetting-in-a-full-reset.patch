@@ -1,0 +1,28 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Mon, 27 Jan 2026 16:45:00 -0800
+Subject: [PATCH] wifi: mt76: mt7996: mark each phy as resetting in a full reset
+
+mt7996_mac_full_reset() cancels the mac_work of each phy but leaves
+the phys unmarked while the hardware goes through a full reset. Set
+MT76_RESET on every phy up front, as the L1 SER recovery path does;
+the restart of the phys clears MT76_RESET again.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ mt7996/mac.c |    4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+--- a/mt7996/mac.c
++++ b/mt7996/mac.c
+@@ -2813,8 +2813,10 @@ mt7996_mac_full_reset(struct mt7996_dev
+ 	ieee80211_stop_queues(hw);
+ 
+ 	cancel_work_sync(&dev->wed_rro.work);
+-	mt7996_for_each_phy(dev, phy)
++	mt7996_for_each_phy(dev, phy) {
++		set_bit(MT76_RESET, &phy->mt76->state);
+ 		cancel_delayed_work_sync(&phy->mt76->mac_work);
++	}
+ 
+ 	wiphy_lock(hw->wiphy);
+ 	mt76_abort_scan(&dev->mt76);

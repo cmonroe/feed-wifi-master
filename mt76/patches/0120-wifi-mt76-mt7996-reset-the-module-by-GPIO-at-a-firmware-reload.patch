@@ -43,7 +43,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7996/init.c
 +++ b/mt7996/init.c
-@@ -342,16 +342,16 @@ static void mt7996_led_set_config(struct
+@@ -349,16 +349,16 @@ static void mt7996_led_set_config(struct
  	mphy = container_of(led_cdev, struct mt76_phy, leds.cdev);
  	phy = mphy->priv;
  
@@ -64,8 +64,20 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		return;
  
  	mt7996_led_apply(phy);
-@@ -1363,15 +1363,21 @@ int mt7996_global_wcid_init(struct mt799
- 	return 0;
+@@ -1396,6 +1396,11 @@ static void mt7996_stop_hardware(struct
+ 	cancel_work_sync(&dev->cntdwn_work);
+ 	cancel_work_sync(&dev->rdd_resume_work);
+ 	mt7996_tx_token_put(dev);
++	/* the cleanup writes ring registers outside the register fence; the
++	 * reset work is cancelled, so no later reset takes the link down
++	 */
++	if (mt76_bus_is_hung(&dev->mt76))
++		mt7996_pci_chip_reset(dev);
+ 	mt7996_dma_cleanup(dev);
+ 	if (mt7996_has_hwrro(dev) &&
+ 	    !mtk_wed_device_active(&dev->mt76.mmio.wed))
+@@ -1404,15 +1409,21 @@ static void mt7996_stop_hardware(struct
+ 	mt7996_wed_rro_free(dev);
  }
  
 +void mt7996_afe_init(struct mt7996_dev *dev)
@@ -79,7 +91,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +
  static int mt7996_init_hardware(struct mt7996_dev *dev)
  {
- 	int ret;
+ 	int i, ret;
  
  	mt76_wr(dev, MT_INT_SOURCE_CSR, ~0);
 -	if (is_mt7992(&dev->mt76)) {
@@ -90,21 +102,9 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	INIT_WORK(&dev->init_work, mt7996_init_work);
  	INIT_WORK(&dev->wed_rro.work, mt7996_wed_rro_work);
-@@ -1937,6 +1943,11 @@ void mt7996_unregister_device(struct mt7
- 	}
- 	mt7996_mcu_exit(dev);
- 	mt7996_tx_token_put(dev);
-+	/* the cleanup writes ring registers outside the register fence; the
-+	 * reset work is cancelled, so no later reset takes the link down
-+	 */
-+	if (mt76_bus_is_hung(&dev->mt76))
-+		mt7996_pci_chip_reset(dev);
- 	mt7996_dma_cleanup(dev);
- 	if (mt7996_has_hwrro(dev) &&
- 	    !mtk_wed_device_active(&dev->mt76.mmio.wed))
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -2490,6 +2490,18 @@ __mt7996_mac_restart_hw(struct mt7996_de
+@@ -2610,6 +2610,18 @@ __mt7996_mac_restart_hw(struct mt7996_de
  	mt7996_tx_token_put(dev);
  	idr_init(&dev->mt76.token);
  
@@ -123,7 +123,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mt7996_dma_reset(dev, true);
  
  	/* each MCU command holds its ring entry until the TX NAPI returns it */
-@@ -2510,6 +2522,8 @@ __mt7996_mac_restart_hw(struct mt7996_de
+@@ -2630,6 +2642,8 @@ __mt7996_mac_restart_hw(struct mt7996_de
  			mt76_wr(dev, MT_PCIE1_MAC_INT_ENABLE, 0xff);
  	}
  
@@ -132,7 +132,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	/* load firmware */
  	ret = mt7996_mcu_init_firmware(dev);
  	if (ret)
-@@ -2581,6 +2595,23 @@ __mt7996_mac_restart_hw(struct mt7996_de
+@@ -2701,6 +2715,23 @@ __mt7996_mac_restart_hw(struct mt7996_de
  	return 0;
  }
  
@@ -156,7 +156,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static int
  mt7996_mac_restart(struct mt7996_dev *dev)
  {
-@@ -2614,8 +2645,7 @@ mt7996_mac_restart(struct mt7996_dev *de
+@@ -2734,8 +2765,7 @@ mt7996_mac_restart(struct mt7996_dev *de
  
  out:
  	/* reset done */
@@ -166,7 +166,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	mt76_worker_enable(&dev->mt76.tx_worker);
  	return ret;
-@@ -2770,6 +2800,18 @@ mt7996_mac_full_reset(struct mt7996_dev
+@@ -2989,6 +3019,18 @@ mt7996_mac_full_reset(struct mt7996_dev
  	mt7996_global_wcid_init(dev);
  	dev->recovery.hw_full_reset = false;
  
@@ -185,7 +185,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mutex_unlock(&dev->mt76.mutex);
  
  	ieee80211_wake_queues(mt76_hw(dev));
-@@ -2810,8 +2852,7 @@ void mt7996_mac_reset_work(struct work_s
+@@ -3086,8 +3128,7 @@ void mt7996_mac_reset_work(struct work_s
  		dev->recovery.restart = false;
  		dev->recovery.state = MT_MCU_CMD_NORMAL_STATE;
  		clear_bit(MT76_MCU_RESET, &dev->mphy.state);
@@ -195,7 +195,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  	mutex_unlock(&dev->mt76.mutex);
  	if (off)
-@@ -3069,6 +3110,16 @@ mt7996_chip_stop(struct mt7996_dev *dev)
+@@ -3325,6 +3366,16 @@ mt7996_chip_stop(struct mt7996_dev *dev)
  	clear_bit(MT76_STATE_MCU_RUNNING, &dev->mphy.state);
  }
  
@@ -212,7 +212,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static bool
  mt7996_chip_power_off_allowed(struct mt7996_dev *dev)
  {
-@@ -3155,16 +3206,20 @@ __mt7996_chip_power_on(struct mt7996_dev
+@@ -3411,16 +3462,20 @@ __mt7996_chip_power_on(struct mt7996_dev
  	int i, ret;
  
  	/* under firmware own the chip answers no register read, and the
@@ -235,7 +235,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	for (i = 0; i < 3; i++) {
  		ret = mt7996_mac_restart(dev);
  		if (!ret)
-@@ -3175,10 +3230,11 @@ __mt7996_chip_power_on(struct mt7996_dev
+@@ -3431,10 +3486,11 @@ __mt7996_chip_power_on(struct mt7996_dev
  	if (ret) {
  		/* the firmware may run after a partial restart, and the removal
  		 * path skips the power off of a chip that is marked off; the
@@ -277,7 +277,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (!mt7996_chip_is_fenced(dev) ||
  	    mt7996_reg_in_allowed_window(offset))
  		return false;
-@@ -760,7 +773,8 @@ void mt7996_dual_hif_set_irq_mask(struct
+@@ -773,7 +786,8 @@ void mt7996_dual_hif_set_irq_mask(struct
  			}
  		} else {
  			mt76_wr(dev, MT_INT_MASK_CSR, mdev->mmio.irqmask);
@@ -289,7 +289,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -501,6 +501,8 @@ struct mt7996_dev {
+@@ -687,6 +687,8 @@ struct mt7996_dev {
  	struct mac_address radio_addrs[MT7996_MAX_RADIOS];
  
  	struct mt7996_hif *hif2;
@@ -298,7 +298,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	struct mt7996_reg_desc reg;
  	u8 q_id[MT7996_MAX_QUEUE];
  	u32 q_int_mask[MT7996_MAX_QUEUE];
-@@ -816,6 +818,8 @@ struct mt7996_dev *mt7996_mmio_probe(str
+@@ -1052,6 +1054,8 @@ struct mt7996_dev *mt7996_mmio_probe(str
  void mt7996_rro_tables_init(struct mt7996_dev *dev);
  void mt7996_rro_hw_init(struct mt7996_dev *dev);
  void mt7996_wfsys_reset(struct mt7996_dev *dev);
@@ -307,7 +307,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  irqreturn_t mt7996_irq_handler(int irq, void *dev_instance);
  u64 __mt7996_get_tsf(struct ieee80211_hw *hw, struct mt7996_vif_link *link);
  int mt7996_register_device(struct mt7996_dev *dev);
-@@ -1041,10 +1045,8 @@ static inline void mt7996_irq_enable(str
+@@ -1331,10 +1335,8 @@ static inline void mt7996_irq_enable(str
  
  static inline void mt7996_irq_disable(struct mt7996_dev *dev, u32 mask)
  {
@@ -974,7 +974,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		orig_skb = skb;
 --- a/mt76.h
 +++ b/mt76.h
-@@ -2078,6 +2078,11 @@ int mt76s_wr_rp(struct mt76_dev *dev, u3
+@@ -2155,6 +2155,11 @@ int mt76s_wr_rp(struct mt76_dev *dev, u3
  int mt76s_rd_rp(struct mt76_dev *dev, u32 base,
  		struct mt76_reg_pair *data, int len);
  
@@ -1000,7 +1000,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
 --- a/mt7996/regs.h
 +++ b/mt7996/regs.h
-@@ -778,6 +778,8 @@ enum offs_rev {
+@@ -809,6 +809,8 @@ enum offs_rev {
  #define MT_PAD_GPIO_ADIE_COMB_7992		GENMASK(17, 16)
  #define MT_PAD_GPIO_ADIE_SINGLE			BIT(15)
  

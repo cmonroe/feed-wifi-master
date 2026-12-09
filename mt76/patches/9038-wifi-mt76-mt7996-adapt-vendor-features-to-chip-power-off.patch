@@ -20,7 +20,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -2499,6 +2499,13 @@ __mt7996_mac_restart_hw(struct mt7996_de
+@@ -2779,6 +2779,13 @@ __mt7996_mac_restart_hw(struct mt7996_de
  				     MT_INT_TX_RX_DONE_EXT);
  	}
  
@@ -34,7 +34,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	/* set the necessary init items */
  	ret = mt7996_mcu_set_eeprom(dev);
  	if (ret)
-@@ -3312,6 +3319,7 @@ void mt7996_chip_power_off_work(struct w
+@@ -3727,6 +3734,7 @@ void mt7996_chip_power_off_work(struct w
  		cancel_delayed_work_sync(&phy->mt76->mac_work);
  	cancel_work_sync(&dev->rc_work);
  	cancel_work_sync(&dev->wed_rro.work);
@@ -64,7 +64,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	for (i = 0; i < HW_MSDU_NUM_MAX; i++)
  		ple_stat[i] = mt76_rr(dev, HW_MSDU_CNT_ADDR + i * 0x04);
  
-@@ -621,6 +627,10 @@ mt7996_show_dma_info(struct seq_file *s,
+@@ -578,6 +584,10 @@ mt7996_show_dma_info(struct seq_file *s,
  static int mt7996_trinfo_read(struct seq_file *s, void *data)
  {
  	struct mt7996_dev *dev = dev_get_drvdata(s->private);
@@ -75,7 +75,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mt7996_show_dma_info(s, dev);
  	return 0;
  }
-@@ -644,6 +654,9 @@ static int mt7996_mibinfo_read_per_band(
+@@ -601,6 +611,9 @@ static int mt7996_mibinfo_read_per_band(
  	u32 ampdu_cnt[3];
  	u64 per;
  
@@ -85,7 +85,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	switch (band_idx) {
  	case 0:
  		band_offset = 0;
-@@ -2252,6 +2265,9 @@ static int mt7996_wtbl_read(struct seq_f
+@@ -2209,6 +2222,9 @@ static int mt7996_wtbl_read(struct seq_f
  	u8 uwtbl[UWTBL_LEN_IN_DW * 4] = {0};
  	int x;
  

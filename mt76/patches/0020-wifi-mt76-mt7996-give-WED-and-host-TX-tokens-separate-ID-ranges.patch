@@ -26,7 +26,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7996/mmio.c
 +++ b/mt7996/mmio.c
-@@ -601,8 +601,8 @@ int mt7996_mmio_wed_init(struct mt7996_d
+@@ -614,8 +614,8 @@ int mt7996_mmio_wed_init(struct mt7996_d
  			wed->wlan.id = 0x7992;
  	}
  
@@ -37,7 +37,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	wed->wlan.hif2 = hif2;
  
  	wed->wlan.amsdu_max_subframes = 8;
-@@ -622,6 +622,11 @@ int mt7996_mmio_wed_init(struct mt7996_d
+@@ -635,6 +635,11 @@ int mt7996_mmio_wed_init(struct mt7996_d
  	if (mtk_wed_device_attach(wed))
  		return 0;
  
@@ -49,7 +49,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (!hif2) {
  		dev->mt76.hwrro_mode = is_mt7996(&dev->mt76) ? MT76_HWRRO_V3
  							     : MT76_HWRRO_V3_1;
-@@ -841,7 +846,7 @@ struct mt7996_dev *mt7996_mmio_probe(str
+@@ -855,7 +860,7 @@ struct mt7996_dev *mt7996_mmio_probe(str
  		.survey_flags = SURVEY_INFO_TIME_TX |
  				SURVEY_INFO_TIME_RX |
  				SURVEY_INFO_TIME_BSS_RX,
@@ -60,7 +60,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		.rx_skb = mt7996_queue_rx_skb,
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -98,6 +98,8 @@
+@@ -106,6 +106,8 @@
  #define MT7996_EXT_EEPROM_BLOCK_SIZE	1024
  #define MT7996_TOKEN_SIZE		16384
  #define MT7996_HW_TOKEN_SIZE		8192
@@ -71,7 +71,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #define MT7996_CFEND_RATE_11B		0x03	/* 11B LP, 11M */
 --- a/tx.c
 +++ b/tx.c
-@@ -1033,6 +1033,17 @@ void __mt76_set_tx_blocked(struct mt76_d
+@@ -1094,6 +1094,17 @@ void __mt76_set_tx_blocked(struct mt76_d
  }
  EXPORT_SYMBOL_GPL(__mt76_set_tx_blocked);
  
@@ -89,7 +89,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int mt76_token_consume(struct mt76_dev *dev, struct mt76_txwi_cache **ptxwi)
  {
  	int token;
-@@ -1052,8 +1063,7 @@ int mt76_token_consume(struct mt76_dev *
+@@ -1113,8 +1124,7 @@ int mt76_token_consume(struct mt76_dev *
  	}
  
  #ifdef CONFIG_NET_MEDIATEK_SOC_WED
@@ -99,7 +99,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		dev->wed_token_count++;
  #endif
  
-@@ -1102,8 +1112,7 @@ mt76_token_release(struct mt76_dev *dev,
+@@ -1163,8 +1173,7 @@ mt76_token_release(struct mt76_dev *dev,
  		}
  
  #ifdef CONFIG_NET_MEDIATEK_SOC_WED

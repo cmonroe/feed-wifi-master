@@ -32,7 +32,7 @@ Signed-off-by: Colin Whittaker <colin.whittaker@adtran.com>
 
 --- a/scan.c
 +++ b/scan.c
-@@ -180,7 +180,7 @@ void mt76_scan_work(struct work_struct *
+@@ -174,7 +174,7 @@ void mt76_scan_work(struct wiphy *wiphy,
  	struct cfg80211_chan_def chandef = {};
  	int duration = HZ / 9; /* ~110 ms */
  	bool beacon_rx, offchannel = true;
@@ -41,7 +41,7 @@ Signed-off-by: Colin Whittaker <colin.whittaker@adtran.com>
  
  	if (!dev->scan.req || !mt76_phy_scanning(phy))
  		return;
-@@ -196,17 +196,15 @@ void mt76_scan_work(struct work_struct *
+@@ -190,17 +190,15 @@ void mt76_scan_work(struct wiphy *wiphy,
  		goto probe;
  
  	idx = mt76_scan_next_chan_idx(phy);
@@ -64,7 +64,7 @@ Signed-off-by: Colin Whittaker <colin.whittaker@adtran.com>
  		goto out;
  	}
  
-@@ -216,7 +214,32 @@ void mt76_scan_work(struct work_struct *
+@@ -210,7 +208,32 @@ void mt76_scan_work(struct wiphy *wiphy,
  
  	if (offchannel)
  		mt76_offchannel_notify(phy, true);
@@ -98,10 +98,10 @@ Signed-off-by: Colin Whittaker <colin.whittaker@adtran.com>
  
  	if (!req->n_ssids)
  		goto out;
-@@ -244,6 +267,12 @@ out:
+@@ -238,6 +261,12 @@ out:
  						  (req->duration >> 5)));
  
- 	ieee80211_queue_delayed_work(phy->hw, &phy->scan_work, duration);
+ 	wiphy_delayed_work_queue(phy->hw->wiphy, &phy->scan_work, duration);
 +	return;
 +
 +complete:

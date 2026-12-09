@@ -31,12 +31,12 @@ Signed-off-by: Peter Chiu <chui-hao.chiu@mediatek.com>
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
  mcu.c        |    3 ++-
- mt7996/mcu.c |   32 +++++++++++++++++++++-----------
- 2 files changed, 23 insertions(+), 12 deletions(-)
+ mt7996/mcu.c |   50 ++++++++++++++++++++++++++++++--------------------
+ 2 files changed, 32 insertions(+), 21 deletions(-)
 
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
-@@ -342,35 +342,26 @@ mt7996_mcu_set_timeout(struct mt76_dev *
+@@ -349,44 +349,26 @@ mt7996_mcu_set_timeout(struct mt76_dev *
  }
  
  static int
@@ -71,10 +71,19 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 -		qid = MT_MCUQ_WA;
 -	else
 -		qid = MT_MCUQ_WM;
+-
+-	/* WA drops a longer command without an answer and loses its buffer */
+-	if (qid == MT_MCUQ_WA &&
+-	    skb->len - MT_TXD_SIZE > MT7996_MCU_WA_LEN_MAX) {
+-		dev_warn(mdev->dev, "Message %08x of %u octets above the WA limit\n",
+-			 cmd, skb->len - MT_TXD_SIZE);
+-		dev_kfree_skb(skb);
+-		return -EMSGSIZE;
+-	}
  
  	val = FIELD_PREP(MT_TXD0_TX_BYTES, skb->len) |
  	      FIELD_PREP(MT_TXD0_PKT_FMT, MT_TX_TYPE_CMD) |
-@@ -433,6 +424,23 @@ exit:
+@@ -449,6 +431,32 @@ exit:
  	if (wait_seq)
  		*wait_seq = seq;
  
@@ -93,12 +102,21 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	else if (test_bit(MT76_STATE_MCU_RUNNING, &dev->mphy.state) && mt7996_has_wa(dev))
 +		qid = MT_MCUQ_WA;
 +
++	/* WA drops a longer command without an answer and loses its buffer */
++	if (qid == MT_MCUQ_WA &&
++	    skb->len - MT_TXD_SIZE > MT7996_MCU_WA_LEN_MAX) {
++		dev_warn(mdev->dev, "Message %08x of %u octets above the WA limit\n",
++			 cmd, skb->len - MT_TXD_SIZE);
++		dev_kfree_skb(skb);
++		return -EMSGSIZE;
++	}
++
 +	mt7996_mcu_set_timeout(mdev, cmd);
 +
  	return mt76_tx_queue_skb_raw(dev, mdev->q_mcu[qid], skb, 0);
  }
  
-@@ -4411,7 +4419,9 @@ int mt7996_mcu_init_firmware(struct mt79
+@@ -8493,7 +8501,9 @@ int mt7996_mcu_init_firmware(struct mt79
  int mt7996_mcu_init(struct mt7996_dev *dev)
  {
  	static const struct mt76_mcu_ops mt7996_mcu_ops = {

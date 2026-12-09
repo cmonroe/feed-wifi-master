@@ -1,0 +1,655 @@
+From: Shayne Chen <shayne.chen@mediatek.com>
+Date: Tue, 10 Mar 2026 17:32:13 +0800
+Subject: [PATCH] wifi: mt76: mt7996: read RX rate, AC bytes and ack signal
+ from the firmware
+
+The firmware keeps more state of a station than the driver reads:
+the RX rate, the byte counts of each AC, the count of sent MPDUs,
+and the signal and the SNR of response frames on each RX chain.
+
+Read these values with the periodic station queries. The RX fields
+of the rate report do not have the form of the TX fields, so they
+have a parser of their own. The count of sent MPDUs comes from the
+TX_STAT query. The driver does not take the failure count of that
+query, because the TX free path counts failures. The signal of
+response frames uses the RX chain mask of the radio, so that it
+includes an auxiliary RX chain.
+
+Report the signal values, the RX rate and the RX bytes of a link
+through the link station statistics. The RX bytes have a base like
+the TX bytes, because mac80211 keeps the last counters of a link
+that leaves the station.
+
+Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
+Co-developed-by: Chad Monroe <chad@monroe.io>
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ mt76.h          |    7 +
+ mt7996/mac.c    |    6 -
+ mt7996/main.c   |   46 ++++++++
+ mt7996/mcu.c    |  288 ++++++++++++++++++++++++++++++++++++++++++++++----------
+ mt7996/mcu.h    |   13 ++
+ mt7996/mt7996.h |   16 ++-
+ 6 files changed, 323 insertions(+), 53 deletions(-)
+
+--- a/mt76.h
++++ b/mt76.h
+@@ -379,13 +379,18 @@ struct mt76_sta_stats {
+ 	u64 tx_nss[4];		/* 1, 2, 3, 4 */
+ 	u64 tx_mcs[16];		/* mcs idx */
+ 	u64 tx_bytes;
++	u64 tx_bytes_per_ac[IEEE80211_NUM_ACS];
++	u64 tx_bytes_failed;
++	u64 tx_bytes_failed_per_ac[IEEE80211_NUM_ACS];
+ 	u64 last_tx_bytes;
+ 	/* WED TX */
+ 	u32 tx_packets;		/* unit: MSDU */
++	u32 tx_mpdus;
+ 	u32 tx_retries;
+ 	u32 tx_failed;
+ 	/* WED RX */
+ 	u64 rx_bytes;
++	u64 rx_bytes_per_ac[IEEE80211_NUM_ACS];
+ 	u32 rx_packets;
+ 	u32 rx_errors;
+ 	u32 rx_drops;
+@@ -447,6 +452,8 @@ struct mt76_wcid {
+ 	int inactive_count;
+ 
+ 	struct rate_info rate;
++	struct rate_info rx_rate;
++
+ 	unsigned long ampdu_state;
+ 
+ 	u16 idx;
+--- a/mt7996/mac.c
++++ b/mt7996/mac.c
+@@ -82,7 +82,10 @@ static void mt7996_mac_sta_poll(struct m
+ 		if (!n)
+ 			break;
+ 
+-		if (mt7996_mcu_get_per_sta_rssi(dev, sta_list, n))
++		if (mt7996_mcu_get_per_sta_info(dev, UNI_PER_STA_RSSI,
++						sta_list, n) ||
++		    mt7996_mcu_get_per_sta_info(dev, UNI_PER_STA_SNR,
++						sta_list, n))
+ 			break;
+ 	}
+ 
+@@ -4056,6 +4059,7 @@ void mt7996_mac_work(struct work_struct
+ 			mt7996_mac_airtime_request(phy);
+ 			mt7996_mac_sta_poll(phy->dev);
+ 			mt7996_mcu_get_all_sta_info(phy, UNI_ALL_STA_TXRX_ADM_STAT);
++			mt7996_mcu_get_all_sta_info(phy, UNI_ALL_STA_TX_STAT);
+ 			if (mtk_wed_device_active(&phy->dev->mt76.mmio.wed))
+ 				mt7996_mcu_get_all_sta_info(phy,
+ 							    UNI_ALL_STA_TXRX_MSDU_COUNT);
+--- a/mt7996/main.c
++++ b/mt7996/main.c
+@@ -1742,7 +1742,7 @@ mt7996_mac_sta_init_link(struct mt7996_d
+ 	struct mt7996_sta *msta = (struct mt7996_sta *)sta->drv_priv;
+ 	struct mt7996_phy *phy = mt7996_vif_link_phy(link);
+ 	struct mt7996_sta_link *msta_link;
+-	int idx;
++	int idx, i;
+ 
+ 	if (!phy)
+ 		return -EINVAL;
+@@ -1783,6 +1783,9 @@ mt7996_mac_sta_init_link(struct mt7996_d
+ 
+ 	ewma_avg_signal_init(&msta_link->avg_ack_signal);
+ 	ewma_signal_init(&msta_link->wcid.rssi);
++	for (i = 0; i < IEEE80211_MAX_CHAINS; ++i)
++		ewma_avg_signal_init(msta_link->chain_signal_avg + i);
++	ewma_avg_signal_init(&msta_link->signal_avg);
+ 	msta_link->airtime_tx = 0;
+ 	msta_link->airtime_rx = 0;
+ 
+@@ -2948,8 +2951,11 @@ mt7996_mac_sta_links_stats_reset(struct
+ 		struct mt7996_sta_link *msta_link;
+ 
+ 		msta_link = mt7996_sta_link_protected(dev, msta, link_id);
+-		if (msta_link)
+-			msta_link->tx_bytes_base = msta_link->tx_bytes_last;
++		if (!msta_link)
++			continue;
++
++		msta_link->tx_bytes_base = msta_link->tx_bytes_last;
++		msta_link->rx_bytes_base = msta_link->rx_bytes_last;
+ 	}
+ }
+ 
+@@ -3626,7 +3632,10 @@ static void mt7996_link_sta_statistics(s
+ 				       struct link_station_info *link_sinfo)
+ {
+ 	struct mt7996_sta *msta = (struct mt7996_sta *)link_sta->sta->drv_priv;
++	struct mt7996_dev *dev = mt7996_hw_dev(hw);
+ 	struct mt7996_sta_link *msta_link;
++	struct mt7996_phy *phy;
++	int i;
+ 
+ 	rcu_read_lock();
+ 
+@@ -3634,14 +3643,45 @@ static void mt7996_link_sta_statistics(s
+ 	if (!msta_link)
+ 		goto out;
+ 
++	phy = __mt7996_phy(dev, msta_link->wcid.phy_idx);
++	if (phy) {
++		link_sinfo->chains = mt7996_rx_chainmask(phy);
++		memcpy(link_sinfo->chain_signal, msta_link->chain_signal,
++		       IEEE80211_MAX_CHAINS);
++		for (i = 0; i < IEEE80211_MAX_CHAINS; i++)
++			link_sinfo->chain_signal_avg[i] =
++				-(s8)ewma_avg_signal_read(msta_link->chain_signal_avg + i);
++		link_sinfo->filled |= BIT_ULL(NL80211_STA_INFO_CHAIN_SIGNAL) |
++				      BIT_ULL(NL80211_STA_INFO_CHAIN_SIGNAL_AVG);
++	}
++
++	link_sinfo->signal = (s8)msta_link->signal;
++	link_sinfo->signal_avg = -(s8)ewma_avg_signal_read(&msta_link->signal_avg);
++	link_sinfo->ack_signal = (s8)msta_link->ack_signal;
++	link_sinfo->avg_ack_signal =
++		-(s8)ewma_avg_signal_read(&msta_link->avg_ack_signal);
++	link_sinfo->filled |= BIT_ULL(NL80211_STA_INFO_SIGNAL) |
++			      BIT_ULL(NL80211_STA_INFO_SIGNAL_AVG) |
++			      BIT_ULL(NL80211_STA_INFO_ACK_SIGNAL) |
++			      BIT_ULL(NL80211_STA_INFO_ACK_SIGNAL_AVG);
++
+ 	if (mt7996_wcid_txrate_get(&msta_link->wcid, &link_sinfo->txrate))
+ 		link_sinfo->filled |= BIT_ULL(NL80211_STA_INFO_TX_BITRATE);
+ 
++	link_sinfo->rxrate = msta_link->wcid.rx_rate;
++	if (link_sinfo->rxrate.legacy || link_sinfo->rxrate.flags)
++		link_sinfo->filled |= BIT_ULL(NL80211_STA_INFO_RX_BITRATE);
++
+ 	msta_link->tx_bytes_last = READ_ONCE(msta_link->wcid.stats.tx_bytes);
+ 	link_sinfo->tx_bytes = msta_link->tx_bytes_last -
+ 			       msta_link->tx_bytes_base;
+ 	link_sinfo->filled |= BIT_ULL(NL80211_STA_INFO_TX_BYTES64);
+ 
++	msta_link->rx_bytes_last = READ_ONCE(msta_link->wcid.stats.rx_bytes);
++	link_sinfo->rx_bytes = msta_link->rx_bytes_last -
++			       msta_link->rx_bytes_base;
++	link_sinfo->filled |= BIT_ULL(NL80211_STA_INFO_RX_BYTES64);
++
+ 	if (link_sta->link_id == msta->deflink_id) {
+ 		msta->tx_failed_last = atomic_read(&msta->tx_failed);
+ 		msta->tx_retries_last = atomic_read(&msta->tx_retries);
+--- a/mt7996/mcu.c
++++ b/mt7996/mcu.c
+@@ -797,6 +797,24 @@ out:
+ 	wiphy_info(mt76_hw(dev)->wiphy, "%s: %.*s", type, len, data);
+ }
+ 
++static int mt7996_mcu_rate_bw(u8 bw)
++{
++	switch (bw) {
++	case IEEE80211_STA_RX_BW_20:
++		return RATE_INFO_BW_20;
++	case IEEE80211_STA_RX_BW_40:
++		return RATE_INFO_BW_40;
++	case IEEE80211_STA_RX_BW_80:
++		return RATE_INFO_BW_80;
++	case IEEE80211_STA_RX_BW_160:
++		return RATE_INFO_BW_160;
++	case IEEE80211_STA_RX_BW_320:
++		return RATE_INFO_BW_320;
++	default:
++		return -EINVAL;
++	}
++}
++
+ static int
+ mt7996_mcu_tx_rate_parse(struct rate_info *rate,
+ 			 const struct ieee80211_supported_band *sband,
+@@ -805,6 +823,7 @@ mt7996_mcu_tx_rate_parse(struct rate_inf
+ 	u8 mcs = mcu_rate->tx_mcs, nss = mcu_rate->tx_nss;
+ 	bool is_2g = sband->band == NL80211_BAND_2GHZ;
+ 	struct rate_info tmp = {};
++	int bw;
+ 
+ 	if (mcu_rate->tx_stbc && nss > 1)
+ 		nss /= 2;
+@@ -890,27 +909,116 @@ mt7996_mcu_tx_rate_parse(struct rate_inf
+ 		return -EINVAL;
+ 	}
+ 
+-	switch (mcu_rate->tx_bw) {
+-	case IEEE80211_STA_RX_BW_20:
+-		tmp.bw = RATE_INFO_BW_20;
++	bw = mt7996_mcu_rate_bw(mcu_rate->tx_bw);
++	if (bw < 0)
++		return bw;
++
++	tmp.bw = bw;
++	if (mcu_rate->tx_mode == MT_PHY_TYPE_HE_EXT_SU &&
++	    (mcs & MT_PRXV_TX_ER_SU_106T)) {
++		tmp.bw = RATE_INFO_BW_HE_RU;
++		tmp.he_ru_alloc = NL80211_RATE_INFO_HE_RU_ALLOC_106;
++	}
++
++	*rate = tmp;
++
++	return 0;
++}
++
++/* unlike the TX fields, rx_rate holds the hardware value of a legacy rate
++ * and the full index of an HT MCS, and rx_nsts counts from zero
++ */
++static int
++mt7996_mcu_rx_rate_parse(struct mt7996_dev *dev, struct rate_info *rate,
++			 struct ieee80211_supported_band *sband,
++			 const struct all_sta_trx_rate *mcu_rate)
++{
++	u8 mcs = mcu_rate->rx_rate, nss = mcu_rate->rx_nsts + 1;
++	bool is_2g = sband->band == NL80211_BAND_2GHZ;
++	struct rate_info tmp = {};
++	bool cck = false;
++	int bw, idx;
++
++	if (mcu_rate->rx_stbc && nss > 1)
++		nss /= 2;
++
++	switch (mcu_rate->rx_mode) {
++	case MT_PHY_TYPE_UNKNOWN:
++	/* in an RX report this value is the proprietary long range mode,
++	 * which a rate_info cannot describe
++	 */
++	case MT_PHY_TYPE_HE_REMAP:
++		return 0;
++	case MT_PHY_TYPE_CCK:
++		/* the firmware reports a wlan_idx without a rate as all zero */
++		if (!is_2g)
++			return 0;
++
++		cck = true;
++		fallthrough;
++	case MT_PHY_TYPE_OFDM:
++		idx = mt76_get_rate(&dev->mt76, sband, mcs, cck);
++		tmp.legacy = sband->bitrates[idx].bitrate;
+ 		break;
+-	case IEEE80211_STA_RX_BW_40:
+-		tmp.bw = RATE_INFO_BW_40;
++	case MT_PHY_TYPE_HT:
++	case MT_PHY_TYPE_HT_GF:
++		if (mcs > 31)
++			return -EINVAL;
++
++		tmp.mcs = mcs;
++		tmp.flags = RATE_INFO_FLAGS_MCS;
++		if (mcu_rate->rx_gi)
++			tmp.flags |= RATE_INFO_FLAGS_SHORT_GI;
+ 		break;
+-	case IEEE80211_STA_RX_BW_80:
+-		tmp.bw = RATE_INFO_BW_80;
++	case MT_PHY_TYPE_VHT:
++		if (mcs > 9 || nss > 8)
++			return -EINVAL;
++
++		tmp.mcs = mcs;
++		tmp.nss = nss;
++		tmp.flags = RATE_INFO_FLAGS_VHT_MCS;
++		if (mcu_rate->rx_gi)
++			tmp.flags |= RATE_INFO_FLAGS_SHORT_GI;
+ 		break;
+-	case IEEE80211_STA_RX_BW_160:
+-		tmp.bw = RATE_INFO_BW_160;
++	case MT_PHY_TYPE_HE_SU:
++	case MT_PHY_TYPE_HE_EXT_SU:
++	case MT_PHY_TYPE_HE_TB:
++	case MT_PHY_TYPE_HE_MU:
++		tmp.mcs = mcs & GENMASK(3, 0);
++		if (tmp.mcs > 13 || nss > 8 ||
++		    mcu_rate->rx_gi > NL80211_RATE_INFO_HE_GI_3_2)
++			return -EINVAL;
++
++		tmp.nss = nss;
++		tmp.flags = RATE_INFO_FLAGS_HE_MCS;
++		tmp.he_gi = mcu_rate->rx_gi;
++		tmp.he_dcm = !!(mcs & MT_PRXV_TX_DCM);
+ 		break;
+-	case IEEE80211_STA_RX_BW_320:
+-		tmp.bw = RATE_INFO_BW_320;
++	case MT_PHY_TYPE_EHT_SU:
++	case MT_PHY_TYPE_EHT_TRIG:
++	case MT_PHY_TYPE_EHT_MU:
++		tmp.mcs = mcs & GENMASK(3, 0);
++		if (nss > 8 || mcu_rate->rx_gi > NL80211_RATE_INFO_EHT_GI_3_2)
++			return -EINVAL;
++
++		/* cfg80211 takes EHT-MCS 14 on a wide channel alone */
++		if (tmp.mcs == 14 && mcu_rate->rx_bw < IEEE80211_STA_RX_BW_80)
++			return 0;
++
++		tmp.nss = nss;
++		tmp.flags = RATE_INFO_FLAGS_EHT_MCS;
++		tmp.eht_gi = mcu_rate->rx_gi;
+ 		break;
+ 	default:
+ 		return -EINVAL;
+ 	}
+ 
+-	if (mcu_rate->tx_mode == MT_PHY_TYPE_HE_EXT_SU &&
++	bw = mt7996_mcu_rate_bw(mcu_rate->rx_bw);
++	if (bw < 0)
++		return bw;
++
++	tmp.bw = bw;
++	if (mcu_rate->rx_mode == MT_PHY_TYPE_HE_EXT_SU &&
+ 	    (mcs & MT_PRXV_TX_ER_SU_106T)) {
+ 		tmp.bw = RATE_INFO_BW_HE_RU;
+ 		tmp.he_ru_alloc = NL80211_RATE_INFO_HE_RU_ALLOC_106;
+@@ -941,6 +1049,9 @@ mt7996_mcu_update_tx_rate(struct mt7996_
+ 
+ 	if (mt7996_mcu_tx_rate_parse(&wcid->rate, sband, mcu_rate))
+ 		dev_err(dev->mt76.dev, "Failed to update TX rate\n");
++
++	if (mt7996_mcu_rx_rate_parse(dev, &wcid->rx_rate, sband, mcu_rate))
++		dev_err(dev->mt76.dev, "Failed to update RX rate\n");
+ }
+ 
+ static struct ieee80211_sta *
+@@ -1070,6 +1181,32 @@ mt7996_mcu_adm_stat_size(struct mt7996_m
+ }
+ 
+ static void
++mt7996_mcu_adm_stat_add(struct mt76_sta_stats *stats,
++			const struct all_sta_adm_stat *adm, u32 elem_size)
++{
++	const struct all_sta_adm_stat_ext *ext = (const void *)adm;
++	u8 ac;
++
++	for (ac = 0; ac < IEEE80211_NUM_ACS; ac++) {
++		u8 q = mt76_connac_lmac_mapping(ac);
++		u32 tx_bytes = le32_to_cpu(adm->tx_bytes[q]);
++		u32 rx_bytes = le32_to_cpu(adm->rx_bytes[q]);
++		u32 tx_bytes_failed = 0;
++
++		if (elem_size == sizeof(*ext))
++			tx_bytes_failed = le32_to_cpu(ext->tx_bytes_failed[q]);
++
++		stats->tx_bytes_per_ac[ac] += tx_bytes;
++		stats->rx_bytes_per_ac[ac] += rx_bytes;
++		stats->tx_bytes_failed_per_ac[ac] += tx_bytes_failed;
++
++		stats->tx_bytes += tx_bytes;
++		stats->rx_bytes += rx_bytes;
++		stats->tx_bytes_failed += tx_bytes_failed;
++	}
++}
++
++static void
+ mt7996_mcu_rx_all_sta_info_event(struct mt7996_dev *dev, struct sk_buff *skb)
+ {
+ 	struct mt7996_mcu_all_sta_info_event *res;
+@@ -1102,6 +1239,9 @@ mt7996_mcu_rx_all_sta_info_event(struct
+ 	case UNI_ALL_STA_TXRX_AIR_TIME:
+ 		elem_size = sizeof(res->airtime[0]);
+ 		break;
++	case UNI_ALL_STA_TX_STAT:
++		elem_size = sizeof(res->tx_mpdu_stat[0]);
++		break;
+ 	default:
+ 		return;
+ 	}
+@@ -1116,7 +1256,6 @@ mt7996_mcu_rx_all_sta_info_event(struct
+ 
+ 	for (i = 0; i < sta_num; i++) {
+ 		struct all_sta_adm_stat *adm;
+-		u8 ac;
+ 		u16 wlan_idx;
+ 		struct mt76_wcid *wcid;
+ 
+@@ -1138,12 +1277,7 @@ mt7996_mcu_rx_all_sta_info_event(struct
+ 			if (!wcid)
+ 				break;
+ 
+-			for (ac = 0; ac < IEEE80211_NUM_ACS; ac++) {
+-				wcid->stats.tx_bytes +=
+-					le32_to_cpu(adm->tx_bytes[ac]);
+-				wcid->stats.rx_bytes +=
+-					le32_to_cpu(adm->rx_bytes[ac]);
+-			}
++			mt7996_mcu_adm_stat_add(&wcid->stats, adm, elem_size);
+ 			break;
+ 		case UNI_ALL_STA_TXRX_MSDU_COUNT:
+ 			wlan_idx = le16_to_cpu(res->msdu_cnt[i].wlan_idx);
+@@ -1157,6 +1291,16 @@ mt7996_mcu_rx_all_sta_info_event(struct
+ 			wcid->stats.rx_packets +=
+ 				le32_to_cpu(res->msdu_cnt[i].rx_msdu_cnt);
+ 			break;
++		case UNI_ALL_STA_TX_STAT:
++			wlan_idx = le16_to_cpu(res->tx_mpdu_stat[i].wlan_idx);
++			wcid = mt76_wcid_ptr(dev, wlan_idx);
++
++			if (!wcid)
++				break;
++
++			wcid->stats.tx_mpdus +=
++				le32_to_cpu(res->tx_mpdu_stat[i].total);
++			break;
+ 		default:
+ 			break;
+ 		}
+@@ -10474,38 +10618,92 @@ int mt7996_mcu_get_all_sta_info(struct m
+ 				 &req, sizeof(req), false);
+ }
+ 
++static struct mt7996_sta_link *
++mt7996_mcu_per_sta_link(struct mt7996_dev *dev, u16 wlan_idx)
++{
++	struct mt76_wcid *wcid = mt76_wcid_ptr(dev, wlan_idx);
++
++	if (!wcid || !wcid->sta)
++		return NULL;
++
++	return container_of(wcid, struct mt7996_sta_link, wcid);
++}
++
+ static void
+-mt7996_mcu_sta_ack_signal(struct mt7996_dev *dev, u16 wlan_idx, u8 *rcpi)
++mt7996_mcu_sta_ack_signal(struct mt7996_dev *dev, u16 wlan_idx, u8 *rcpi,
++			  u8 rcpi_wf4)
+ {
+ 	struct mt7996_sta_link *msta_link;
+ 	struct mt76_vif_link *mlink;
+-	struct mt76_wcid *wcid;
+-	s8 rssi[4];
++	struct mt76_phy *mphy = NULL;
++	u16 rx_mask;
+ 	int i;
+ 
+-	wcid = mt76_wcid_ptr(dev, wlan_idx);
+-	if (!wcid || !wcid->sta)
++	msta_link = mt7996_mcu_per_sta_link(dev, wlan_idx);
++	if (!msta_link)
+ 		return;
+ 
+-	for (i = 0; i < ARRAY_SIZE(rssi); i++)
+-		rssi[i] = to_rssi(MT_PRXV_RCPI0, rcpi[i]);
++	for (i = 0; i < 4; i++)
++		msta_link->chain_ack_signal[i] = to_rssi(MT_PRXV_RCPI0, rcpi[i]);
+ 
+-	msta_link = container_of(wcid, struct mt7996_sta_link, wcid);
+-	mlink = rcu_dereference(msta_link->sta->vif->mt76.link[wcid->link_id]);
+-	if (mlink) {
+-		struct mt76_phy *mphy = mt76_vif_link_phy(mlink);
+-
+-		if (mphy)
+-			msta_link->ack_signal =
+-				mt76_rx_signal(mphy->antenna_mask, rssi);
++	mlink = rcu_dereference(msta_link->sta->vif->mt76.link[msta_link->wcid.link_id]);
++	if (mlink)
++		mphy = mt76_vif_link_phy(mlink);
++
++	if (mphy) {
++		rx_mask = mt7996_rx_chainmask(mphy->priv);
++		if (rx_mask & BIT(4)) {
++			msta_link->chain_signal_wf4 = to_rssi(MT_PRXV_RCPI0,
++							      rcpi_wf4);
++			msta_link->chain_ack_signal[4] =
++				msta_link->chain_signal_wf4;
++		}
++
++		msta_link->ack_signal =
++			mt76_rx_signal(rx_mask, msta_link->chain_ack_signal);
+ 	}
+ 
+ 	ewma_avg_signal_add(&msta_link->avg_ack_signal,
+ 			    -msta_link->ack_signal);
+ }
+ 
+-int mt7996_mcu_get_per_sta_rssi(struct mt7996_dev *dev, u16 *sta_list,
+-				u16 sta_num)
++static void
++mt7996_mcu_per_sta_info_parse(struct mt7996_dev *dev, struct sk_buff *skb,
++			      u16 tag, u16 sta_num)
++{
++	struct mt7996_mcu_per_sta_info_event *res = (void *)skb->data;
++	u32 len = skb->len - sizeof(*res);
++	struct mt7996_sta_link *msta_link;
++	u16 i;
++
++	switch (tag) {
++	case UNI_PER_STA_RSSI:
++		sta_num = min_t(u32, sta_num, len / sizeof(res->rssi[0]));
++		for (i = 0; i < sta_num; i++)
++			mt7996_mcu_sta_ack_signal(dev,
++						  le16_to_cpu(res->rssi[i].wlan_idx),
++						  res->rssi[i].rcpi,
++						  res->rssi[i].rcpi_wf4);
++		break;
++	case UNI_PER_STA_SNR:
++		sta_num = min_t(u32, sta_num, len / sizeof(res->snr[0]));
++		for (i = 0; i < sta_num; i++) {
++			msta_link = mt7996_mcu_per_sta_link(dev,
++							    le16_to_cpu(res->snr[i].wlan_idx));
++			if (!msta_link)
++				continue;
++
++			memcpy(msta_link->chain_ack_snr, res->snr[i].val,
++			       sizeof(res->snr[i].val));
++		}
++		break;
++	default:
++		break;
++	}
++}
++
++int mt7996_mcu_get_per_sta_info(struct mt7996_dev *dev, u16 tag,
++				u16 *sta_list, u16 sta_num)
+ {
+ 	struct mt7996_mcu_per_sta_info_event *res;
+ 	struct {
+@@ -10519,13 +10717,16 @@ int mt7996_mcu_get_per_sta_rssi(struct m
+ 		u8 __rsv3[2];
+ 		__le16 sta_list[MT7996_PER_STA_INFO_MAX_NUM];
+ 	} __packed req = {
+-		.tag = cpu_to_le16(UNI_PER_STA_RSSI),
++		.tag = cpu_to_le16(tag),
+ 		.len = cpu_to_le16(sizeof(req) - 4),
+ 		.sta_num = cpu_to_le16(sta_num),
+ 	};
+ 	struct sk_buff *skb;
+-	u16 i, n;
+ 	int ret;
++	u16 i;
++
++	if (tag != UNI_PER_STA_RSSI && tag != UNI_PER_STA_SNR)
++		return -EINVAL;
+ 
+ 	if (sta_num > ARRAY_SIZE(req.sta_list))
+ 		return -EINVAL;
+@@ -10541,20 +10742,13 @@ int mt7996_mcu_get_per_sta_rssi(struct m
+ 		return ret;
+ 
+ 	res = (struct mt7996_mcu_per_sta_info_event *)skb->data;
+-	if (skb->len < sizeof(*res) ||
+-	    le16_to_cpu(res->tag) != UNI_PER_STA_RSSI) {
++	if (skb->len < sizeof(*res) || le16_to_cpu(res->tag) != tag) {
+ 		ret = -EINVAL;
+ 		goto out;
+ 	}
+ 
+-	n = min_t(u16, sta_num,
+-		  (skb->len - sizeof(*res)) / sizeof(res->rssi[0]));
+-
+ 	rcu_read_lock();
+-	for (i = 0; i < n; i++)
+-		mt7996_mcu_sta_ack_signal(dev,
+-					  le16_to_cpu(res->rssi[i].wlan_idx),
+-					  res->rssi[i].rcpi);
++	mt7996_mcu_per_sta_info_parse(dev, skb, tag, sta_num);
+ 	rcu_read_unlock();
+ 
+ out:
+--- a/mt7996/mcu.h
++++ b/mt7996/mcu.h
+@@ -305,6 +305,12 @@ struct mt7996_mcu_per_sta_info_event {
+ 			u8 __rsv;
+ 			u8 rcpi[4];
+ 		} __packed, rssi);
++
++		DECLARE_FLEX_ARRAY(struct {
++			__le16 wlan_idx;
++			u8 __rsv[2];
++			u8 val[4];
++		} __packed, snr);
+ 	} __packed;
+ } __packed;
+ 
+@@ -370,6 +376,13 @@ struct mt7996_mcu_all_sta_info_event {
+ 			__le32 tx[IEEE80211_NUM_ACS];
+ 			__le32 rx[IEEE80211_NUM_ACS];
+ 		} __packed, airtime);
++
++		DECLARE_FLEX_ARRAY(struct {
++			__le16 wlan_idx;
++			u8 rsv[2];
++			__le32 total;
++			__le32 fails;
++		} __packed, tx_mpdu_stat);
+ 	} __packed;
+ } __packed;
+ 
+--- a/mt7996/mt7996.h
++++ b/mt7996/mt7996.h
+@@ -298,14 +298,26 @@ struct mt7996_sta_link {
+ 
+ 	struct list_head rc_list;
+ 
++	s8 chain_signal[IEEE80211_MAX_CHAINS];
++	int signal;
++	struct ewma_avg_signal chain_signal_avg[IEEE80211_MAX_CHAINS];
++	struct ewma_avg_signal signal_avg;
++
++	s8 chain_ack_signal[IEEE80211_MAX_CHAINS];
+ 	int ack_signal;
+ 	struct ewma_avg_signal avg_ack_signal;
+ 
++	s8 chain_signal_wf4;
++
++	u8 chain_ack_snr[IEEE80211_MAX_CHAINS];
++
+ 	u64 airtime_tx;
+ 	u64 airtime_rx;
+ 
+ 	u64 tx_bytes_last;
+ 	u64 tx_bytes_base;
++	u64 rx_bytes_last;
++	u64 rx_bytes_base;
+ 
+ 	unsigned long changed;
+ 
+@@ -1242,8 +1254,8 @@ int mt7996_mcu_power_off(struct mt7996_d
+ int mt7996_mcu_driver_own(struct mt7996_dev *dev);
+ void mt7996_mcu_exit(struct mt7996_dev *dev);
+ int mt7996_mcu_get_all_sta_info(struct mt7996_phy *phy, u16 tag);
+-int mt7996_mcu_get_per_sta_rssi(struct mt7996_dev *dev, u16 *sta_list,
+-				u16 sta_num);
++int mt7996_mcu_get_per_sta_info(struct mt7996_dev *dev, u16 tag,
++				u16 *sta_list, u16 sta_num);
+ int mt7996_mcu_wed_rro_reset_sessions(struct mt7996_dev *dev, u16 id);
+ int mt7996_mcu_set_sniffer_mode(struct mt7996_phy *phy, bool enabled);
+ int mt7996_mcu_set_dup_wtbl(struct mt7996_dev *dev);

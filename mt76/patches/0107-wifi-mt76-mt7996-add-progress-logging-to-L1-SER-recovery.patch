@@ -10,12 +10,12 @@ those cases.
 
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- mt7996/mac.c |   33 +++++++++++++++++++++++++++++++--
- 1 file changed, 31 insertions(+), 2 deletions(-)
+ mt7996/mac.c |   34 ++++++++++++++++++++++++++++++++--
+ 1 file changed, 32 insertions(+), 2 deletions(-)
 
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -2724,13 +2724,16 @@ void mt7996_mac_reset_work(struct work_s
+@@ -3005,13 +3005,16 @@ void mt7996_mac_reset_work(struct work_s
  	if (!(READ_ONCE(dev->recovery.state) & MT_MCU_CMD_STOP_DMA))
  		return;
  
@@ -33,7 +33,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	set_bit(MT76_RESET, &dev->mphy.state);
  	set_bit(MT76_MCU_RESET, &dev->mphy.state);
  	wake_up(&dev->mt76.mcu.wait);
-@@ -2746,6 +2749,10 @@ void mt7996_mac_reset_work(struct work_s
+@@ -3029,6 +3032,10 @@ void mt7996_mac_reset_work(struct work_s
  	mutex_lock(&dev->mt76.mutex);
  
  	mt76_worker_disable(&dev->mt76.tx_worker);
@@ -44,7 +44,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mt76_for_each_q_rx(&dev->mt76, i) {
  		if (mtk_wed_device_active(&dev->mt76.mmio.wed) &&
  		    mt76_queue_is_wed_rro(&dev->mt76.q_rx[i]))
-@@ -2762,14 +2769,30 @@ void mt7996_mac_reset_work(struct work_s
+@@ -3045,15 +3052,32 @@ void mt7996_mac_reset_work(struct work_s
  	}
  	napi_disable(&dev->mt76.tx_napi);
  
@@ -52,30 +52,32 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +		 wiphy_name(dev->mt76.hw->wiphy));
 +
  	mt76_wr(dev, MT_MCU_INT_EVENT, MT_MCU_INT_EVENT_DMA_STOPPED);
- 
++
 +	dev_info(dev->mt76.dev,"%s L1 SER dma stop done",
 +		 wiphy_name(dev->mt76.hw->wiphy));
 +
- 	if (mt7996_wait_reset_state(dev, MT_MCU_CMD_RESET_DONE)) {
- 		mt7996_dma_reset(dev, false);
+ 	if (!mt7996_wait_reset_state(dev, MT_MCU_CMD_RESET_DONE))
+ 		goto abort;
  
-+		dev_info(dev->mt76.dev,"%s L1 SER dma reset done",
-+			wiphy_name(dev->mt76.hw->wiphy));
-+
- 		mt7996_tx_token_put(dev);
-+
-+		dev_info(dev->mt76.dev,"%s L1 SER token put done",
-+			wiphy_name(dev->mt76.hw->wiphy));
-+
- 		idr_init(&dev->mt76.token);
+ 	mt7996_dma_reset(dev, false);
  
-+		dev_info(dev->mt76.dev,"%s L1 SER idr init done",
-+			wiphy_name(dev->mt76.hw->wiphy));
++	dev_info(dev->mt76.dev,"%s L1 SER dma reset done",
++		wiphy_name(dev->mt76.hw->wiphy));
 +
- 		mt76_wr(dev, MT_MCU_INT_EVENT, MT_MCU_INT_EVENT_DMA_INIT);
- 		mt7996_wait_reset_state(dev, MT_MCU_CMD_RECOVERY_DONE);
- 	}
-@@ -2803,6 +2826,9 @@ void mt7996_mac_reset_work(struct work_s
+ 	mt7996_tx_token_put(dev);
++
++	dev_info(dev->mt76.dev,"%s L1 SER token put done",
++		wiphy_name(dev->mt76.hw->wiphy));
++
+ 	idr_init(&dev->mt76.token);
+ 
++	dev_info(dev->mt76.dev,"%s L1 SER idr init done",
++		wiphy_name(dev->mt76.hw->wiphy));
++
+ 	mt76_wr(dev, MT_MCU_INT_EVENT, MT_MCU_INT_EVENT_DMA_INIT);
+ 	if (!mt7996_wait_reset_state(dev, MT_MCU_CMD_RECOVERY_DONE))
+ 		goto abort;
+@@ -3089,6 +3113,9 @@ void mt7996_mac_reset_work(struct work_s
  
  	__mt7996_npu_hw_init(dev);
  
@@ -85,16 +87,16 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	clear_bit(MT76_MCU_RESET, &dev->mphy.state);
  	mt7996_for_each_phy(dev, phy)
  		clear_bit(MT76_RESET, &phy->mt76->state);
-@@ -2846,7 +2872,7 @@ void mt7996_mac_reset_work(struct work_s
+@@ -3116,7 +3143,7 @@ void mt7996_mac_reset_work(struct work_s
  	mt7996_for_each_phy(dev, phy)
  		ieee80211_queue_delayed_work(hw, &phy->mt76->mac_work,
  					     MT7996_WATCHDOG_TIME);
 -	dev_info(dev->mt76.dev,"\n%s L1 SER recovery completed.",
 +	dev_info(dev->mt76.dev,"==== %s L1 SER recovery completed ====",
  		 wiphy_name(dev->mt76.hw->wiphy));
- }
+ 	return;
  
-@@ -2921,6 +2947,9 @@ skip_coredump:
+@@ -3195,6 +3222,9 @@ skip_coredump:
  
  void mt7996_reset(struct mt7996_dev *dev)
  {

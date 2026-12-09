@@ -24,7 +24,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7996/main.c
 +++ b/mt7996/main.c
-@@ -471,10 +471,6 @@ int mt7996_vif_link_add(struct mt76_phy
+@@ -630,10 +630,6 @@ int mt7996_vif_link_add(struct mt76_phy
  	mt76_wcid_init(&msta_link->wcid, band_idx);
  	mt76_wcid_rx_group_pn_set(&msta_link->wcid, vif, &mlink->rx_group_pn);
  
@@ -33,9 +33,9 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 -		vif->offload_flags = 0;
 -
  	if (phy->mt76->chandef.chan->band != NL80211_BAND_2GHZ)
- 		mlink->basic_rates_idx = MT7996_BASIC_RATES_TBL + 4;
+ 		mlink->basic_rates_idx = MT7996_BASIC_RATES_TBL_OFDM;
  	else
-@@ -2874,6 +2870,34 @@ static int mt7996_sta_set_scs(struct iee
+@@ -3883,6 +3879,34 @@ static int mt7996_sta_set_scs(struct iee
  	return 0;
  }
  
@@ -70,8 +70,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static void mt7996_sta_set_decap_offload(struct ieee80211_hw *hw,
  					 struct ieee80211_vif *vif,
  					 struct ieee80211_sta *sta,
-@@ -3570,6 +3594,7 @@ const struct ieee80211_ops mt7996_ops =
- 	.sta_statistics = mt7996_sta_statistics,
+@@ -4748,6 +4772,7 @@ const struct ieee80211_ops mt7996_ops =
+ 	.link_sta_statistics = mt7996_link_sta_statistics,
  	.sta_set_4addr = mt7996_sta_set_4addr,
  	.sta_set_scs = mt7996_sta_set_scs,
 +	.update_vif_offload = mt7996_update_vif_offload,
@@ -80,9 +80,9 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	.add_twt_setup = mt7996_mac_add_twt_setup,
 --- a/mt76_connac.h
 +++ b/mt76_connac.h
-@@ -83,6 +83,14 @@ enum {
- 	REPEATER_BSSID_MAX = 0x3f,
- };
+@@ -135,6 +135,14 @@ enum {
+ #define VOW_SCH_TYPE				GENMASK(8, 7)
+ #define VOW_SCH_POLICY				GENMASK(10, 9)
  
 +/* Non-AP interfaces only have hardware own-MAC support (TX header
 + * translation, MDP address translation) on slots HW_BSSID_1..3.

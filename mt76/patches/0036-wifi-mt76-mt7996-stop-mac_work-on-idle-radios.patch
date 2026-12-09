@@ -16,20 +16,19 @@ can test it and not start again.
 
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- mt7996/init.c |    4 ++++
+ mt7996/init.c |    5 +++++
  mt7996/mac.c  |    6 ++++++
  mt7996/main.c |    5 +++++
- 3 files changed, 15 insertions(+)
+ 3 files changed, 16 insertions(+)
 
 --- a/mt7996/init.c
 +++ b/mt7996/init.c
-@@ -1841,13 +1841,17 @@ error:
+@@ -1917,11 +1917,16 @@ stop_hw:
  
  void mt7996_unregister_device(struct mt7996_dev *dev)
  {
 +	struct mt7996_phy *phy;
- 	int i;
- 
++
 +	set_bit(MT76_REMOVED, &dev->mphy.state);
  	mt7996_set_hw_init_done(dev, false);
  	cancel_work_sync(&dev->dump_work);
@@ -43,7 +42,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mt7996_unregister_thermal(&dev->phy);
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -3172,6 +3172,12 @@ void mt7996_mac_work(struct work_struct
+@@ -3476,6 +3476,12 @@ void mt7996_mac_work(struct work_struct
  					       mac_work.work);
  	phy = mphy->priv;
  
@@ -58,7 +57,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mt76_update_survey(mphy);
 --- a/mt7996/main.c
 +++ b/mt7996/main.c
-@@ -101,6 +101,11 @@ static void mt7996_stop_phy(struct mt799
+@@ -102,6 +102,11 @@ static void mt7996_stop_phy(struct mt799
  
  static void mt7996_stop(struct ieee80211_hw *hw, bool suspend)
  {

@@ -38,8 +38,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7996/init.c
 +++ b/mt7996/init.c
-@@ -1532,6 +1532,361 @@ int mt7996_global_wcid_init(struct mt799
- 	return 0;
+@@ -1587,6 +1587,361 @@ static void mt7996_stop_hardware(struct
+ 	mt7996_wed_rro_free(dev);
  }
  
 +/* A-dies whose RF supply registers are known */
@@ -400,18 +400,18 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  void mt7996_afe_init(struct mt7996_dev *dev)
  {
  	if (!is_mt7992(&dev->mt76))
-@@ -1614,6 +1969,10 @@ static int mt7996_init_hardware(struct m
+@@ -1669,6 +2024,10 @@ static int mt7996_init_hardware(struct m
  	if (ret)
- 		return ret;
+ 		goto error;
  
 +	ret = mt7996_rf_power_init(dev);
 +	if (ret)
-+		return ret;
++		goto error;
 +
  	ret = mt7996_eeprom_init(dev);
  	if (ret < 0)
- 		return ret;
-@@ -2155,6 +2514,10 @@ void mt7996_unregister_device(struct mt7
+ 		goto error;
+@@ -2243,6 +2602,10 @@ void mt7996_unregister_device(struct mt7
  	 * debugfs, which happens after this point
  	 */
  	disable_delayed_work_sync(&dev->scs_work);
@@ -424,7 +424,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mt7996_unregister_thermal(&dev->phy);
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -2459,6 +2459,13 @@ __mt7996_mac_restart_hw(struct mt7996_de
+@@ -2739,6 +2739,13 @@ __mt7996_mac_restart_hw(struct mt7996_de
  	if (ret)
  		return ret;
  
@@ -438,7 +438,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mt7996_rro_tables_init(dev);
  	mt7996_rro_hw_init(dev);
  
-@@ -2813,6 +2820,7 @@ mt7996_mac_full_reset(struct mt7996_dev
+@@ -3191,6 +3198,7 @@ mt7996_mac_full_reset(struct mt7996_dev
  	}
  
  	mt7996_green_ap_update_all(dev);
@@ -446,7 +446,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	mutex_unlock(&dev->mt76.mutex);
  
-@@ -3164,6 +3172,10 @@ mt7996_chip_power_off(struct mt7996_dev
+@@ -3579,6 +3587,10 @@ mt7996_chip_power_off(struct mt7996_dev
  	if (!mt7996_chip_power_off_allowed(dev))
  		return -EBUSY;
  
@@ -457,7 +457,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	WRITE_ONCE(dev->power.owner, current);
  	set_bit(MT76_STATE_POWER_OFF, &dev->mphy.state);
  
-@@ -3806,6 +3818,11 @@ void mt7996_mac_work(struct work_struct
+@@ -4207,6 +4219,11 @@ void mt7996_mac_work(struct work_struct
  		 * link only after the last driver callback of that change
  		 */
  		mt7996_green_ap_update(phy);
@@ -468,7 +468,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +		mt7996_rf_power_update(phy->dev);
  	}
  
- 	mutex_unlock(&mdev->mutex);
+ 	mutex_unlock(&mphy->dev->mutex);
 --- a/mt7996/main.c
 +++ b/mt7996/main.c
 @@ -184,6 +184,11 @@ int mt7996_run(struct mt7996_phy *phy)
@@ -483,7 +483,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	step = "radio";
  	ret = mt7996_mcu_set_radio_en(phy, true);
  	if (ret)
-@@ -269,11 +274,13 @@ int mt7996_run(struct mt7996_phy *phy)
+@@ -266,11 +271,13 @@ int mt7996_run(struct mt7996_phy *phy)
  	}
  
  	mt7996_green_ap_update(phy);
@@ -498,7 +498,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  fail:
  	dev->recovery.start_fail.step = step;
  	dev->recovery.start_fail.band = phy->mt76->band_idx;
-@@ -334,12 +341,14 @@ static void mt7996_stop_phy(struct mt799
+@@ -331,12 +338,14 @@ static void mt7996_stop_phy(struct mt799
  
  	mt7996_green_ap_apply(phy, false);
  	mt7996_mcu_rdd_resume_tx(phy);
@@ -514,7 +514,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	/* a chip power on sends the stored EDCCA values before mt7996_run() */
  	mt7996_edcca_user_clear(phy);
  
-@@ -3887,9 +3896,15 @@ mt7996_set_radar_background(struct ieee8
+@@ -4858,9 +4867,15 @@ mt7996_set_radar_background(struct ieee8
  			goto update_phy;
  	}
  
@@ -531,9 +531,9 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	ret = mt7996_mcu_rdd_background_enable(phy,
  					       ifem_chandef.chan ?
  					       &ifem_chandef : chandef);
-@@ -3901,6 +3916,7 @@ update_phy:
- 	if (chandef)
- 		dev->rdd2_chandef = *chandef;
+@@ -4875,6 +4890,7 @@ update_phy:
+ 		   chandef && cfg80211_chandef_dfs_required(hw->wiphy, chandef,
+ 							    NL80211_IFTYPE_AP) > 0);
  	mt7996_green_ap_update_all(dev);
 +	mt7996_rf_power_update(dev);
  out:
@@ -549,7 +549,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #define MT7996_MAX_INTERFACES		19	/* per-band */
  #define MT7996_MAX_WMM_SETS		4
  #define MT7996_WTBL_BMC_SIZE		(is_mt7996(&dev->mt76) ? 64 : 32)
-@@ -637,6 +638,16 @@ struct mt7996_dev {
+@@ -845,6 +846,16 @@ struct mt7996_dev {
  
  	bool green_ap_hold;
  
@@ -566,7 +566,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	/* protects coredump data */
  	struct mutex dump_mutex;
  #ifdef CONFIG_DEV_COREDUMP
-@@ -971,6 +982,13 @@ void mt7996_mac_full_reset_queue(struct
+@@ -1215,6 +1226,13 @@ void mt7996_mac_full_reset_queue(struct
  int mt7996_run(struct mt7996_phy *phy);
  int mt7996_green_ap_update(struct mt7996_phy *phy);
  void mt7996_green_ap_update_all(struct mt7996_dev *dev);
@@ -582,7 +582,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int mt7996_mcu_twt_agrt_update(struct mt7996_dev *dev,
 --- a/mt7996/mtk_debugfs.c
 +++ b/mt7996/mtk_debugfs.c
-@@ -340,7 +340,6 @@ DEFINE_DEBUGFS_ATTRIBUTE(fops_wa_query,
+@@ -297,7 +297,6 @@ DEFINE_DEBUGFS_ATTRIBUTE(fops_wa_query,
  
  static int mt7996_dump_version(struct seq_file *s, void *data)
  {
@@ -590,7 +590,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	struct mt7996_dev *dev = dev_get_drvdata(s->private);
  	u32 regval;
  	u16 adie_chip_id, adie_chip_ver;
-@@ -364,7 +363,7 @@ static int mt7996_dump_version(struct se
+@@ -321,7 +320,7 @@ static int mt7996_dump_version(struct se
  	//	   dev->ram_build_date[MT7996_RAM_TYPE_WA]);
  	//seq_printf(s, "DSP Patch Build Time: %.15s\n",
  	//	   dev->ram_build_date[MT7996_RAM_TYPE_DSP]);
@@ -599,7 +599,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		mt7996_mcu_rf_regval(dev, MT_ADIE_CHIP_ID(adie_idx), &regval, false);
  		adie_chip_id = FIELD_GET(MT_ADIE_CHIP_ID_MASK, regval);
  		adie_chip_ver = FIELD_GET(MT_ADIE_VERSION_MASK, regval);
-@@ -2883,6 +2882,34 @@ mt7996_green_ap_active_get(void *data, u
+@@ -2840,6 +2839,34 @@ mt7996_green_ap_active_get(void *data, u
  DEFINE_DEBUGFS_ATTRIBUTE(fops_green_ap_active, mt7996_green_ap_active_get,
  			 NULL, "%lld\n");
  
@@ -634,7 +634,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int mt7996_mtk_init_debugfs(struct mt7996_dev *dev, struct dentry *dir)
  {
  	struct ieee80211_hw *hw = mt76_hw(dev);
-@@ -2952,6 +2979,8 @@ int mt7996_mtk_init_debugfs(struct mt799
+@@ -2905,6 +2932,8 @@ int mt7996_mtk_init_debugfs(struct mt799
  
  	debugfs_create_u8("sku_disable", 0600, dir, &dev->dbg.sku_disable);
  	debugfs_create_bool("mgmt_pwr_enhance", 0600, dir, &dev->mt76.mgmt_pwr_enhance);
@@ -645,7 +645,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		char buf[32];
 --- a/mt7996/regs.h
 +++ b/mt7996/regs.h
-@@ -769,9 +769,11 @@ enum offs_rev {
+@@ -800,9 +800,11 @@ enum offs_rev {
  #define MT_TOP_MISC_FW_STATE			GENMASK(2, 0)
  
  /* ADIE */
@@ -684,7 +684,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  MODULE_DEVICE_TABLE(pci, mt7996_pci_device_table);
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
-@@ -5124,7 +5124,13 @@ int mt7996_mcu_rdd_background_enable(str
+@@ -9258,7 +9258,13 @@ int mt7996_mcu_rdd_background_enable(str
  		break;
  	}
  

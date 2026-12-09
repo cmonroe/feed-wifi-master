@@ -25,9 +25,9 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -2565,6 +2565,12 @@ mt7996_mac_reset_vif_iter(void *data, u8
- 	struct mt7996_dev *dev = data;
- 	int i;
+@@ -2773,6 +2773,12 @@ mt7996_mac_reset_vif_iter(void *data, u8
+ 	/* the reloaded firmware has no mapping, and the restart can fail */
+ 	mt7996_mcu_mld_adv_ttlm_end(dev, vif, GFP_ATOMIC);
  
 +	/* the reloaded firmware has no BSS for this link until mac80211
 +	 * assigns the channel context again, so nothing may resolve a phy
@@ -40,7 +40,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
 --- a/mt7996/main.c
 +++ b/mt7996/main.c
-@@ -1283,6 +1283,14 @@ mt7996_post_channel_switch(struct ieee80
+@@ -1497,6 +1497,14 @@ mt7996_post_channel_switch(struct ieee80
  	if (!link)
  		goto out;
  

@@ -16,12 +16,12 @@ also send the BSS color if mac80211 marks the color as enabled.
 Fixes: b7a6c0effff3 ("wifi: mt76: mt7996: enable full system reset support")
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- mt7996/main.c |   33 +++++++++++++++++++++++++++++++++
- 1 file changed, 33 insertions(+)
+ mt7996/main.c |   35 +++++++++++++++++++++++++++++++++--
+ 1 file changed, 33 insertions(+), 2 deletions(-)
 
 --- a/mt7996/main.c
 +++ b/mt7996/main.c
-@@ -3587,6 +3587,34 @@ out:
+@@ -4649,6 +4649,34 @@ out:
  }
  
  static void
@@ -56,14 +56,16 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  mt7996_reconfig_complete(struct ieee80211_hw *hw,
  			 enum ieee80211_reconfig_type reconfig_type)
  {
-@@ -3597,6 +3625,11 @@ mt7996_reconfig_complete(struct ieee8021
- 	mt7996_for_each_phy(dev, phy)
+@@ -4660,8 +4688,11 @@ mt7996_reconfig_complete(struct ieee8021
  		ieee80211_queue_delayed_work(hw, &phy->mt76->mac_work,
  					     MT7996_WATCHDOG_TIME);
-+
+ 
+-	if (reconfig_type == IEEE80211_RECONFIG_TYPE_RESTART)
+-		queue_work(system_highpri_wq, &dev->reconf_work);
 +	if (reconfig_type != IEEE80211_RECONFIG_TYPE_RESTART)
 +		return;
 +
++	queue_work(system_highpri_wq, &dev->reconf_work);
 +	mt7996_ap_links_he_restore(hw);
  }
  

@@ -27,7 +27,7 @@ environment can SR Tx or not.
 
 --- a/mt76_connac_mcu.h
 +++ b/mt76_connac_mcu.h
-@@ -1100,6 +1100,7 @@ enum {
+@@ -1101,6 +1101,7 @@ enum {
  	MCU_UNI_EVENT_SCAN_DONE = 0x0e,
  	MCU_UNI_EVENT_RDD_REPORT = 0x11,
  	MCU_UNI_EVENT_SAP = 0x1c,
@@ -59,9 +59,9 @@ environment can SR Tx or not.
  
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
-@@ -1342,6 +1342,11 @@ mt7996_mcu_uni_rx_unsolicited_event(stru
- 	case MCU_UNI_EVENT_PS_SYNC:
- 		mt7996_mcu_rx_ps_sync(dev, skb);
+@@ -2467,6 +2467,11 @@ mt7996_mcu_uni_rx_unsolicited_event(stru
+ 		mt7996_mcu_rx_thermal_notify(dev, skb);
+ 		mt7996_mcu_rx_thermal_info_query(dev, skb);
  		break;
 +#ifdef CONFIG_MTK_DEBUG
 +	case MCU_UNI_EVENT_SR:
@@ -73,7 +73,7 @@ environment can SR Tx or not.
  	}
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -542,6 +542,11 @@ struct mt7996_phy {
+@@ -729,6 +729,11 @@ struct mt7996_phy {
  	bool sku_limit_en;
  	bool sku_path_en;
  
@@ -85,7 +85,7 @@ environment can SR Tx or not.
  	u8 user_edcca_threshold[EDCCA_MAX_BW_NUM];
  
  	struct mt7996_scs_ctrl scs_ctrl;
-@@ -1261,6 +1266,8 @@ int mt7996_mcu_edcca_threshold_ctrl(stru
+@@ -1575,6 +1580,8 @@ int mt7996_mcu_edcca_threshold_ctrl(stru
  #ifdef CONFIG_MTK_DEBUG
  int mt7996_mtk_init_debugfs(struct mt7996_dev *dev, struct dentry *dir);
  int mt7996_mcu_muru_dbg_info(struct mt7996_dev *dev, u16 item, u8 val);
@@ -96,7 +96,7 @@ environment can SR Tx or not.
  int mt7996_mcu_apply_group_cal(struct mt7996_dev *dev);
 --- a/mt7996/mtk_debugfs.c
 +++ b/mt7996/mtk_debugfs.c
-@@ -2750,6 +2750,82 @@ static int mt7996_show_eeprom_mode(struc
+@@ -2707,6 +2707,82 @@ static int mt7996_show_eeprom_mode(struc
  	return 0;
  }
  
@@ -179,7 +179,7 @@ environment can SR Tx or not.
  int mt7996_mtk_init_debugfs(struct mt7996_dev *dev, struct dentry *dir)
  {
  	struct ieee80211_hw *hw = mt76_hw(dev);
-@@ -2837,6 +2913,18 @@ int mt7996_mtk_init_debugfs(struct mt799
+@@ -2790,6 +2866,18 @@ int mt7996_mtk_init_debugfs(struct mt799
  
  		snprintf(buf, sizeof(buf), "txpower_path%d", i);
  		debugfs_create_file(buf, 0600, dir, phy, &mt7996_txpower_path_fops);

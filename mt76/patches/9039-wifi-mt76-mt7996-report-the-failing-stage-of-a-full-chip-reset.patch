@@ -23,7 +23,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -2559,8 +2559,10 @@ mt7996_mac_restart(struct mt7996_dev *de
+@@ -2839,8 +2839,10 @@ mt7996_mac_restart(struct mt7996_dev *de
  	int ret;
  
  	ret = __mt7996_mac_restart_hw(dev);
@@ -35,8 +35,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	mt7996_for_each_phy(dev, phy) {
  		if (!test_bit(MT76_STATE_RUNNING, &phy->mt76->state))
-@@ -2707,13 +2709,27 @@ mt7996_mac_reset_vif_iter(void *data, u8
- 	rcu_read_unlock();
+@@ -3077,13 +3079,27 @@ mt7996_mac_reset_vif_iter(void *data, u8
+ 	eth_zero_addr(priv->deflink.bmc_bssid);
  }
  
 +static bool
@@ -64,10 +64,10 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	dev->recovery.hw_full_reset = true;
  
-@@ -2733,13 +2749,18 @@ mt7996_mac_full_reset(struct mt7996_dev
- 	mt76_abort_scan(&dev->mt76);
+@@ -3107,13 +3123,18 @@ mt7996_mac_full_reset(struct mt7996_dev
  
  	mutex_lock(&dev->mt76.mutex);
+ 	mt76_put_kept_links(&dev->mt76);
 -	for (i = 0; i < 10; i++) {
 -		if (!mt7996_mac_restart(dev))
 -			break;
@@ -162,7 +162,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	ret = mt7996_mcu_set_tx_power_ctrl(phy, UNI_TXPOWER_BACKOFF_POWER_LIMIT_CTRL,
  						phy->sku_path_en);
  #endif
-@@ -99,6 +111,12 @@ int mt7996_run(struct mt7996_phy *phy)
+@@ -96,6 +108,12 @@ int mt7996_run(struct mt7996_phy *phy)
  
  disable_radio:
  	mt7996_mcu_set_radio_en(phy, false);
@@ -177,7 +177,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
-@@ -5201,6 +5201,11 @@ int mt7996_mcu_set_chan_info(struct mt79
+@@ -9335,6 +9335,11 @@ int mt7996_mcu_set_chan_info(struct mt79
  				&req, sizeof(req), true);
  	if (!ret && tag == UNI_CHANNEL_SWITCH && !scan)
  		phy->fw_offchannel = false;
@@ -191,7 +191,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -567,6 +567,12 @@ struct mt7996_phy {
+@@ -762,6 +762,12 @@ struct mt7996_phy {
  	struct mt7996_scs_ctrl scs_ctrl;
  };
  
@@ -204,7 +204,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  struct mt7996_dev {
  	union { /* must be first */
  		struct mt76_dev mt76;
-@@ -609,6 +615,7 @@ struct mt7996_dev {
+@@ -810,6 +816,7 @@ struct mt7996_dev {
  		u32 wa_reset_count;
  		u32 wm_reset_count;
  		u32 l1_fail_count;

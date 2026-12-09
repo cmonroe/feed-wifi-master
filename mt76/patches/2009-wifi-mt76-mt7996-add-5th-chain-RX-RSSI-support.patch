@@ -19,14 +19,14 @@ Based on work by Benjamin Lin, StanleyYP Wang, and Shayne Chen
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
  mt76.h           |    2 
- mt7996/debugfs.c |  232 +++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ mt7996/debugfs.c |  234 +++++++++++++++++++++++++++++++++++++++++++++++++++++++
  mt7996/mac.c     |   26 +++++-
  mt7996/main.c    |    1 
- 4 files changed, 258 insertions(+), 3 deletions(-)
+ 4 files changed, 260 insertions(+), 3 deletions(-)
 
 --- a/mt76.h
 +++ b/mt76.h
-@@ -401,6 +401,8 @@ enum mt76_wcid_flags {
+@@ -403,6 +403,8 @@ enum mt76_wcid_flags {
  	MT_WCID_FLAG_4ADDR,
  	MT_WCID_FLAG_HDR_TRANS,
  	MT_WCID_FLAG_TDLS_PEER,
@@ -37,9 +37,9 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #define MT76_N_WCIDS 1088
 --- a/mt7996/debugfs.c
 +++ b/mt7996/debugfs.c
-@@ -1300,11 +1300,243 @@ static const struct file_operations fops
- 	.llseek = default_llseek,
- };
+@@ -1748,11 +1748,245 @@ static int mt7996_link_sta_epcs_show(str
+ 
+ DEFINE_SHOW_ATTRIBUTE(mt7996_link_sta_epcs);
  
 +static const char * const mt76_wcid_flag_names[] = {
 +#define FLAG(F) [MT_WCID_FLAG_##F] = #F
@@ -93,7 +93,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +		else if (rate->eht_gi == NL80211_RATE_INFO_EHT_GI_3_2)
 +			gi = GI_3_2;
 +	} else if (rate->legacy == 0) {
-+		pos += snprintf(pos, size - (pos - buf), "Proprietary Long Range");
++		snprintf(pos, size - (pos - buf), "Unknown");
++		return;
 +	} else {
 +		pos += snprintf(pos, size - (pos - buf), " Legacy");
 +		legacy = true;
@@ -246,18 +247,19 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	for (ac = IEEE80211_AC_VO; ac < IEEE80211_NUM_ACS; ++ac)
 +		seq_printf(file, "\t\t\t%s: %llu\n", ac_to_str(ac), stats->tx_bytes_failed_per_ac[ac]);
 +	seq_printf(file, "\t\tMPDU Count: %u\n", stats->tx_mpdus);
-+	seq_printf(file, "\t\tMPDU Fails: %u (PER: %u.%u%%)\n", stats->tx_failed,
-+		   stats->tx_mpdus ? stats->tx_failed * 1000 / stats->tx_mpdus / 10 : 0,
-+		   stats->tx_mpdus ? stats->tx_failed * 1000 / stats->tx_mpdus % 10 : 0);
-+	seq_printf(file, "\t\tMPDU Retries: %u\n", stats->tx_retries);
-+	seq_printf(file, "\t\tAirtime: %llu (unit: 1.024 us)\n", stats->tx_airtime);
++	/* the TX free path counts these for the station, not for the link */
++	seq_printf(file, "\t\tStation MPDU Fails: %u\n",
++		   atomic_read(&msta->tx_failed));
++	seq_printf(file, "\t\tStation MPDU Retries: %u\n",
++		   atomic_read(&msta->tx_retries));
++	seq_printf(file, "\t\tAirtime: %llu us\n", msta_link->airtime_tx);
 +	seq_printf(file, "\t\tNumber of non-AQL packets: %u (Max: %u)\n",
 +		   atomic_read(&wcid->non_aql_packets), MT_MAX_NON_AQL_PKT);
 +	seq_printf(file, "\tRX:\n");
 +	seq_printf(file, "\t\tByte Count: %llu\n", stats->rx_bytes);
 +	for (ac = IEEE80211_AC_VO; ac < IEEE80211_NUM_ACS; ++ac)
 +		seq_printf(file, "\t\t\t%s: %llu\n", ac_to_str(ac), stats->rx_bytes_per_ac[ac]);
-+	seq_printf(file, "\t\tAirtime: %llu (unit: 1.024 us)\n", stats->rx_airtime);
++	seq_printf(file, "\t\tAirtime: %llu us\n", msta_link->airtime_rx);
 +
 +	seq_printf(file, "\tWCID flags:\n");
 +	for (flag = 0; flag < NUM_MT76_WCID_FLAGS; flag++) {
@@ -278,12 +280,12 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	debugfs_create_file("fixed_rate", 0600, dir, link_sta, &fops_fixed_rate);
 +	debugfs_create_file("link_sta_info", 0400, dir, link_sta,
 +			    &mt7996_link_sta_info_fops);
- }
- 
- #endif
+ 	if (mt7996_has_epcs(mt7996_hw_dev(hw)))
+ 		debugfs_create_file("epcs", 0400, dir, link_sta,
+ 				    &mt7996_link_sta_epcs_fops);
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -338,6 +338,7 @@ mt7996_mac_fill_rx(struct mt7996_dev *de
+@@ -372,6 +372,7 @@ mt7996_mac_fill_rx(struct mt7996_dev *de
  	int idx;
  	u8 hw_aggr = false;
  	struct mt7996_sta *msta = NULL;
@@ -291,7 +293,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	hw_aggr = status->aggr;
  	memset(status, 0, sizeof(*status));
-@@ -374,8 +375,6 @@ mt7996_mac_fill_rx(struct mt7996_dev *de
+@@ -408,8 +409,6 @@ mt7996_mac_fill_rx(struct mt7996_dev *de
  	status->wcid = mt7996_rx_get_wcid(dev, idx, band_idx);
  
  	if (status->wcid) {
@@ -300,7 +302,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		msta_link = container_of(status->wcid, struct mt7996_sta_link,
  					 wcid);
  		msta = msta_link->sta;
-@@ -498,12 +497,33 @@ mt7996_mac_fill_rx(struct mt7996_dev *de
+@@ -532,12 +531,33 @@ mt7996_mac_fill_rx(struct mt7996_dev *de
  
  		v3 = le32_to_cpu(rxv[3]);
  
@@ -337,11 +339,11 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			rxd += 24;
 --- a/mt7996/main.c
 +++ b/mt7996/main.c
-@@ -1475,6 +1475,7 @@ mt7996_mac_sta_init_link(struct mt7996_d
+@@ -1793,6 +1793,7 @@ mt7996_mac_sta_init_link(struct mt7996_d
  	for (i = 0; i < IEEE80211_MAX_CHAINS; ++i)
  		ewma_avg_signal_init(msta_link->chain_signal_avg + i);
  	ewma_avg_signal_init(&msta_link->signal_avg);
 +	msta_link->chain_signal_wf4 = -128;
- 
- 	rcu_assign_pointer(msta->link[link_id], msta_link);
+ 	msta_link->airtime_tx = 0;
+ 	msta_link->airtime_rx = 0;
  

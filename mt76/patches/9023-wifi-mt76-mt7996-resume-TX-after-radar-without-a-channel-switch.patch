@@ -28,7 +28,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7996/init.c
 +++ b/mt7996/init.c
-@@ -917,6 +917,7 @@ static int mt7996_register_phy(struct mt
+@@ -947,6 +947,7 @@ static int mt7996_register_phy(struct mt
  	mphy->dev->phys[band] = mphy;
  
  	INIT_DELAYED_WORK(&mphy->mac_work, mt7996_mac_work);
@@ -36,7 +36,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	ret = mt7996_eeprom_parse_hw_cap(dev, phy);
  	if (ret)
-@@ -2045,6 +2046,8 @@ int mt7996_register_device(struct mt7996
+@@ -2119,6 +2120,8 @@ int mt7996_register_device(struct mt7996
  	dev->mt76.phy.priv = &dev->phy;
  	INIT_WORK(&dev->rc_work, mt7996_mac_sta_rc_work);
  	INIT_DELAYED_WORK(&dev->mphy.mac_work, mt7996_mac_work);
@@ -47,7 +47,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	INIT_LIST_HEAD(&dev->twt_list);
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -3866,6 +3866,63 @@ stop:
+@@ -4281,6 +4281,63 @@ stop:
  	return 0;
  }
  
@@ -113,7 +113,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  {
 --- a/mt7996/main.c
 +++ b/mt7996/main.c
-@@ -156,6 +156,8 @@ static void mt7996_stop_phy(struct mt799
+@@ -153,6 +153,8 @@ static void mt7996_stop_phy(struct mt799
  	mt7996_edcca_user_clear(phy);
  
  	mutex_unlock(&dev->mt76.mutex);
@@ -124,7 +124,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static void mt7996_stop(struct ieee80211_hw *hw, bool suspend)
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
-@@ -704,6 +704,9 @@ mt7996_mcu_rx_radar_detected(struct mt79
+@@ -737,6 +737,9 @@ mt7996_mcu_rx_radar_detected(struct mt79
  			conf = container_of((void *)ctx,
  					    struct ieee80211_chanctx_conf, drv_priv);
  			ieee80211_radar_detected(mphy->hw, conf);
@@ -136,7 +136,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	dev->hw_pattern++;
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -548,6 +548,10 @@ struct mt7996_phy {
+@@ -743,6 +743,10 @@ struct mt7996_phy {
  	bool fw_offchannel;
  	u8 csa_quiet_links;
  
@@ -147,9 +147,9 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	bool sku_limit_en;
  	bool sku_path_en;
  
-@@ -1240,6 +1244,7 @@ bool mt7996_rx_check(struct mt76_dev *md
- void mt7996_stats_work(struct work_struct *work);
+@@ -1562,6 +1566,7 @@ void mt7996_stats_work(struct work_struc
  int mt76_dfs_start_rdd(struct mt7996_dev *dev, bool force);
+ void mt7996_dfs_set_radar_required(struct mt7996_phy *phy);
  int mt7996_dfs_init_radar_detector(struct mt7996_phy *phy);
 +void mt7996_dfs_radar_resume_work(struct wiphy *wiphy, struct wiphy_work *work);
  void mt7996_set_stream_he_eht_caps(struct mt7996_phy *phy);

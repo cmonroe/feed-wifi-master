@@ -15,7 +15,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
 
 --- a/eeprom.c
 +++ b/eeprom.c
-@@ -542,6 +542,12 @@ s8 mt76_get_rate_power_limits(struct mt7
+@@ -580,6 +580,12 @@ s8 mt76_get_rate_power_limits(struct mt7
  				     ARRAY_SIZE(dest->ru), val, len, target_power,
  				     txs_delta, &max_power, n_chains, MT76_SKU_RATE);
  
@@ -30,7 +30,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  			       target_power, txs_delta, &max_power, n_chains, MT76_SKU_BACKOFF);
 --- a/mt76.h
 +++ b/mt76.h
-@@ -1246,11 +1246,11 @@ struct mt76_power_limits {
+@@ -1315,11 +1315,11 @@ struct mt76_power_limits {
  	s8 eht[16][16];
  
  	struct {
@@ -48,7 +48,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  
 --- a/mt7915/init.c
 +++ b/mt7915/init.c
-@@ -329,9 +329,13 @@ static void __mt7915_init_txpower(struct
+@@ -330,9 +330,13 @@ static void __mt7915_init_txpower(struct
  	int i, n_chains = hweight16(phy->mt76->chainmask);
  	int path_delta = mt76_tx_power_path_delta(n_chains);
  	int pwr_delta = mt7915_eeprom_get_power_delta(dev, sband->band);
@@ -63,7 +63,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  	phy->sku_limit_en = true;
  	phy->sku_path_en = true;
  	np = mt76_find_power_limits_node(&dev->mt76);
-@@ -349,11 +353,11 @@ static void __mt7915_init_txpower(struct
+@@ -350,11 +354,11 @@ static void __mt7915_init_txpower(struct
  
  		target_power += pwr_delta;
  		target_power = mt76_get_rate_power_limits(phy->mt76, chan,
@@ -77,7 +77,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  			phy->sku_path_en = false;
  
  		target_power += path_delta;
-@@ -367,6 +371,7 @@ static void __mt7915_init_txpower(struct
+@@ -368,6 +372,7 @@ static void __mt7915_init_txpower(struct
  			chan->max_power = target_power;
  		chan->orig_mpwr = target_power;
  	}
@@ -87,7 +87,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  void mt7915_init_txpower(struct mt7915_phy *phy)
 --- a/mt7915/mcu.c
 +++ b/mt7915/mcu.c
-@@ -3722,13 +3722,17 @@ int mt7915_mcu_set_txpower_sku(struct mt
+@@ -3994,13 +3994,17 @@ int mt7915_mcu_set_txpower_sku(struct mt
  	};
  	int i, ret, tx_power;
  	const u8 *len = mt7915_sku_group_len;
@@ -107,7 +107,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  		mt7915_update_txpower(phy, tx_power);
  	} else {
  		mt7915_update_txpower(phy, tx_power);
-@@ -3736,97 +3740,102 @@ int mt7915_mcu_set_txpower_sku(struct mt
+@@ -4008,97 +4012,102 @@ int mt7915_mcu_set_txpower_sku(struct mt
  	}
  	skb = mt76_mcu_msg_alloc(&dev->mt76, NULL,
  				 sizeof(hdr) + MT7915_SKU_RATE_NUM);
@@ -247,7 +247,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  
  	/* start from non-bf and bf fields of
  	 * BW20/RU242, BW40/RU484, BW80/RU996, BW160/RU2x996,
-@@ -3836,7 +3845,7 @@ int mt7915_mcu_set_txpower_sku(struct mt
+@@ -4108,7 +4117,7 @@ int mt7915_mcu_set_txpower_sku(struct mt
  	for (i = 0; i < 8; i++) {
  		bool bf = i % 2;
  		u8 idx = (i + 6) / 2;
@@ -256,7 +256,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  		/* The non-bf fields of RU26 to RU106 are special cases */
  		if (bf)
  			skb_put_data(skb, buf + 1, 9);
-@@ -3847,13 +3856,16 @@ int mt7915_mcu_set_txpower_sku(struct mt
+@@ -4119,13 +4128,16 @@ int mt7915_mcu_set_txpower_sku(struct mt
  	for (i = 0; i < 6; i++) {
  		bool bf = i % 2;
  		u8 idx = i / 2;
@@ -278,7 +278,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  int mt7915_mcu_get_txpower_sku(struct mt7915_phy *phy, s8 *txpower, int len,
 --- a/mt7996/init.c
 +++ b/mt7996/init.c
-@@ -392,22 +392,37 @@ static void __mt7996_init_txpower(struct
+@@ -399,22 +399,37 @@ static void __mt7996_init_txpower(struct
  	int i, n_chains = hweight16(phy->mt76->chainmask);
  	int path_delta = mt76_tx_power_path_delta(n_chains);
  	int pwr_delta = mt7996_eeprom_get_power_delta(dev, sband->band);
@@ -322,7 +322,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  void mt7996_init_txpower(struct mt7996_phy *phy)
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
-@@ -6314,9 +6314,42 @@ int mt7996_mcu_set_tx_power_ctrl(struct
+@@ -10636,9 +10636,42 @@ int mt7996_mcu_set_tx_power_ctrl(struct
  				 &req, sizeof(req), true);
  }
  
@@ -365,7 +365,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  	struct mt7996_dev *dev = phy->dev;
  	struct mt76_phy *mphy = phy->mt76;
  	struct tx_power_limit_table_ctrl {
-@@ -6334,48 +6367,91 @@ int mt7996_mcu_set_txpower_sku(struct mt
+@@ -10656,48 +10689,91 @@ int mt7996_mcu_set_txpower_sku(struct mt
  		.power_limit_type = TX_POWER_LIMIT_TABLE_RATE,
  		.band_idx = phy->mt76->band_idx,
  	};
@@ -484,8 +484,8 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  int mt7996_mcu_cp_support(struct mt7996_dev *dev, u8 mode)
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -489,6 +489,9 @@ struct mt7996_phy {
- 	bool rdd_tx_paused;
+@@ -675,6 +675,9 @@ struct mt7996_phy {
+ 	bool radar_required;
  	bool offchan_bcn_stopped;
  	bool fw_offchannel;
 +

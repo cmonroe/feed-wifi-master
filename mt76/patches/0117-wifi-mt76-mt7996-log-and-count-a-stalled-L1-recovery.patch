@@ -1,0 +1,103 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Tue, 03 Nov 2026 19:45:50 -0800
+Subject: [PATCH] wifi: mt76: mt7996: log and count a stalled L1 recovery
+
+When the firmware reports no reset state, the L1 flow hands over to a
+full chip reset. The log does not show why the state is missing, and
+no counter tells such a reset from a watchdog reset.
+
+The hand-over uses the locked gate of every reset request, so a
+device in removal starts none. A timeout log includes the chip
+command register, because its value shows if the host lost an event
+or the firmware sent none. A separate counter records each hand-over,
+and the WM counter counts only resets with a WM watchdog bit. The
+recovery state file gets a larger buffer, because its output with the
+counters does not fit in 1024 bytes.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ mt7996/debugfs.c |    7 ++++---
+ mt7996/mac.c     |   17 ++++++++++++++---
+ mt7996/mt7996.h  |    1 +
+ 3 files changed, 19 insertions(+), 6 deletions(-)
+
+--- a/mt7996/debugfs.c
++++ b/mt7996/debugfs.c
+@@ -123,7 +123,7 @@ mt7996_sys_recovery_get(struct file *fil
+ 	char *buff;
+ 	int desc = 0;
+ 	ssize_t ret;
+-	static const size_t bufsz = 1024;
++	static const size_t bufsz = 2048;
+ 
+ 	if (mt7996_chip_is_off(dev))
+ 		return -ENODEV;
+@@ -198,9 +198,10 @@ mt7996_sys_recovery_get(struct file *fil
+ 			  "::E  R , SER_LMAC_WISR7_B2 = 0x%08x\n",
+ 			  mt76_rr(dev, MT_SWDEF_LAMC_WISR7_BN2_STATS));
+ 	desc += scnprintf(buff + desc, bufsz - desc,
+-			  "\nSYS_RESET_COUNT: WM %d, WA %d\n",
++			  "\nSYS_RESET_COUNT: WM %d, WA %d, L1 FAIL %u\n",
+ 			  dev->recovery.wm_reset_count,
+-			  dev->recovery.wa_reset_count);
++			  dev->recovery.wa_reset_count,
++			  dev->recovery.l1_fail_count);
+ 
+ 	ret = simple_read_from_buffer(user_buf, count, ppos, buff, desc);
+ 	kfree(buff);
+--- a/mt7996/mac.c
++++ b/mt7996/mac.c
+@@ -2355,7 +2355,12 @@ mt7996_wait_reset_state(struct mt7996_de
+ 				 dev->recovery.restart,
+ 				 MT7996_RESET_TIMEOUT);
+ 
+-	WARN(!ret, "Timeout waiting for MCU reset state %x\n", state);
++	if (!ret)
++		dev_err(dev->mt76.dev,
++			"%s: no MCU reset state %x (state %08x, MT_MCU_CMD %08x)\n",
++			wiphy_name(dev->mt76.hw->wiphy), state,
++			READ_ONCE(dev->recovery.state),
++			mt76_rr(dev, MT_MCU_CMD));
+ 	return ret && !dev->recovery.restart;
+ }
+ 
+@@ -3033,13 +3038,19 @@ mt7996_mac_reset_napi_enable(struct mt79
+ static void
+ mt7996_mac_reset_l1_abort(struct mt7996_dev *dev)
+ {
++	dev_err(dev->mt76.dev, "%s: L1 SER failed, chip full reset\n",
++		wiphy_name(dev->mt76.hw->wiphy));
++
++	dev->recovery.l1_fail_count++;
++
+ 	__mt7996_npu_hw_init(dev);
+ 	mt7996_mac_reset_napi_enable(dev);
+ 	mutex_unlock(&dev->mt76.mutex);
+ 	wiphy_unlock(mt76_hw(dev)->wiphy);
+ 
+ 	spin_lock_bh(&dev->mt76.lock);
+-	mt7996_mac_full_reset_queue(dev);
++	if (dev->recovery.hw_init_done)
++		mt7996_mac_full_reset_queue(dev);
+ 	spin_unlock_bh(&dev->mt76.lock);
+ }
+ 
+@@ -3090,7 +3101,7 @@ void mt7996_mac_reset_work(struct work_s
+ 
+ 		if (READ_ONCE(dev->recovery.state) & MT_MCU_CMD_WA_WDT)
+ 			dev->recovery.wa_reset_count++;
+-		else
++		else if (READ_ONCE(dev->recovery.state) & MT_MCU_CMD_WM_WDT)
+ 			dev->recovery.wm_reset_count++;
+ 
+ 		mt7996_mac_full_reset(dev);
+--- a/mt7996/mt7996.h
++++ b/mt7996/mt7996.h
+@@ -721,6 +721,7 @@ struct mt7996_dev {
+ 		u32 state;
+ 		u32 wa_reset_count;
+ 		u32 wm_reset_count;
++		u32 l1_fail_count;
+ 		bool hw_full_reset;
+ 		bool hw_init_done;
+ 		bool restart;

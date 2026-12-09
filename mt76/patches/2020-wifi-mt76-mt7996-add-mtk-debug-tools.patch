@@ -27,13 +27,20 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  mt7996/main.c        |   12
  mt7996/mcu.c         |   42
  mt7996/mcu.h         |    2
- mt7996/mt7996.h      |   18 
- mt7996/mtk_debug.h   | 2286 +++++++++++++++++++++++++++++++++++++++++
- mt7996/mtk_debugfs.c | 2791 +++++++++++++++++++++++++++++++++++++++++++++++++++
- mt7996/mtk_mcu.c     |   62 +
+ mt7996/Makefile      |    3 
+ mt7996/debugfs.c     |   86 +
+ mt7996/eeprom.c      |   34 
+ mt7996/eeprom.h      |   42 
+ mt7996/main.c        |   12 
+ mt7996/mcu.c         |   42 
+ mt7996/mcu.h         |    2 
+ mt7996/mt7996.h      |   16 
+ mt7996/mtk_debug.h   | 2286 ++++++++++++++++++++++++++++++++++++++++++
+ mt7996/mtk_debugfs.c | 2744 +++++++++++++++++++++++++++++++++++++++++++++++++++
+ mt7996/mtk_mcu.c     |   63 +
  mt7996/mtk_mcu.h     |  111 ++
  mt7996/regs.h        |   27 
- 13 files changed, 5491 insertions(+), 25 deletions(-)
+ 13 files changed, 5443 insertions(+), 25 deletions(-)
 
 --- a/mt7996/Makefile
 +++ b/mt7996/Makefile
@@ -52,7 +59,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +mt7996e-y += mtk_debugfs.o mtk_mcu.o
 --- a/mt7996/debugfs.c
 +++ b/mt7996/debugfs.c
-@@ -321,6 +321,9 @@ mt7996_fw_debug_wm_set(void *data, u64 v
+@@ -311,6 +311,9 @@ mt7996_fw_debug_wm_set(void *data, u64 v
  	struct mt7996_dev *dev = data;
  
  	dev->fw_debug_wm = val ? MCU_FW_LOG_TO_HOST : 0;
@@ -62,7 +69,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	return mt7996_mcu_fw_debug_set(dev, MCU_FW_LOG_WM, false);
  }
-@@ -386,6 +389,39 @@ remove_buf_file_cb(struct dentry *f)
+@@ -376,6 +379,39 @@ remove_buf_file_cb(struct dentry *f)
  }
  
  static int
@@ -102,7 +109,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  mt7996_fw_debug_bin_set(void *data, u64 val)
  {
  	static struct rchan_callbacks relay_cb = {
-@@ -393,17 +429,23 @@ mt7996_fw_debug_bin_set(void *data, u64
+@@ -383,17 +419,23 @@ mt7996_fw_debug_bin_set(void *data, u64
  		.remove_buf_file = remove_buf_file_cb,
  	};
  	struct mt7996_dev *dev = data;
@@ -129,7 +136,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	return mt7996_fw_debug_wm_set(dev, dev->fw_debug_wm);
  }
  
-@@ -1087,6 +1129,30 @@ static int mt7996_vow_atf_get(void *data
+@@ -1397,6 +1439,30 @@ static int mt7996_vow_atf_get(void *data
  DEFINE_DEBUGFS_ATTRIBUTE(fops_vow_atf, mt7996_vow_atf_get, mt7996_vow_atf_set,
  			 "%lld\n");
  
@@ -160,7 +167,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int mt7996_init_debugfs(struct mt7996_dev *dev)
  {
  	struct dentry *dir;
-@@ -1123,9 +1189,16 @@ int mt7996_init_debugfs(struct mt7996_de
+@@ -1443,9 +1509,16 @@ int mt7996_init_debugfs(struct mt7996_de
  			    &fops_radar_trigger);
  	debugfs_create_devm_seqfile(dev->mt76.dev, "rdd_monitor", dir,
  				    mt7996_rdd_monitor);
@@ -177,7 +184,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	return 0;
  }
  
-@@ -1137,7 +1210,11 @@ mt7996_debugfs_write_fwlog(struct mt7996
+@@ -1457,7 +1530,11 @@ mt7996_debugfs_write_fwlog(struct mt7996
  	unsigned long flags;
  	void *dest;
  
@@ -189,7 +196,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	dest = relay_reserve(dev->relay_fwlog, hdrlen + len + 4);
  	if (dest) {
  		*(u32 *)dest = hdrlen + len;
-@@ -1170,9 +1247,6 @@ void mt7996_debugfs_rx_fw_monitor(struct
+@@ -1490,9 +1567,6 @@ void mt7996_debugfs_rx_fw_monitor(struct
  		.msg_type = cpu_to_le16(PKT_TYPE_RX_FW_MONITOR),
  	};
  
@@ -201,15 +208,15 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	hdr.len = *(__le16 *)data;
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -618,6 +618,7 @@ struct mt7996_dev {
- 	u8 fw_debug_wa;
- 	u8 fw_debug_bin;
+@@ -820,6 +820,7 @@ struct mt7996_dev {
+ 	u8 fw_debug_level;
  	u16 fw_debug_seq;
+ 	u32 fw_debug_module;
 +	bool fw_debug_muru_disable;
  
  	u32 token_debug_idx;
  
-@@ -637,6 +638,17 @@ struct mt7996_dev {
+@@ -850,6 +851,15 @@ struct mt7996_dev {
  		u8 fem:4;
  	} var;
  
@@ -217,8 +224,6 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	u16 wlan_idx;
 +	struct {
 +		u8 sku_disable;
-+		u32 fw_dbg_module;
-+		u8 fw_dbg_lv;
 +		u32 bcn_total_cnt[__MT_MAX_BAND];
 +	} dbg;
 +	const struct mt7996_dbg_reg_desc *dbg_reg;
@@ -227,7 +232,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	bool vow_atf_en;
  };
  
-@@ -1180,6 +1192,12 @@ int mt7996_mmio_wed_init(struct mt7996_d
+@@ -1496,6 +1506,12 @@ int mt7996_mmio_wed_init(struct mt7996_d
  			 bool hif2, int *irq);
  u32 mt7996_wed_init_buf(void *ptr, dma_addr_t phys, int token_id);
  
@@ -2531,7 +2536,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +#endif
 --- /dev/null
 +++ b/mt7996/mtk_debugfs.c
-@@ -0,0 +1,2791 @@
+@@ -0,0 +1,2744 @@
 +// SPDX-License-Identifier: ISC
 +/*
 + * Copyright (C) 2023 MediaTek Inc.
@@ -2786,49 +2791,6 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +}
 +
 +/* DBG MODLE */
-+static int
-+mt7996_fw_debug_module_set(void *data, u64 module)
-+{
-+	struct mt7996_dev *dev = data;
-+
-+	dev->dbg.fw_dbg_module = module;
-+	return 0;
-+}
-+
-+static int
-+mt7996_fw_debug_module_get(void *data, u64 *module)
-+{
-+	struct mt7996_dev *dev = data;
-+
-+	*module = dev->dbg.fw_dbg_module;
-+	return 0;
-+}
-+
-+DEFINE_DEBUGFS_ATTRIBUTE(fops_fw_debug_module, mt7996_fw_debug_module_get,
-+			 mt7996_fw_debug_module_set, "%lld\n");
-+
-+static int
-+mt7996_fw_debug_level_set(void *data, u64 level)
-+{
-+	struct mt7996_dev *dev = data;
-+
-+	dev->dbg.fw_dbg_lv = level;
-+	mt7996_mcu_fw_dbg_ctrl(dev, dev->dbg.fw_dbg_module, dev->dbg.fw_dbg_lv);
-+	return 0;
-+}
-+
-+static int
-+mt7996_fw_debug_level_get(void *data, u64 *level)
-+{
-+	struct mt7996_dev *dev = data;
-+
-+	*level = dev->dbg.fw_dbg_lv;
-+	return 0;
-+}
-+
-+DEFINE_DEBUGFS_ATTRIBUTE(fops_fw_debug_level, mt7996_fw_debug_level_get,
-+			 mt7996_fw_debug_level_set, "%lld\n");
-+
 +/* usage: echo 0x[arg3][arg2][arg1] > fw_wa_set */
 +static int
 +mt7996_wa_set(void *data, u64 val)
@@ -5282,10 +5244,6 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	debugfs_create_devm_seqfile(dev->mt76.dev, "amsdu_info", dir,
 +				    mt7996_amsdu_result_read);
 +
-+	debugfs_create_file("fw_debug_module", 0600, dir, dev,
-+			    &fops_fw_debug_module);
-+	debugfs_create_file("fw_debug_level", 0600, dir, dev,
-+			    &fops_fw_debug_level);
 +	debugfs_create_file("fw_wa_query", 0600, dir, dev, &fops_wa_query);
 +	debugfs_create_file("fw_wa_set", 0600, dir, dev, &fops_wa_set);
 +	debugfs_create_devm_seqfile(dev->mt76.dev, "fw_version", dir,
@@ -5616,7 +5574,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
 --- a/mt7996/regs.h
 +++ b/mt7996/regs.h
-@@ -817,24 +817,29 @@ enum offs_rev {
+@@ -848,24 +848,29 @@ enum offs_rev {
  						 ((_wf) << 16) + (ofs))
  #define MT_WF_PHYRX_CSD_IRPI(_band, _wf)	MT_WF_PHYRX_CSD(_band, _wf, 0x1000)
  
@@ -5659,7 +5617,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
 --- a/mt7996/mcu.h
 +++ b/mt7996/mcu.h
-@@ -1188,6 +1188,7 @@ struct tx_power_ctrl {
+@@ -1367,6 +1367,7 @@ struct tx_power_ctrl {
  		bool ate_mode_enable;
  		bool percentage_ctrl_enable;
  		bool bf_backoff_enable;
@@ -5667,7 +5625,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		u8 power_drop_level;
  	};
  	u8 band_idx;
-@@ -1201,6 +1202,7 @@ enum {
+@@ -1380,6 +1381,7 @@ enum {
  	UNI_TXPOWER_BACKOFF_POWER_LIMIT_CTRL = 3,
  	UNI_TXPOWER_POWER_LIMIT_TABLE_CTRL = 4,
  	UNI_TXPOWER_ATE_MODE_CTRL = 6,
@@ -5677,7 +5635,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  enum {
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
-@@ -4531,10 +4531,35 @@ int mt7996_mcu_fw_debug_set(struct mt799
+@@ -8583,10 +8583,35 @@ int mt7996_mcu_fw_debug_set(struct mt799
  		DEBUG_SPL,
  		DEBUG_RPT_RX,
  		DEBUG_RPT_RA = 68,
@@ -5714,7 +5672,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	if (type == MCU_FW_LOG_WA) {
  		ret = mt7996_mcu_fw_log_2_host(dev, MCU_FW_LOG_WA,
-@@ -4560,20 +4585,23 @@ int mt7996_mcu_fw_debug_set(struct mt799
+@@ -8612,20 +8637,23 @@ int mt7996_mcu_fw_debug_set(struct mt799
  	if (ret || (load && !en))
  		return ret;
  

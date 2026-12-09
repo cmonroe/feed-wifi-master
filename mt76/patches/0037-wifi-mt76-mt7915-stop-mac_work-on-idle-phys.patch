@@ -22,7 +22,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7915/init.c
 +++ b/mt7915/init.c
-@@ -1404,10 +1404,16 @@ free_phy2:
+@@ -1406,10 +1406,16 @@ free_phy2:
  
  void mt7915_unregister_device(struct mt7915_dev *dev)
  {
@@ -36,12 +36,12 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	cancel_delayed_work_sync(&dev->mphy.mac_work);
 +	if (mphy_ext)
 +		cancel_delayed_work_sync(&mphy_ext->mac_work);
+ 	hrtimer_cancel(&dev->cntdwn_timer);
+ 	cancel_work_sync(&dev->cntdwn_work);
  	mt7915_unregister_ext_phy(dev);
- 	mt7915_coredump_unregister(dev);
- 	mt7915_unregister_thermal(&dev->phy);
 --- a/mt7915/mac.c
 +++ b/mt7915/mac.c
-@@ -2158,6 +2158,12 @@ void mt7915_mac_work(struct work_struct
+@@ -2187,6 +2187,12 @@ void mt7915_mac_work(struct work_struct
  					       mac_work.work);
  	phy = mphy->priv;
  

@@ -23,7 +23,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
 
 --- a/mt76_connac_mcu.h
 +++ b/mt76_connac_mcu.h
-@@ -1357,6 +1357,7 @@ enum {
+@@ -1361,6 +1361,7 @@ enum {
  	MCU_UNI_CMD_GET_STAT_INFO = 0x23,
  	MCU_UNI_CMD_SNIFFER = 0x24,
  	MCU_UNI_CMD_SR = 0x25,
@@ -33,7 +33,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  	MCU_UNI_CMD_TXPOWER = 0x2b,
 --- a/mt7996/init.c
 +++ b/mt7996/init.c
-@@ -1915,6 +1915,7 @@ int mt7996_register_device(struct mt7996
+@@ -1989,6 +1989,7 @@ int mt7996_register_device(struct mt7996
  	dev->mt76.phy.priv = &dev->phy;
  	INIT_WORK(&dev->rc_work, mt7996_mac_sta_rc_work);
  	INIT_DELAYED_WORK(&dev->mphy.mac_work, mt7996_mac_work);
@@ -43,14 +43,14 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -2651,6 +2651,7 @@ mt7996_mac_full_reset(struct mt7996_dev
+@@ -3055,6 +3055,7 @@ mt7996_mac_full_reset(struct mt7996_dev
  		set_bit(MT76_RESET, &phy->mt76->state);
  		cancel_delayed_work_sync(&phy->mt76->mac_work);
  	}
 +	cancel_delayed_work_sync(&dev->scs_work);
  
+ 	wiphy_lock(hw->wiphy);
  	mt76_abort_scan(&dev->mt76);
- 
 --- a/mt7996/main.c
 +++ b/mt7996/main.c
 @@ -40,6 +40,10 @@ int mt7996_run(struct mt7996_phy *phy)
@@ -64,7 +64,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  #ifdef CONFIG_MTK_DEBUG
  	ret = mt7996_mcu_set_tx_power_ctrl(phy, UNI_TXPOWER_SKU_POWER_LIMIT_CTRL,
  						dev->dbg.sku_disable ? 0 : phy->sku_limit_en);
-@@ -64,6 +68,8 @@ int mt7996_run(struct mt7996_phy *phy)
+@@ -61,6 +65,8 @@ int mt7996_run(struct mt7996_phy *phy)
  	ieee80211_queue_delayed_work(dev->mphy.hw, &phy->mt76->mac_work,
  				     MT7996_WATCHDOG_TIME);
  
@@ -73,7 +73,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  	if (!phy->counter_reset) {
  		mt7996_mac_reset_counters(phy);
  		phy->counter_reset = true;
-@@ -118,6 +124,7 @@ static void mt7996_stop_phy(struct mt799
+@@ -115,6 +121,7 @@ static void mt7996_stop_phy(struct mt799
  	dev = phy->dev;
  
  	cancel_delayed_work_sync(&phy->mt76->mac_work);
@@ -81,7 +81,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  	wiphy_delayed_work_cancel(phy->mt76->hw->wiphy,
  				  &phy->mt76->assoc_chan_work);
  
-@@ -3727,6 +3734,8 @@ mt7996_reconfig_complete(struct ieee8021
+@@ -4749,6 +4756,8 @@ mt7996_reconfig_complete(struct ieee8021
  		ieee80211_queue_delayed_work(hw, &phy->mt76->mac_work,
  					     MT7996_WATCHDOG_TIME);
  
@@ -92,7 +92,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
-@@ -6695,6 +6695,122 @@ int mt7996_mcu_set_sniffer_mode(struct m
+@@ -10914,6 +10914,122 @@ int mt7996_mcu_set_sniffer_mode(struct m
  				 sizeof(req), true);
  }
  
@@ -217,7 +217,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  	struct mt7996_dev *dev = phy->dev;
 --- a/mt7996/mcu.h
 +++ b/mt7996/mcu.h
-@@ -1243,6 +1243,12 @@ enum {
+@@ -1422,6 +1422,12 @@ enum {
  	MT7996_SEC_MODE_MAX,
  };
  
@@ -232,7 +232,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  #define MT7996_PATCH_AES_KEY		GENMASK(7, 0)
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -406,6 +406,16 @@ struct mt7996_hif {
+@@ -588,6 +588,16 @@ struct mt7996_hif {
  	enum pcie_link_width width;
  };
  
@@ -249,7 +249,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  #define WED_RRO_ADDR_SIGNATURE_MASK	GENMASK(31, 24)
  #define WED_RRO_ADDR_COUNT_MASK		GENMASK(14, 4)
  #define WED_RRO_ADDR_HEAD_HIGH_MASK	GENMASK(3, 0)
-@@ -504,6 +514,8 @@ struct mt7996_phy {
+@@ -691,6 +701,8 @@ struct mt7996_phy {
  
  	bool sku_limit_en;
  	bool sku_path_en;
@@ -258,15 +258,15 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  };
  
  struct mt7996_dev {
-@@ -541,6 +553,7 @@ struct mt7996_dev {
+@@ -729,6 +741,7 @@ struct mt7996_dev {
  	struct work_struct rc_work;
  	struct work_struct dump_work;
  	struct work_struct reset_work;
 +	struct delayed_work scs_work;
- 	wait_queue_head_t reset_wait;
- 	struct {
- 		u32 state;
-@@ -1197,6 +1210,8 @@ int mt7996_mtk_init_debugfs(struct mt799
+ 	struct work_struct reconf_work;
+ 	struct work_struct attlm_work;
+ 	struct work_struct cntdwn_work;
+@@ -1511,6 +1524,8 @@ int mt7996_mtk_init_debugfs(struct mt799
  int mt7996_mcu_muru_dbg_info(struct mt7996_dev *dev, u16 item, u8 val);
  #endif
  int mt7996_mcu_get_tx_power_info(struct mt7996_phy *phy, u8 category, void *event);
@@ -277,7 +277,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  void mt7996_dma_rro_start(struct mt7996_dev *dev);
 --- a/mt7996/mtk_debugfs.c
 +++ b/mt7996/mtk_debugfs.c
-@@ -2345,6 +2345,16 @@ static int mt7996_sta_info(struct seq_fi
+@@ -2302,6 +2302,16 @@ static int mt7996_sta_info(struct seq_fi
  }
  
  static int
@@ -294,7 +294,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  mt7996_txpower_level_set(void *data, u64 val)
  {
  	struct mt7996_phy *phy = data;
-@@ -2772,6 +2782,9 @@ int mt7996_mtk_init_debugfs(struct mt799
+@@ -2725,6 +2735,9 @@ int mt7996_mtk_init_debugfs(struct mt799
  		char buf[32];
  		struct mt7996_phy *phy = dev->radio_phy[i];
  

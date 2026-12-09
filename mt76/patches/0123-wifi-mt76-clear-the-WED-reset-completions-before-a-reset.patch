@@ -16,27 +16,27 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7915/mmio.c
 +++ b/mt7915/mmio.c
-@@ -609,6 +609,10 @@ static int mt7915_mmio_wed_reset(struct
- 
- 	ASSERT_RTNL();
+@@ -612,6 +612,10 @@ static int mt7915_mmio_wed_reset(struct
+ 	rtnl_unlock();
+ 	mutex_lock(&mdev->mutex);
  
 +	/* a signal that came after a timed-out wait must not end this reset */
 +	reinit_completion(&mdev->mmio.wed_reset);
 +	reinit_completion(&mdev->mmio.wed_reset_complete);
 +
- 	if (test_and_set_bit(MT76_STATE_WED_RESET, &mphy->state))
- 		return -EBUSY;
- 
+ 	if (test_and_set_bit(MT76_STATE_WED_RESET, &mphy->state)) {
+ 		mutex_unlock(&mdev->mutex);
+ 		rtnl_lock();
 --- a/mt7996/mmio.c
 +++ b/mt7996/mmio.c
-@@ -515,6 +515,10 @@ static int mt7996_mmio_wed_reset(struct
- 
- 	ASSERT_RTNL();
+@@ -521,6 +521,10 @@ static int mt7996_mmio_wed_reset(struct
+ 	 */
+ 	mutex_lock(&mdev->mutex);
  
 +	/* a signal that came after a timed-out wait must not end this reset */
 +	reinit_completion(&mdev->mmio.wed_reset);
 +	reinit_completion(&mdev->mmio.wed_reset_complete);
 +
- 	if (test_and_set_bit(MT76_STATE_WED_RESET, &mphy->state))
+ 	if (test_and_set_bit(MT76_STATE_WED_RESET, &mphy->state)) {
+ 		mutex_unlock(&mdev->mutex);
  		return -EBUSY;
- 

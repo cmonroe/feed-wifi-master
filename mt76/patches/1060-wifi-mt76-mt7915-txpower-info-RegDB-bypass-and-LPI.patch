@@ -209,7 +209,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	debugfs_create_file("rf_regval", 0600, dir, dev, &fops_rf_regval);
 --- a/mt7915/mcu.c
 +++ b/mt7915/mcu.c
-@@ -1602,7 +1602,8 @@ mt7915_mcu_set_spe_idx(struct mt7915_dev
+@@ -1677,7 +1677,8 @@ mt7915_mcu_set_spe_idx(struct mt7915_dev
  	struct mt7915_vif *mvif = (struct mt7915_vif *)vif->drv_priv;
  	struct mt7915_sta *msta = (struct mt7915_sta *)sta->drv_priv;
  	struct mt76_phy *mphy = mvif->phy->mt76;
@@ -219,7 +219,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	return mt7915_mcu_set_fixed_rate_ctrl(dev, vif, sta, &msta->wcid,
  					      &spe_idx, RATE_PARAM_SPE_UPDATE);
-@@ -3687,6 +3688,22 @@ mt7915_update_txpower(struct mt7915_phy
+@@ -3959,6 +3960,22 @@ mt7915_update_txpower(struct mt7915_phy
  		mphy->txpower_cur = e2p_power_limit;
  }
  
@@ -242,7 +242,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int mt7915_mcu_set_txpower_sku(struct mt7915_phy *phy)
  {
  #define TX_POWER_LIMIT_TABLE_RATE	0
-@@ -3717,14 +3734,37 @@ int mt7915_mcu_set_txpower_sku(struct mt
+@@ -3989,14 +4006,37 @@ int mt7915_mcu_set_txpower_sku(struct mt
  		mt7915_update_txpower(phy, tx_power);
  		return 0;
  	}
@@ -282,7 +282,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	skb_put_data(skb, &la.mcs[0], len[SKU_HT_BW20]);
  	skb_put_data(skb, &la.mcs[1], len[SKU_HT_BW40]);
  
-@@ -3753,8 +3793,34 @@ int mt7915_mcu_set_txpower_sku(struct mt
+@@ -4025,8 +4065,34 @@ int mt7915_mcu_set_txpower_sku(struct mt
  	hdr.limit_type = TX_POWER_LIMIT_TABLE_PATH;
  	skb_put_data(skb, &hdr, sizeof(hdr));
  	skb_put_data(skb, &la.path.cck, sizeof(la.path.cck));
@@ -319,7 +319,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	/* HT20 and HT40 */
  	skb_put_data(skb, &la.path.ru[3], sizeof(la.path.ru[3]));
-@@ -3831,6 +3897,12 @@ int mt7915_mcu_get_txpower_sku(struct mt
+@@ -4103,6 +4169,12 @@ int mt7915_mcu_get_txpower_sku(struct mt
  			return -EINVAL;
  		}
  		memcpy(txpower, skb->data + 4, len);
@@ -332,7 +332,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  
  	dev_kfree_skb(skb);
-@@ -3838,6 +3910,21 @@ int mt7915_mcu_get_txpower_sku(struct mt
+@@ -4110,6 +4182,21 @@ int mt7915_mcu_get_txpower_sku(struct mt
  	return 0;
  }
  
@@ -368,7 +368,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
 --- a/mt76.h
 +++ b/mt76.h
-@@ -969,6 +969,8 @@ struct mt76_phy {
+@@ -1038,6 +1038,8 @@ struct mt76_phy {
  	u8 macaddr[ETH_ALEN];
  
  	int txpower_cur;
@@ -393,7 +393,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #endif /* __MT76_CONNAC2_MAC_H */
 --- a/mt76_connac_mac.c
 +++ b/mt76_connac_mac.c
-@@ -612,6 +612,8 @@ void mt76_connac2_mac_write_txwi(struct
+@@ -614,6 +614,8 @@ void mt76_connac2_mac_write_txwi(struct
  		u32 val = MT_TXD6_FIXED_BW;
  		u8 spe_idx = mt76_connac_spe_idx(mphy->antenna_mask);
  
@@ -402,7 +402,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		/* hardware won't add HTC for mgmt/ctrl frame */
  		txwi[2] |= cpu_to_le32(MT_TXD2_HTC_VLD);
  
-@@ -630,7 +632,9 @@ void mt76_connac2_mac_write_txwi(struct
+@@ -632,7 +634,9 @@ void mt76_connac2_mac_write_txwi(struct
  		 */
  		if (!spe_idx && hweight8(mphy->antenna_mask) > 1)
  			spe_idx = 24 + phy_idx;
@@ -415,7 +415,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
 --- a/mt76_connac_mcu.h
 +++ b/mt76_connac_mcu.h
-@@ -1329,6 +1329,7 @@ enum {
+@@ -1333,6 +1333,7 @@ enum {
  	MCU_EXT_CMD_WF_RF_PIN_CTRL = 0xbd,
  	MCU_EXT_CMD_SWLNA_ACI_CTRL = 0xc0,
  	MCU_EXT_CMD_IPI_HIST_SCAN = 0xc5,
@@ -425,7 +425,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  enum {
 --- a/mt7915/init.c
 +++ b/mt7915/init.c
-@@ -330,9 +330,11 @@ static void __mt7915_init_txpower(struct
+@@ -331,9 +331,11 @@ static void __mt7915_init_txpower(struct
  	int path_delta = mt76_tx_power_path_delta(n_chains);
  	int pwr_delta = mt7915_eeprom_get_power_delta(dev, sband->band);
  	struct mt76_power_limits limits;
@@ -437,7 +437,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	for (i = 0; i < sband->n_channels; i++) {
  		struct ieee80211_channel *chan = &sband->channels[i];
  		u32 target_power = 0;
-@@ -356,8 +358,13 @@ static void __mt7915_init_txpower(struct
+@@ -357,8 +359,13 @@ static void __mt7915_init_txpower(struct
  
  		target_power += path_delta;
  		target_power = DIV_ROUND_UP(target_power, 2);
@@ -453,7 +453,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		chan->orig_mpwr = target_power;
  	}
  }
-@@ -371,8 +378,10 @@ void mt7915_init_txpower(struct mt7915_p
+@@ -372,8 +379,10 @@ void mt7915_init_txpower(struct mt7915_p
  		__mt7915_init_txpower(phy, &phy->mt76->sband_2g.sband);
  	if (phy->mt76->cap.has_5ghz)
  		__mt7915_init_txpower(phy, &phy->mt76->sband_5g.sband);
@@ -467,7 +467,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static void
 --- a/mt7915/mt7915.h
 +++ b/mt7915/mt7915.h
-@@ -734,6 +734,7 @@ int mt7915_mmio_wed_init(struct mt7915_d
+@@ -752,6 +752,7 @@ int mt7915_mmio_wed_init(struct mt7915_d
  void mt7915_vendor_register(struct mt7915_phy *phy);
  #endif
  

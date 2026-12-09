@@ -46,7 +46,7 @@ Squash of the following MediaTek commits:
 
 --- a/mt76_connac_mcu.h
 +++ b/mt76_connac_mcu.h
-@@ -1272,6 +1272,7 @@ enum {
+@@ -1276,6 +1276,7 @@ enum {
  	MCU_EXT_CMD_SET_TX_POWER_CTRL = 0x11,
  	MCU_EXT_CMD_FW_LOG_2_HOST = 0x13,
  	MCU_EXT_CMD_TXBF_ACTION = 0x1e,
@@ -54,7 +54,7 @@ Squash of the following MediaTek commits:
  	MCU_EXT_CMD_EFUSE_BUFFER_MODE = 0x21,
  	MCU_EXT_CMD_THERMAL_PROT = 0x23,
  	MCU_EXT_CMD_STA_REC_UPDATE = 0x25,
-@@ -1298,10 +1299,16 @@ enum {
+@@ -1302,10 +1303,16 @@ enum {
  	MCU_EXT_CMD_TX_POWER_FEATURE_CTRL = 0x58,
  	MCU_EXT_CMD_RXDCOC_CAL = 0x59,
  	MCU_EXT_CMD_GET_MIB_INFO = 0x5a,
@@ -71,7 +71,7 @@ Squash of the following MediaTek commits:
  	MCU_EXT_CMD_SET_RADAR_TH = 0x7c,
  	MCU_EXT_CMD_SET_RDD_PATTERN = 0x7d,
  	MCU_EXT_CMD_MWDS_SUPPORT = 0x80,
-@@ -1317,6 +1324,7 @@ enum {
+@@ -1321,6 +1328,7 @@ enum {
  	MCU_EXT_CMD_PHY_STAT_INFO = 0xad,
  	MCU_EXT_CMD_SET_QOS_MAP = 0xb4,
  	MCU_EXT_CMD_WF_RF_PIN_CTRL = 0xbd,
@@ -237,10 +237,10 @@ Squash of the following MediaTek commits:
  	memset(status, 0, sizeof(*status));
  
  	if ((rxd1 & MT_RXD1_NORMAL_BAND_IDX) && !phy->mt76->band_idx) {
-@@ -452,6 +456,10 @@ mt7915_mac_fill_rx(struct mt7915_dev *de
- 	}
+@@ -459,6 +463,10 @@ mt7915_mac_fill_rx(struct mt7915_dev *de
+ 	if (hdr_gap >= skb_headlen(skb))
+ 		return -EINVAL;
  
- 	hdr_gap = (u8 *)rxd - skb->data + 2 * remove_pad;
 +#ifdef MTK_DEBUG
 +	if (dev->dbg.dump_rx_pkt)
 +		mt7915_packet_log_to_host(dev, skb->data, skb->len, PKT_BIN_DEBUG_RX, hdr_gap);
@@ -248,7 +248,7 @@ Squash of the following MediaTek commits:
  	if (hdr_trans && ieee80211_has_morefrags(fc)) {
  		struct ieee80211_vif *vif;
  		int err;
-@@ -782,6 +790,12 @@ int mt7915_tx_prepare_skb(struct mt76_de
+@@ -789,6 +797,12 @@ int mt7915_tx_prepare_skb(struct mt76_de
  	tx_info->buf[1].skip_unmap = true;
  	tx_info->nbuf = MT_CT_DMA_BUF_NUM;
  
@@ -261,7 +261,7 @@ Squash of the following MediaTek commits:
  	return 0;
  }
  
-@@ -1583,6 +1597,9 @@ void mt7915_mac_reset_work(struct work_s
+@@ -1611,6 +1625,9 @@ void mt7915_mac_reset_work(struct work_s
  	if (!(READ_ONCE(dev->recovery.state) & MT_MCU_CMD_STOP_DMA))
  		return;
  
@@ -271,7 +271,7 @@ Squash of the following MediaTek commits:
  	ieee80211_stop_queues(mt76_hw(dev));
  	if (ext_phy)
  		ieee80211_stop_queues(ext_phy->hw);
-@@ -1650,6 +1667,9 @@ void mt7915_mac_reset_work(struct work_s
+@@ -1679,6 +1696,9 @@ void mt7915_mac_reset_work(struct work_s
  		ieee80211_queue_delayed_work(ext_phy->hw,
  					     &phy2->mt76->mac_work,
  					     MT7915_WATCHDOG_TIME);
@@ -281,7 +281,7 @@ Squash of the following MediaTek commits:
  	return;
  
  abort:
-@@ -1728,6 +1748,9 @@ skip_coredump:
+@@ -1757,6 +1777,9 @@ skip_coredump:
  
  void mt7915_reset(struct mt7915_dev *dev)
  {
@@ -303,7 +303,7 @@ Squash of the following MediaTek commits:
  			       MT_WTBL_UPDATE_ADM_COUNT_CLEAR);
 --- a/mt7915/mcu.c
 +++ b/mt7915/mcu.c
-@@ -276,6 +276,11 @@ mt7915_mcu_send_message(struct mt76_dev
+@@ -270,6 +270,11 @@ mt7915_mcu_send_message(struct mt76_dev
  
  	mt7915_mcu_set_timeout(mdev, cmd);
  
@@ -315,7 +315,7 @@ Squash of the following MediaTek commits:
  	return mt76_tx_queue_skb_raw(dev, mdev->q_mcu[qid], skb, 0);
  }
  
-@@ -2401,6 +2406,9 @@ int mt7915_mcu_fw_debug_set(struct mt791
+@@ -2642,6 +2647,9 @@ int mt7915_mcu_fw_debug_set(struct mt791
  		if (ret)
  			return ret;
  	}
@@ -325,7 +325,7 @@ Squash of the following MediaTek commits:
  
  	mt76_clear(dev, MT_CPU_UTIL_CTRL, BIT(0));
  	mt76_wr(dev, MT_DIC_CMD_REG_CMD, BIT(2) | BIT(13) |
-@@ -2585,7 +2593,10 @@ static int mt7915_red_set_watermark(stru
+@@ -2842,7 +2850,10 @@ static int mt7915_red_set_watermark(stru
  				 sizeof(req), false);
  }
  
@@ -337,7 +337,7 @@ Squash of the following MediaTek commits:
  {
  #define RED_DISABLE		0
  #define RED_BY_WA_ENABLE	2
-@@ -3861,7 +3872,9 @@ int mt7915_mcu_set_sku_en(struct mt7915_
+@@ -4133,7 +4144,9 @@ int mt7915_mcu_set_sku_en(struct mt7915_
  	};
  	int ret;
  
@@ -348,7 +348,7 @@ Squash of the following MediaTek commits:
  	req.format_id = TX_POWER_LIMIT_ENABLE;
  
  	ret = mt76_mcu_send_msg(&dev->mt76,
-@@ -3870,7 +3883,7 @@ int mt7915_mcu_set_sku_en(struct mt7915_
+@@ -4142,7 +4155,7 @@ int mt7915_mcu_set_sku_en(struct mt7915_
  	if (ret)
  		return ret;
  
@@ -357,7 +357,7 @@ Squash of the following MediaTek commits:
  	req.format_id = TX_POWER_LIMIT_PATH_ENABLE;
  
  	return mt76_mcu_send_msg(&dev->mt76,
-@@ -4070,8 +4083,7 @@ int mt7915_mcu_set_txbf(struct mt7915_de
+@@ -4343,8 +4356,7 @@ int mt7915_mcu_set_txbf(struct mt7915_de
  				 sizeof(req), true);
  }
  
@@ -367,8 +367,8 @@ Squash of the following MediaTek commits:
  {
  	struct mt7915_dev *dev = phy->dev;
  	struct mt7915_mcu_sr_ctrl req = {
-@@ -4696,6 +4708,23 @@ int mt7915_mcu_wed_wa_tx_stats(struct mt
- 				 MT76_MCU_CMD_READ, &req, len, false);
+@@ -4979,6 +4991,23 @@ int mt7915_mcu_wed_wa_tx_stats(struct mt
+ 	return ret;
  }
  
 +#ifdef MTK_DEBUG
@@ -391,7 +391,7 @@ Squash of the following MediaTek commits:
  int mt7915_mcu_rf_regval(struct mt7915_dev *dev, u32 regidx, u32 *val, bool set)
  {
  	struct {
-@@ -4730,3 +4759,37 @@ int mt7915_mcu_rf_regval(struct mt7915_d
+@@ -5013,3 +5042,37 @@ int mt7915_mcu_rf_regval(struct mt7915_d
  
  	return 0;
  }
@@ -452,7 +452,7 @@ Squash of the following MediaTek commits:
  #define MT7915_MAX_INTERFACES		19
  #define MT7915_WTBL_SIZE		288
  #define MT7916_WTBL_SIZE		544
-@@ -261,6 +262,14 @@ struct mt7915_phy {
+@@ -268,6 +269,14 @@ struct mt7915_phy {
  #endif
  };
  
@@ -467,7 +467,7 @@ Squash of the following MediaTek commits:
  struct mt7915_dev {
  	union { /* must be first */
  		struct mt76_dev mt76;
-@@ -347,6 +356,33 @@ struct mt7915_dev {
+@@ -361,6 +370,33 @@ struct mt7915_dev {
  	void __iomem *dcm;
  	void __iomem *sku;
  
@@ -501,7 +501,7 @@ Squash of the following MediaTek commits:
  	u32 adie_type;
  };
  
-@@ -684,4 +720,27 @@ void mt7915_sta_add_debugfs(struct ieee8
+@@ -702,4 +738,27 @@ void mt7915_sta_add_debugfs(struct ieee8
  int mt7915_mmio_wed_init(struct mt7915_dev *dev, void *pdev_ptr,
  			 bool pci, int *irq);
  
@@ -6015,7 +6015,7 @@ Squash of the following MediaTek commits:
  }
 --- a/mt76.h
 +++ b/mt76.h
-@@ -1014,6 +1014,9 @@ struct mt76_dev {
+@@ -1083,6 +1083,9 @@ struct mt76_dev {
  	struct device *dma_dev;
  
  	struct mt76_mcu mcu;
@@ -6027,7 +6027,7 @@ Squash of the following MediaTek commits:
  	struct net_device *tx_napi_dev;
 --- a/mt76_connac_mcu.c
 +++ b/mt76_connac_mcu.c
-@@ -3261,6 +3261,11 @@ int mt76_connac2_load_ram(struct mt76_de
+@@ -3281,6 +3281,11 @@ int mt76_connac2_load_ram(struct mt76_de
  		goto out;
  	}
  
@@ -6039,7 +6039,7 @@ Squash of the following MediaTek commits:
  	snprintf(dev->hw->wiphy->fw_version,
  		 sizeof(dev->hw->wiphy->fw_version),
  		 "%.10s-%.15s", hdr->fw_ver, hdr->build_date);
-@@ -3290,6 +3295,11 @@ int mt76_connac2_load_ram(struct mt76_de
+@@ -3310,6 +3315,11 @@ int mt76_connac2_load_ram(struct mt76_de
  		goto out;
  	}
  
@@ -6051,7 +6051,7 @@ Squash of the following MediaTek commits:
  	snprintf(dev->hw->wiphy->fw_version,
  		 sizeof(dev->hw->wiphy->fw_version),
  		 "%.10s-%.15s", hdr->fw_ver, hdr->build_date);
-@@ -3420,6 +3430,11 @@ int mt76_connac2_load_patch(struct mt76_
+@@ -3444,6 +3454,11 @@ int mt76_connac2_load_patch(struct mt76_
  	dev_info(dev->dev, "HW/SW Version: 0x%x, Build Time: %.16s",
  		 be32_to_cpu(hdr->hw_sw_ver), hdr->build_date);
  
