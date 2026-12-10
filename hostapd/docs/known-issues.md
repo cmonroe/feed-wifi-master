@@ -702,3 +702,28 @@ not tested.
 Write the kernel mode also when the interface uses a background chain
 (`dfs_use_radar_background()`), in the command, at the start of the
 interface, and in the clear at its stop.
+
+## The Refcount Limit of an AP MLD Gives a Reference That It Does Not Count
+
+**Severity:** none in the shipped code, because no path can reach the limit.
+Found on 2026-12-10, from the code of the hostapd source 2026.12.03, in the
+review of the AP MLD refusal fix of SDG-13949.
+
+### What happens
+
+- At the limit `HOSTAPD_MLD_MAX_REF_COUNT` (255), `hostapd_mld_ref_inc()`
+  logs "Ref count overflow" and returns without an increment.
+- `hostapd_bss_setup_multi_link()` sets `hapd->mld` before the call, so the
+  BSS uses the AP MLD without a reference.
+- The later `hostapd_mld_ref_dec()` of that BSS removes a reference of
+  another BSS. The count can then get to 0 while a BSS still uses the AP
+  MLD, and `hostapd_cleanup_unused_mlds()` frees it.
+- The limit is not reachable: each increment follows a link ID allocation
+  in `hostapd_bss_alloc_link_id()`. An AP MLD has 15 link IDs
+  (`MAX_NUM_MLD_LINKS`), and each decrement frees the link ID of its BSS.
+
+### If it is fixed later
+
+Let `hostapd_mld_ref_inc()` return an error, and let
+`hostapd_bss_setup_multi_link()` refuse the BSS and free its link ID. The
+upstream hostap source was not checked.
