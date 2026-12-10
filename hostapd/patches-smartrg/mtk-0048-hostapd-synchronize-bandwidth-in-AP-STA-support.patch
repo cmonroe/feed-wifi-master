@@ -496,7 +496,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		uc_wpas_iface_status_multi_ap(vm, ret, wpa_s);
 --- a/openwrt/files/hostapd.uc
 +++ b/openwrt/files/hostapd.uc
-@@ -167,10 +167,14 @@ function radio_freq_info_width(radio)
+@@ -169,10 +169,14 @@ function radio_freq_info_width(radio)
  function iface_freq_info(iface, config, params)
  {
  	let freq = params.frequency;
@@ -512,7 +512,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (width == null)
  		return null;
  
-@@ -179,7 +183,8 @@ function iface_freq_info(iface, config,
+@@ -181,7 +185,8 @@ function iface_freq_info(iface, config,
  		sec_offset = 0;
  
  	for (let line in config.radio.data) {
@@ -522,7 +522,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			sec_offset = null; // auto-detect
  			break;
  		}
-@@ -194,7 +199,7 @@ function iface_freq_info(iface, config,
+@@ -196,7 +201,7 @@ function iface_freq_info(iface, config,
  	if (freq > 5925 && width > 0 && sec_offset == 0)
  		sec_offset = null;
  
@@ -531,7 +531,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
  
  function iface_add(phy, config, phy_status, start_disabled)
-@@ -2796,6 +2801,8 @@ let main_obj = {
+@@ -3005,6 +3010,8 @@ let main_obj = {
  			up: true,
  			frequency: 0,
  			sec_chan_offset: 0,
@@ -540,7 +540,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			csa: true,
  			csa_count: 0,
  			no_link: true,
-@@ -2805,6 +2812,9 @@ let main_obj = {
+@@ -3014,6 +3021,9 @@ let main_obj = {
  			if (req.args.up == null || !phy)
  				return libubus.STATUS_INVALID_ARGUMENT;
  
@@ -550,7 +550,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			let config = hostapd.data.config[phy];
  			if (!config || !config.bss || !config.bss[0] || !config.bss[0].ifname)
  				return 0;
-@@ -2879,6 +2889,8 @@ let main_obj = {
+@@ -3088,6 +3098,8 @@ let main_obj = {
  				if (!freq_info)
  					return fail();
  

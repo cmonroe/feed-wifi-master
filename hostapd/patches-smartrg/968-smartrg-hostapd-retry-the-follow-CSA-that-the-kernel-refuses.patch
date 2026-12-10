@@ -46,7 +46,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/openwrt/files/hostapd.uc
 +++ b/openwrt/files/hostapd.uc
-@@ -601,6 +601,29 @@ function iface_link_reload_cancel(name)
+@@ -607,6 +607,29 @@ function iface_link_reload_cancel(name)
  	delete hostapd.data.link_reload[name];
  }
  
@@ -76,7 +76,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  function iface_restart(phydev, config, old_config)
  {
  	let phy = phydev.name;
-@@ -608,6 +631,7 @@ function iface_restart(phydev, config, o
+@@ -614,6 +637,7 @@ function iface_restart(phydev, config, o
  
  	csa_timer_cancel(phy);
  	iface_link_reload_cancel(phy);
@@ -84,7 +84,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	if (pending)
  		pending.abort();
-@@ -1143,6 +1167,90 @@ function iface_csa_check(name)
+@@ -1149,6 +1173,90 @@ function iface_csa_check(name)
  		iface_restart(phydev, config, config);
  }
  
@@ -175,7 +175,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  function iface_channel_switch(name, config)
  {
  	let radio = config.radio;
-@@ -1195,17 +1303,8 @@ function iface_channel_switch(name, conf
+@@ -1201,17 +1309,8 @@ function iface_channel_switch(name, conf
  	hostapd.data.csa_timer ??= {};
  	csa_timer_cancel(name);
  
@@ -195,7 +195,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	return true;
  }
-@@ -2642,12 +2741,10 @@ let main_obj = {
+@@ -2851,12 +2950,10 @@ let main_obj = {
  			if (!iface)
  				return 0;
  
@@ -211,7 +211,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  				return 0;
  			}
  
-@@ -2707,7 +2804,7 @@ let main_obj = {
+@@ -2916,7 +3013,7 @@ let main_obj = {
  				if (req.args.csa) {
  					freq_info.csa_count = req.args.csa_count ?? 10;
  					if (!iface.switch_channel(freq_info))
@@ -220,7 +220,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  					delete hostapd.data.apsta_stopped[phy];
  					return 0;
-@@ -2723,6 +2820,14 @@ let main_obj = {
+@@ -2932,6 +3029,14 @@ let main_obj = {
  				return 0;
  
  			/*
