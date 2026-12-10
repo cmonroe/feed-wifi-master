@@ -47,7 +47,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  	dev->mld_idx_mask = 0;
  	dev->mld_remap_idx_mask = 0;
-@@ -3013,6 +3015,9 @@ mt7996_mac_reset_vif_iter(void *data, u8
+@@ -3017,6 +3019,9 @@ mt7996_mac_reset_vif_iter(void *data, u8
  	struct mt7996_dev *dev = data;
  	int i;
  
@@ -57,7 +57,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	/* a restart that fails calls no remove_interface for the interface */
  	hrtimer_cancel(&priv->reconf_timer);
  	hrtimer_cancel(&priv->reconf_start_timer);
-@@ -4200,6 +4205,21 @@ void mt7996_dfs_set_radar_required(struc
+@@ -4204,6 +4209,21 @@ void mt7996_dfs_set_radar_required(struc
  						 NL80211_IFTYPE_AP) > 0);
  }
  
@@ -79,7 +79,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int mt7996_dfs_init_radar_detector(struct mt7996_phy *phy)
  {
  	struct mt7996_dev *dev = phy->dev;
-@@ -4229,7 +4249,7 @@ int mt7996_dfs_init_radar_detector(struc
+@@ -4233,7 +4253,7 @@ int mt7996_dfs_init_radar_detector(struc
  		if (err < 0)
  			return err;
  
@@ -88,7 +88,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  
  	if (dfs_state == MT_DFS_STATE_CAC)
-@@ -4237,11 +4257,11 @@ int mt7996_dfs_init_radar_detector(struc
+@@ -4241,11 +4261,11 @@ int mt7996_dfs_init_radar_detector(struc
  
  	err = mt7996_mcu_rdd_cmd(dev, RDD_CAC_END, rdd_idx, 0);
  	if (err < 0) {
@@ -102,7 +102,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	return 0;
  
  stop:
-@@ -4250,7 +4270,7 @@ stop:
+@@ -4254,7 +4274,7 @@ stop:
  		return err;
  
  	mt7996_dfs_stop_radar_detector(phy);
@@ -234,7 +234,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
  
  static void
-@@ -5155,6 +5224,7 @@ const struct ieee80211_ops mt7996_ops =
+@@ -5354,6 +5423,7 @@ const struct ieee80211_ops mt7996_ops =
  	.get_txpower = mt7996_get_txpower,
  	.pre_channel_switch = mt7996_pre_channel_switch,
  	.post_channel_switch = mt7996_post_channel_switch,
@@ -244,7 +244,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	.get_et_sset_count = mt7996_get_et_sset_count,
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -489,6 +489,9 @@ struct mt7996_vif_link {
+@@ -500,6 +500,9 @@ struct mt7996_vif_link {
  	/* MT_TXD6_BW of the template that the firmware stores */
  	u8 bcn_txd_bw;
  
@@ -254,7 +254,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	/* BSS of each partner CSA entry that the last command named; the
  	 * firmware keeps a count and a Max Channel Switch Time per entry
  	 */
-@@ -738,6 +741,7 @@ struct mt7996_phy {
+@@ -749,6 +752,7 @@ struct mt7996_phy {
  	bool radar_required;
  	bool offchan_bcn_stopped;
  	bool fw_offchannel;

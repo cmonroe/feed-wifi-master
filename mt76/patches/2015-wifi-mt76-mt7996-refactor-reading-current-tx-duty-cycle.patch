@@ -140,7 +140,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  		break;
  	default:
  		break;
-@@ -9737,12 +9772,14 @@ int mt7996_mcu_set_thermal_throttling(st
+@@ -9770,12 +9805,14 @@ int mt7996_mcu_set_thermal_throttling(st
  	for (level = 0; level < 4; level++) {
  		req.ctrl.duty.duty_level = level;
  		req.ctrl.duty.duty_cycle = state;
@@ -156,7 +156,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  	}
  
  	return 0;
-@@ -9788,6 +9825,29 @@ int mt7996_mcu_set_thermal_protect(struc
+@@ -9821,6 +9858,29 @@ int mt7996_mcu_set_thermal_protect(struc
  				 &req, sizeof(req), true);
  }
  
@@ -220,7 +220,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  struct tx_power_ctrl {
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -649,6 +649,7 @@ struct mt7996_phy {
+@@ -660,6 +660,7 @@ struct mt7996_phy {
  	u8 cdev_state;
  	u8 throttle_state;
  	u32 throttle_temp[2]; /* 0: critical high, 1: maximum */
@@ -228,7 +228,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  
  	u32 rxfilter;
  	u64 omac_mask;
-@@ -1230,6 +1231,7 @@ int mt7996_mcu_get_chan_mib_info(struct
+@@ -1254,6 +1255,7 @@ int mt7996_mcu_get_chan_mib_info(struct
  int mt7996_mcu_get_temperature(struct mt7996_phy *phy, int *temp);
  int mt7996_mcu_set_thermal_throttling(struct mt7996_phy *phy, u8 state);
  int mt7996_mcu_set_thermal_protect(struct mt7996_phy *phy, bool enable);

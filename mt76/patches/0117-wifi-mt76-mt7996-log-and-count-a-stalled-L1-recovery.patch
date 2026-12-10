@@ -61,7 +61,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	return ret && !dev->recovery.restart;
  }
  
-@@ -3033,13 +3038,19 @@ mt7996_mac_reset_napi_enable(struct mt79
+@@ -3037,13 +3042,19 @@ mt7996_mac_reset_napi_enable(struct mt79
  static void
  mt7996_mac_reset_l1_abort(struct mt7996_dev *dev)
  {
@@ -82,7 +82,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	spin_unlock_bh(&dev->mt76.lock);
  }
  
-@@ -3090,7 +3101,7 @@ void mt7996_mac_reset_work(struct work_s
+@@ -3094,7 +3105,7 @@ void mt7996_mac_reset_work(struct work_s
  
  		if (READ_ONCE(dev->recovery.state) & MT_MCU_CMD_WA_WDT)
  			dev->recovery.wa_reset_count++;
@@ -93,7 +93,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		mt7996_mac_full_reset(dev);
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -721,6 +721,7 @@ struct mt7996_dev {
+@@ -732,6 +732,7 @@ struct mt7996_dev {
  		u32 state;
  		u32 wa_reset_count;
  		u32 wm_reset_count;

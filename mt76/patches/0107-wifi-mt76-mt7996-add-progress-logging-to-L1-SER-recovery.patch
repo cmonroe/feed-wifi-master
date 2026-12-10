@@ -15,7 +15,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -3005,13 +3005,16 @@ void mt7996_mac_reset_work(struct work_s
+@@ -3009,13 +3009,16 @@ void mt7996_mac_reset_work(struct work_s
  	if (!(READ_ONCE(dev->recovery.state) & MT_MCU_CMD_STOP_DMA))
  		return;
  
@@ -33,7 +33,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	set_bit(MT76_RESET, &dev->mphy.state);
  	set_bit(MT76_MCU_RESET, &dev->mphy.state);
  	wake_up(&dev->mt76.mcu.wait);
-@@ -3029,6 +3032,10 @@ void mt7996_mac_reset_work(struct work_s
+@@ -3033,6 +3036,10 @@ void mt7996_mac_reset_work(struct work_s
  	mutex_lock(&dev->mt76.mutex);
  
  	mt76_worker_disable(&dev->mt76.tx_worker);
@@ -44,7 +44,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mt76_for_each_q_rx(&dev->mt76, i) {
  		if (mtk_wed_device_active(&dev->mt76.mmio.wed) &&
  		    mt76_queue_is_wed_rro(&dev->mt76.q_rx[i]))
-@@ -3045,15 +3052,32 @@ void mt7996_mac_reset_work(struct work_s
+@@ -3049,15 +3056,32 @@ void mt7996_mac_reset_work(struct work_s
  	}
  	napi_disable(&dev->mt76.tx_napi);
  
@@ -77,7 +77,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mt76_wr(dev, MT_MCU_INT_EVENT, MT_MCU_INT_EVENT_DMA_INIT);
  	if (!mt7996_wait_reset_state(dev, MT_MCU_CMD_RECOVERY_DONE))
  		goto abort;
-@@ -3089,6 +3113,9 @@ void mt7996_mac_reset_work(struct work_s
+@@ -3093,6 +3117,9 @@ void mt7996_mac_reset_work(struct work_s
  
  	__mt7996_npu_hw_init(dev);
  
@@ -87,7 +87,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	clear_bit(MT76_MCU_RESET, &dev->mphy.state);
  	mt7996_for_each_phy(dev, phy)
  		clear_bit(MT76_RESET, &phy->mt76->state);
-@@ -3116,7 +3143,7 @@ void mt7996_mac_reset_work(struct work_s
+@@ -3120,7 +3147,7 @@ void mt7996_mac_reset_work(struct work_s
  	mt7996_for_each_phy(dev, phy)
  		ieee80211_queue_delayed_work(hw, &phy->mt76->mac_work,
  					     MT7996_WATCHDOG_TIME);
@@ -96,7 +96,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		 wiphy_name(dev->mt76.hw->wiphy));
  	return;
  
-@@ -3195,6 +3222,9 @@ skip_coredump:
+@@ -3199,6 +3226,9 @@ skip_coredump:
  
  void mt7996_reset(struct mt7996_dev *dev)
  {

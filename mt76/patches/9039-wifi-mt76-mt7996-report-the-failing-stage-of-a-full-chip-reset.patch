@@ -35,7 +35,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	mt7996_for_each_phy(dev, phy) {
  		if (!test_bit(MT76_STATE_RUNNING, &phy->mt76->state))
-@@ -3077,13 +3079,27 @@ mt7996_mac_reset_vif_iter(void *data, u8
+@@ -3081,13 +3083,27 @@ mt7996_mac_reset_vif_iter(void *data, u8
  	eth_zero_addr(priv->deflink.bmc_bssid);
  }
  
@@ -64,7 +64,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	dev->recovery.hw_full_reset = true;
  
-@@ -3107,13 +3123,18 @@ mt7996_mac_full_reset(struct mt7996_dev
+@@ -3111,13 +3127,18 @@ mt7996_mac_full_reset(struct mt7996_dev
  
  	mutex_lock(&dev->mt76.mutex);
  	mt76_put_kept_links(&dev->mt76);
@@ -177,7 +177,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
-@@ -9339,6 +9339,11 @@ int mt7996_mcu_set_chan_info(struct mt79
+@@ -9372,6 +9372,11 @@ int mt7996_mcu_set_chan_info(struct mt79
  				&req, sizeof(req), true);
  	if (!ret && tag == UNI_CHANNEL_SWITCH && !scan)
  		phy->fw_offchannel = false;
@@ -191,7 +191,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -762,6 +762,12 @@ struct mt7996_phy {
+@@ -773,6 +773,12 @@ struct mt7996_phy {
  	struct mt7996_scs_ctrl scs_ctrl;
  };
  
@@ -204,7 +204,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  struct mt7996_dev {
  	union { /* must be first */
  		struct mt76_dev mt76;
-@@ -810,6 +816,7 @@ struct mt7996_dev {
+@@ -821,6 +827,7 @@ struct mt7996_dev {
  		u32 wa_reset_count;
  		u32 wm_reset_count;
  		u32 l1_fail_count;

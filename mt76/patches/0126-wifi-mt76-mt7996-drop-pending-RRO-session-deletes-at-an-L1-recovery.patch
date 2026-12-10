@@ -74,7 +74,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  mt7996_mac_sta_airtime_clear_iter(void *data, struct ieee80211_sta *sta)
  {
  	u8 ac;
-@@ -3151,6 +3158,8 @@ mt7996_mac_reset_l1_abort(struct mt7996_
+@@ -3155,6 +3162,8 @@ mt7996_mac_reset_l1_abort(struct mt7996_
  	if (dev->recovery.hw_init_done)
  		mt7996_mac_full_reset_queue(dev);
  	spin_unlock_bh(&dev->mt76.lock);
@@ -83,7 +83,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
  
  /* MT76_MCU_RESET keeps every command from the firmware until the reload */
-@@ -3247,7 +3256,7 @@ void mt7996_mac_reset_work(struct work_s
+@@ -3251,7 +3260,7 @@ void mt7996_mac_reset_work(struct work_s
  	wiphy_lock(hw->wiphy);
  	mt76_abort_scan(&dev->mt76);
  
@@ -92,7 +92,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mt7996_for_each_phy(dev, phy) {
  		mt76_abort_roc(phy->mt76);
  		set_bit(MT76_RESET, &phy->mt76->state);
-@@ -3293,6 +3302,9 @@ void mt7996_mac_reset_work(struct work_s
+@@ -3297,6 +3306,9 @@ void mt7996_mac_reset_work(struct work_s
  	if (!mt7996_wait_reset_state(dev, MT_MCU_CMD_RECOVERY_DONE))
  		goto abort;
  
@@ -102,7 +102,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mt76_wr(dev, MT_MCU_INT_EVENT, MT_MCU_INT_EVENT_RESET_DONE);
  	if (!mt7996_wait_reset_state(dev, MT_MCU_CMD_NORMAL_STATE))
  		goto abort;
-@@ -3331,6 +3343,8 @@ void mt7996_mac_reset_work(struct work_s
+@@ -3335,6 +3347,8 @@ void mt7996_mac_reset_work(struct work_s
  	mt7996_for_each_phy(dev, phy)
  		clear_bit(MT76_RESET, &phy->mt76->state);
  

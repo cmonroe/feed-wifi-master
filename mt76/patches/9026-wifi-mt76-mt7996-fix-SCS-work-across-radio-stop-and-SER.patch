@@ -39,7 +39,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mt7996_unregister_thermal(&dev->phy);
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -3310,6 +3310,7 @@ void mt7996_mac_reset_work(struct work_s
+@@ -3314,6 +3314,7 @@ void mt7996_mac_reset_work(struct work_s
  		set_bit(MT76_RESET, &phy->mt76->state);
  		cancel_delayed_work_sync(&phy->mt76->mac_work);
  	}
@@ -47,7 +47,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	mutex_lock(&dev->mt76.mutex);
  
-@@ -3416,6 +3417,12 @@ void mt7996_mac_reset_work(struct work_s
+@@ -3420,6 +3421,12 @@ void mt7996_mac_reset_work(struct work_s
  	mt7996_for_each_phy(dev, phy)
  		ieee80211_queue_delayed_work(hw, &phy->mt76->mac_work,
  					     MT7996_WATCHDOG_TIME);
@@ -72,7 +72,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
-@@ -11337,10 +11337,17 @@ void mt7996_mcu_scs_sta_poll(struct work
+@@ -11370,10 +11370,17 @@ void mt7996_mcu_scs_sta_poll(struct work
  		    !phy->scs_ctrl.scs_enable)
  			continue;
  
@@ -91,7 +91,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		if (mt7996_mcu_set_scs_stats(phy))
  			dev_err(dev->mt76.dev, "Failed to send scs mcu cmd\n");
  		phy->scs_ctrl.sta_min_rssi = 0;
-@@ -11372,7 +11379,8 @@ int mt7996_mcu_set_carrier_sense(struct
+@@ -11405,7 +11412,8 @@ int mt7996_mcu_set_carrier_sense(struct
  
  	phy->scs_ctrl.scs_enable = enable;
  

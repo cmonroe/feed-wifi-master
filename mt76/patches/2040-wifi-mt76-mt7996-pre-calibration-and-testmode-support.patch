@@ -442,8 +442,8 @@ Squash of the following MediaTek commits:
  #define MT7996_ROM_PATCH_233		"mediatek/mt7996/mt7996_rom_patch_233.bin"
  
  #define MT7992_FIRMWARE_WA		"mediatek/mt7996/mt7992_wa.bin"
-@@ -405,6 +406,19 @@ enum mt7996_sta_flags {
- 	MT7996_STA_FLAG_DISCONNECT_QUEUED,
+@@ -414,6 +415,19 @@ struct mt7996_sta_rsv_wcid {
+ 	u8 band_idx;
  };
  
 +enum mt7996_dpd_ch_num {
@@ -462,7 +462,7 @@ Squash of the following MediaTek commits:
  struct mt7996_sta {
  	struct mt7996_sta_link deflink; /* must be first */
  	struct mt7996_sta_link __rcu *link[IEEE80211_MLD_MAX_NUM_LINKS];
-@@ -840,6 +854,13 @@ struct mt7996_dev {
+@@ -851,6 +865,13 @@ struct mt7996_dev {
  	struct dentry *debugfs_dir;
  	struct rchan *relay_fwlog;
  
@@ -476,7 +476,7 @@ Squash of the following MediaTek commits:
  	struct {
  		u16 table_mask;
  		u8 n_agrt;
-@@ -1107,6 +1128,7 @@ int mt7996_vif_link_add(struct mt76_phy
+@@ -1131,6 +1152,7 @@ int mt7996_vif_link_add(struct mt76_phy
  void mt7996_vif_link_remove(struct mt76_phy *mphy, struct ieee80211_vif *vif,
  			    struct ieee80211_bss_conf *link_conf,
  			    struct mt76_vif_link *mlink);
@@ -484,7 +484,7 @@ Squash of the following MediaTek commits:
  int mt7996_eeprom_init(struct mt7996_dev *dev);
  bool mt7996_eeprom_of_exceeds_variant(struct mt7996_dev *dev);
  int mt7996_eeprom_parse_hw_cap(struct mt7996_dev *dev, struct mt7996_phy *phy);
-@@ -1524,6 +1546,8 @@ int mt7996_mtk_init_debugfs(struct mt799
+@@ -1548,6 +1570,8 @@ int mt7996_mtk_init_debugfs(struct mt799
  int mt7996_mcu_muru_dbg_info(struct mt7996_dev *dev, u16 item, u8 val);
  #endif
  int mt7996_mcu_get_tx_power_info(struct mt7996_phy *phy, u8 category, void *event);
@@ -525,7 +525,7 @@ Squash of the following MediaTek commits:
  		goto out;
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
-@@ -9583,6 +9583,202 @@ int mt7996_mcu_get_efuse_free_block(stru
+@@ -9616,6 +9616,202 @@ int mt7996_mcu_get_efuse_free_block(stru
  	return 0;
  }
  
