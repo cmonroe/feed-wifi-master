@@ -66,7 +66,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
  
  // The radios of a multi-radio wiphy share its limits: mac80211 brings up no
-@@ -1796,15 +1802,48 @@ function iface_config_remove(name, old_c
+@@ -1810,15 +1816,48 @@ function iface_config_remove(name, old_c
  	return iface_remove(old_config);
  }
  
@@ -115,7 +115,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	let idx = index(map(config.bss, (b) => b.ifname), name);
  	if (idx < 0)
  		return;
-@@ -1817,9 +1856,13 @@ function mld_link_bss_remove(phy, name,
+@@ -1831,9 +1870,13 @@ function mld_link_bss_remove(phy, name,
  	if (mld_data)
  		push(mld_data.removed_radios ??= [], config.radio_idx);
  
@@ -131,7 +131,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		delete hostapd.data.config[phy];
  		iface_macaddr_prune(phy, null);
  		iface_config_remove(phy, config);
-@@ -2043,6 +2086,141 @@ function iface_set_config(name, config)
+@@ -2057,6 +2100,141 @@ function iface_set_config(name, config)
  	return ret;
  }
  
@@ -273,7 +273,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  function config_add_bss(config, name)
  {
  	let bss = {
-@@ -2291,16 +2469,37 @@ function mld_config_matches(data, config
+@@ -2305,16 +2483,37 @@ function mld_config_matches(data, config
  	return !!data.default_macaddr;
  }
  
@@ -315,7 +315,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
  
  function mld_prev_set(new_mld, prev_mld)
-@@ -2424,7 +2623,7 @@ function mld_set_config(config, recreate
+@@ -2438,7 +2637,7 @@ function mld_set_config(config, recreate
  	}
  
  	for (let name in reload_iface)
@@ -324,7 +324,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	for (let name, data in prev_mld) {
  		if (data.ifname)
-@@ -2488,6 +2687,15 @@ function mld_links_return(name, config)
+@@ -2502,6 +2701,15 @@ function mld_links_return(name, config)
  		mld_reload_interface(iface);
  }
  
@@ -340,7 +340,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  function dpp_find_bss(ifname)
  {
  	for (let phy, bss_list in hostapd.bss) {
-@@ -2604,15 +2812,16 @@ let main_obj = {
+@@ -2618,15 +2826,16 @@ let main_obj = {
  		},
  		call: function(req) {
  			let name = phy_name(req.args.phy, req.args.radio);
@@ -362,7 +362,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			}
  
  			return 0;
-@@ -2784,6 +2993,7 @@ let main_obj = {
+@@ -2798,6 +3007,7 @@ let main_obj = {
  		args: {
  		},
  		call: function(req) {
@@ -370,7 +370,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			for (let name in hostapd.data.config)
  				iface_set_config(name);
  			mld_set_config({});
-@@ -2823,14 +3033,11 @@ let main_obj = {
+@@ -2837,14 +3047,11 @@ let main_obj = {
  				config.device = device;
  
  			hostapd.printf(`Set new config for phy ${name}: ${file}`);
@@ -387,7 +387,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			return {
  				pid: hostapd.getpid()
  			};
-@@ -2861,6 +3068,7 @@ let main_obj = {
+@@ -2875,6 +3082,7 @@ let main_obj = {
  			if (!req.args.iface)
  				return libubus.STATUS_INVALID_ARGUMENT;
  
@@ -395,7 +395,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			hostapd.remove_iface(req.args.iface);
  			return 0;
  		}
-@@ -3036,6 +3244,8 @@ function bss_event(type, name, data) {
+@@ -3050,6 +3258,8 @@ function bss_event(type, name, data) {
  
  return {
  	shutdown: function() {
