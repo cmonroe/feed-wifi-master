@@ -1,0 +1,39 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Wed, 09 Dec 2026 19:49:39 -0800
+Subject: [PATCH] wifi: mt76: mt7996: name a joined link as the secondary of an MLD peer
+
+A station associates while only its association link is active, so
+PEER_MLD_INFO lists one link and names the primary as its own
+secondary. mt7996_mcu_sta_mld_setup_tlv() then names that secondary
+for each link that joins, and the firmware writes the band of the
+primary as the secondary band into the WTBL entry of both links.
+Frames that the peer sends on the primary band then reach the host
+late, behind frames of the other link with higher packet numbers,
+and the replay check drops them.
+
+Name the secondary of PEER_MLD_INFO only when it differs from the
+primary, and the secondary link of the driver otherwise. An AP sends
+PEER_MLD_INFO with both links of the pair, so its MLD setup does not
+change.
+
+Fixes: 3f847d2559ee ("wifi: mt76: mt7996: keep the TXD of an MLD peer in its PEER_MLD_INFO pair")
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ mt7996/mcu.c |    6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+--- a/mt7996/mcu.c
++++ b/mt7996/mcu.c
+@@ -4915,7 +4915,11 @@ mt7996_mcu_sta_mld_setup_tlv(struct mt79
+ 		mld_setup->setup_wcid = cpu_to_le16(msta->fw_mld_idx);
+ 	mld_setup->primary_id = mld_setup->setup_wcid;
+ 
+-	if (msta->peer_mld_links)
++	/* PEER_MLD_INFO of one link names its primary as the secondary too,
++	 * and the firmware needs the band of a second link here
++	 */
++	if (msta->peer_mld_links &&
++	    msta->fw_sec_link_id != msta->fw_mld_link_id)
+ 		seclink_id = msta->fw_sec_link_id;
+ 	else if (!(links & BIT(seclink_id)))
+ 		seclink_id = msta->deflink_id;

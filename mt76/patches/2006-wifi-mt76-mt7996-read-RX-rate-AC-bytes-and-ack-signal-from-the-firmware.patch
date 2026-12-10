@@ -432,7 +432,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		default:
  			break;
  		}
-@@ -10474,38 +10618,92 @@ int mt7996_mcu_get_all_sta_info(struct m
+@@ -10478,38 +10622,92 @@ int mt7996_mcu_get_all_sta_info(struct m
  				 &req, sizeof(req), false);
  }
  
@@ -542,7 +542,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  {
  	struct mt7996_mcu_per_sta_info_event *res;
  	struct {
-@@ -10519,13 +10717,16 @@ int mt7996_mcu_get_per_sta_rssi(struct m
+@@ -10523,13 +10721,16 @@ int mt7996_mcu_get_per_sta_rssi(struct m
  		u8 __rsv3[2];
  		__le16 sta_list[MT7996_PER_STA_INFO_MAX_NUM];
  	} __packed req = {
@@ -561,7 +561,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	if (sta_num > ARRAY_SIZE(req.sta_list))
  		return -EINVAL;
-@@ -10541,20 +10742,13 @@ int mt7996_mcu_get_per_sta_rssi(struct m
+@@ -10545,20 +10746,13 @@ int mt7996_mcu_get_per_sta_rssi(struct m
  		return ret;
  
  	res = (struct mt7996_mcu_per_sta_info_event *)skb->data;

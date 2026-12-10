@@ -200,7 +200,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  out:
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
-@@ -7705,6 +7705,103 @@ mt7996_mcu_beacon_cont(struct mt7996_dev
+@@ -7709,6 +7709,103 @@ mt7996_mcu_beacon_cont(struct mt7996_dev
  	memcpy(buf + MT_TXD_SIZE, skb->data, skb->len);
  }
  
@@ -304,7 +304,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static int
  mt7996_mcu_beacon_upload(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
  			 struct ieee80211_bss_conf *link_conf,
-@@ -7729,6 +7826,7 @@ mt7996_mcu_beacon_upload(struct ieee8021
+@@ -7733,6 +7830,7 @@ mt7996_mcu_beacon_upload(struct ieee8021
  	unsigned int reconf_len;
  	u16 started = 0;
  	u32 phase, bi_us;
@@ -312,7 +312,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	memset(cu, 0, sizeof(*cu));
  	cu->n = 1;
-@@ -7856,6 +7954,9 @@ mt7996_mcu_beacon_upload(struct ieee8021
+@@ -7860,6 +7958,9 @@ mt7996_mcu_beacon_upload(struct ieee8021
  		if (again)
  			skb_trim(again, reconf_len);
  	}
@@ -322,7 +322,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  out:
  	dev_kfree_skb(skb);
  	/* the templates of the partner links must reach the firmware before
-@@ -7885,6 +7986,11 @@ out:
+@@ -7889,6 +7990,11 @@ out:
  	if (!enabled)
  		mt7996_mcu_beacon_crit_update_stop(dev, link_conf, link);
  	link->csa_bcn_uploaded = !ret && enabled && link_conf->csa_active;
@@ -334,7 +334,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (!ret)
  		link->bcn_cntdwn = cntdwn;
  	if (!ret && enabled != link->bcn_enabled) {
-@@ -7903,14 +8009,23 @@ out:
+@@ -7907,14 +8013,23 @@ out:
  	if (!ret && !enabled)
  		mt7996_mcu_beacon_reconf_stop(dev, vif, link_conf->link_id,
  					      false);
@@ -361,7 +361,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
  
  static int
-@@ -7920,15 +8035,16 @@ __mt7996_mcu_add_beacon(struct ieee80211
+@@ -7924,15 +8039,16 @@ __mt7996_mcu_add_beacon(struct ieee80211
  			u16 strip_links)
  {
  	struct mt7996_bcn_crit_update *cu;
@@ -384,7 +384,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	return ret;
  }
-@@ -10793,7 +10909,7 @@ int mt7996_mcu_set_fixed_rate_table(stru
+@@ -10797,7 +10913,7 @@ int mt7996_mcu_set_fixed_rate_table(stru
  
  	if (beacon) {
  		req.spe_idx_sel = SPE_IXD_SELECT_TXD;
@@ -393,7 +393,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		phy->beacon_rate = rate_idx;
  	} else {
  		req.spe_idx_sel = SPE_IXD_SELECT_BMC_WTBL;
-@@ -11287,6 +11403,22 @@ mt7996_update_max_txpower_cur(struct mt7
+@@ -11291,6 +11407,22 @@ mt7996_update_max_txpower_cur(struct mt7
  		mphy->txpower_cur = e2p_power_limit;
  }
  
@@ -416,7 +416,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static s8 mt7996_get_power_bound(struct mt7996_phy *phy, s8 txpower)
  {
         struct mt76_phy *mphy = phy->mt76;
-@@ -11298,7 +11430,8 @@ static s8 mt7996_get_power_bound(struct
+@@ -11302,7 +11434,8 @@ static s8 mt7996_get_power_bound(struct
         return txpower;
  }
  
@@ -426,7 +426,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  {
  #define TX_POWER_LIMIT_TABLE_RATE	0
  #define TX_POWER_LIMIT_TABLE_PATH	1
-@@ -11323,10 +11456,9 @@ int mt7996_mcu_set_txpower_sku(struct mt
+@@ -11327,10 +11460,9 @@ int mt7996_mcu_set_txpower_sku(struct mt
  	struct sk_buff *skb;
  	int i, ret, txpower_limit;
  
@@ -440,7 +440,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	if (phy->sku_limit_en) {
  		la = kzalloc(sizeof(*la), GFP_KERNEL);
-@@ -11349,7 +11481,37 @@ int mt7996_mcu_set_txpower_sku(struct mt
+@@ -11353,7 +11485,37 @@ int mt7996_mcu_set_txpower_sku(struct mt
  	}
  
  	skb_put_data(skb, &req, sizeof(req));
@@ -479,7 +479,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	skb_put_data(skb, &la->mcs[0], 8); /* HT20 */
  	skb_put_data(skb, &la->mcs[1], 9); /* HT40 */
  
-@@ -11388,8 +11550,41 @@ int mt7996_mcu_set_txpower_sku(struct mt
+@@ -11392,8 +11554,41 @@ int mt7996_mcu_set_txpower_sku(struct mt
  
  	skb_put_data(skb, &req, sizeof(req));
  	skb_put_data(skb, &la->path.cck, 5);
@@ -523,7 +523,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	for (i = 0; i < 32; i++) {
  		bool bf = i % 2;
-@@ -11406,6 +11601,31 @@ out:
+@@ -11410,6 +11605,31 @@ out:
  	return ret;
  }
  

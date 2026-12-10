@@ -308,7 +308,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	return is_mt7915(&dev->mt76) ? MT7915_EEPROM_SIZE : MT7916_EEPROM_SIZE;
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
-@@ -9959,6 +9959,12 @@ int mt7996_mcu_get_chip_config(struct mt
+@@ -9963,6 +9963,12 @@ int mt7996_mcu_get_chip_config(struct mt
  	return 0;
  }
  
@@ -321,7 +321,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int mt7996_mcu_get_chan_mib_info(struct mt7996_phy *phy, bool chan_switch)
  {
  	enum {
-@@ -9989,10 +9995,12 @@ int mt7996_mcu_get_chan_mib_info(struct
+@@ -9993,10 +9999,12 @@ int mt7996_mcu_get_chan_mib_info(struct
  	};
  	struct mt76_channel_state *state = phy->mt76->chan_state;
  	struct mt76_channel_state *state_ts = &phy->state_ts;
@@ -335,7 +335,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	int i, ret;
  
  	for (i = 0; i < IDX_NUM; i++) {
-@@ -10018,29 +10026,39 @@ int mt7996_mcu_get_chan_mib_info(struct
+@@ -10022,29 +10030,39 @@ int mt7996_mcu_get_chan_mib_info(struct
  
  #define __res_u64(s) le64_to_cpu(res[s].data)
  	tx_time = __res_u64(IDX_TX_TIME);
