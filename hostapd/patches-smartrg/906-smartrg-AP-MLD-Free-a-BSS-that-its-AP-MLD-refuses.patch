@@ -1,0 +1,199 @@
+From: Piotr Kubik <piotr.kubik@adtran.com>
+Date: Thu, 10 Dec 2026 12:30:00 +0100
+Subject: [PATCH] AP MLD: Free a BSS that its AP MLD refuses
+
+hostapd_bss_setup_multi_link() returns no result. When it refuses a
+BSS, for example because the link ID of the BSS is in use, no link
+ID is free, or the running interface lost EHT in a channel switch,
+the BSS keeps mld_ap with no AP MLD. hostapd_setup_bss()
+then uses the NULL hapd->mld of that BSS, and hostapd crashes.
+
+Let hostapd_bss_setup_multi_link() return its result, and free the
+BSS after a refusal. The ucode add_bss() then returns no BSS, so that
+its caller can restart the radio. When hostapd_init() or
+hostapd_data_alloc() frees its BSSes after a failure, it now also
+releases their AP MLD references and link IDs, so that a later add of
+the same link does not find its link ID in use.
+
+Fixes: 2f0e5303e8bb ("AP MLD: Add a separate MLD level structure")
+Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
+Co-developed-by: Chad Monroe <chad@monroe.io>
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+--- a/src/ap/hostapd.c
++++ b/src/ap/hostapd.c
+@@ -5337,8 +5337,8 @@ static int hostapd_bss_alloc_link_id(str
+ #endif /* CONFIG_IEEE80211BE */
+ 
+ 
+-void hostapd_bss_setup_multi_link(struct hostapd_data *hapd,
+-				  struct hapd_interfaces *interfaces)
++int hostapd_bss_setup_multi_link(struct hostapd_data *hapd,
++				 struct hapd_interfaces *interfaces)
+ {
+ #ifdef CONFIG_IEEE80211BE
+ 	struct hostapd_mld *mld, **all_mld;
+@@ -5346,12 +5346,16 @@ void hostapd_bss_setup_multi_link(struct
+ 	size_t i;
+ 
+ 	if (hapd->mld)
+-		return;
++		return 0;
+ 
+ 	conf = hapd->conf;
+ 
+-	if (!hapd->iconf || !conf->mld_ap || !hostapd_is_eht_enabled(hapd))
+-		return;
++	if (!hapd->iconf || !conf->mld_ap)
++		return 0;
++
++	/* a channel switch can leave the running interface without EHT */
++	if (!hostapd_is_eht_enabled(hapd))
++		return -1;
+ 
+ 	for (i = 0; i < interfaces->mld_count; i++) {
+ 		mld = interfaces->mld[i];
+@@ -5360,10 +5364,10 @@ void hostapd_bss_setup_multi_link(struct
+ 			continue;
+ 
+ 		if (hostapd_bss_alloc_link_id(hapd, mld))
+-			return;
++			return -1;
+ 		hapd->mld = mld;
+ 		hostapd_mld_ref_inc(mld);
+-		return;
++		return 0;
+ 	}
+ 
+ 	mld = os_zalloc(sizeof(struct hostapd_mld));
+@@ -5399,15 +5403,18 @@ void hostapd_bss_setup_multi_link(struct
+ 	interfaces->mld[interfaces->mld_count] = mld;
+ 	interfaces->mld_count++;
+ 
+-	return;
++	return 0;
+ fail:
+ 	if (!mld)
+-		return;
++		return -1;
+ 
+ 	interfaces->mld_ctrl_iface_deinit(mld);
+ 	wpa_printf(MSG_DEBUG, "AP MLD %s: free mld %p", mld->name, mld);
+ 	os_free(mld);
+ 	hapd->mld = NULL;
++	return -1;
++#else /* CONFIG_IEEE80211BE */
++	return 0;
+ #endif /* CONFIG_IEEE80211BE */
+ }
+ 
+@@ -5492,6 +5499,24 @@ void hostapd_cleanup_unused_mlds(struct
+ }
+ 
+ 
++static void hostapd_bss_list_free(struct hapd_interfaces *interfaces,
++				  struct hostapd_data **bss, size_t num_bss)
++{
++	size_t i;
++
++	for (i = 0; i < num_bss; i++) {
++		if (!bss[i])
++			continue;
++#ifdef CONFIG_IEEE80211BE
++		hostapd_mld_ref_dec(bss[i]);
++#endif /* CONFIG_IEEE80211BE */
++		os_free(bss[i]);
++	}
++	os_free(bss);
++	hostapd_cleanup_unused_mlds(interfaces);
++}
++
++
+ /**
+  * hostapd_init - Allocate and initialize per-interface data
+  * @config_file: Path to the configuration file
+@@ -5535,7 +5560,8 @@ struct hostapd_iface * hostapd_init(stru
+ 		if (hapd == NULL)
+ 			goto fail;
+ 		hapd->msg_ctx = hapd;
+-		hostapd_bss_setup_multi_link(hapd, interfaces);
++		if (hostapd_bss_setup_multi_link(hapd, interfaces))
++			goto fail;
+ 	}
+ 
+ 	hapd_iface->is_ch_switch_dfs = false;
+@@ -5544,11 +5570,13 @@ struct hostapd_iface * hostapd_init(stru
+ fail:
+ 	wpa_printf(MSG_ERROR, "Failed to set up interface with %s",
+ 		   config_file);
++	if (hapd_iface && hapd_iface->bss)
++		hostapd_bss_list_free(interfaces, hapd_iface->bss,
++				      hapd_iface->num_bss);
+ 	if (conf)
+ 		hostapd_config_free(conf);
+ 	if (hapd_iface) {
+ 		os_free(hapd_iface->config_fname);
+-		os_free(hapd_iface->bss);
+ 		wpa_printf(MSG_DEBUG, "%s: free iface %p",
+ 			   __func__, hapd_iface);
+ 		os_free(hapd_iface);
+@@ -6046,24 +6074,23 @@ static int hostapd_data_alloc(struct hos
+ 	for (i = 0; i < conf->num_bss; i++) {
+ 		hapd = hapd_iface->bss[i] =
+ 			hostapd_alloc_bss_data(hapd_iface, conf, conf->bss[i]);
+-		if (hapd == NULL) {
+-			while (i > 0) {
+-				i--;
+-				os_free(hapd_iface->bss[i]);
+-				hapd_iface->bss[i] = NULL;
+-			}
+-			os_free(hapd_iface->bss);
+-			hapd_iface->bss = NULL;
+-			return -1;
+-		}
++		if (hapd == NULL)
++			goto fail;
+ 		hapd->msg_ctx = hapd;
+-		hostapd_bss_setup_multi_link(hapd, hapd_iface->interfaces);
++		if (hostapd_bss_setup_multi_link(hapd, hapd_iface->interfaces))
++			goto fail;
+ 	}
+ 
+ 	hapd_iface->conf = conf;
+ 	hapd_iface->num_bss = conf->num_bss;
+ 
+ 	return 0;
++
++fail:
++	hostapd_bss_list_free(hapd_iface->interfaces, hapd_iface->bss,
++			      conf->num_bss);
++	hapd_iface->bss = NULL;
++	return -1;
+ }
+ 
+ 
+--- a/src/ap/hostapd.h
++++ b/src/ap/hostapd.h
+@@ -1021,8 +1021,8 @@ int hostapd_set_ctrl_sock_iface(struct h
+ int hostapd_setup_bss(struct hostapd_data *hapd, bool first, bool start_beacon);
+ void hostapd_bss_link_deinit(struct hostapd_data *hapd);
+ void hostapd_bss_deinit(struct hostapd_data *hapd);
+-void hostapd_bss_setup_multi_link(struct hostapd_data *hapd,
+-				  struct hapd_interfaces *interfaces);
++int hostapd_bss_setup_multi_link(struct hostapd_data *hapd,
++				 struct hapd_interfaces *interfaces);
+ void hostapd_new_assoc_sta(struct hostapd_data *hapd, struct sta_info *sta,
+ 			   int reassoc);
+ void hostapd_interface_deinit_free(struct hostapd_iface *iface);
+--- a/src/ap/ucode.c
++++ b/src/ap/ucode.c
+@@ -558,7 +558,8 @@ uc_hostapd_iface_add_bss(uc_vm_t *vm, si
+ 	os_strlcpy(hapd->ctrl_sock_iface, hapd->conf->iface,
+ 		   sizeof(hapd->ctrl_sock_iface));
+ 	if (hapd->conf->mld_ap) {
+-		hostapd_bss_setup_multi_link(hapd, iface->interfaces);
++		if (hostapd_bss_setup_multi_link(hapd, iface->interfaces))
++			goto free_hapd;
+ 		hostapd_set_ctrl_sock_iface(hapd);
+ 	}
+ #endif

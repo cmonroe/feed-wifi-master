@@ -164,7 +164,7 @@ once, and the chain is off during that restart.
  #endif /* NEED_AP_MLME */
  
  	for (j = (int) iface->num_bss - 1; j >= 0; j--) {
-@@ -5933,6 +5934,9 @@ int hostapd_disable_iface(struct hostapd
+@@ -5961,6 +5962,9 @@ int hostapd_disable_iface(struct hostapd
  
  	/* a forced restart must not enable an interface that was disabled */
  	hostapd_ubus_csa_fallback_cancel(hapd_iface);
@@ -176,7 +176,7 @@ once, and the chain is off during that restart.
  		return hapd_iface->disable_iface_cb(hapd_iface);
 --- a/src/ap/ucode.c
 +++ b/src/ap/ucode.c
-@@ -797,6 +797,13 @@ uc_hostapd_iface_stop(uc_vm_t *vm, size_
+@@ -798,6 +798,13 @@ uc_hostapd_iface_stop(uc_vm_t *vm, size_
  		hostapd_bss_stop_ap(iface->bss[i]);
  	}
  

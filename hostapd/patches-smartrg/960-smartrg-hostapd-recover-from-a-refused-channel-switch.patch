@@ -110,7 +110,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	os_free(hapd->probereq_cb);
  	hapd->probereq_cb = NULL;
  	hapd->num_probereq_cb = 0;
-@@ -7133,6 +7137,111 @@ void hostapd_cleanup_cs_params(struct ho
+@@ -7160,6 +7164,111 @@ void hostapd_cleanup_cs_params(struct ho
  }
  
  
@@ -222,7 +222,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  void hostapd_chan_switch_config(struct hostapd_data *hapd,
  				struct hostapd_freq_params *freq_params)
  {
-@@ -7303,6 +7412,17 @@ static int hostapd_switch_channel_start(
+@@ -7330,6 +7439,17 @@ static int hostapd_switch_channel_start(
  		return -1;
  	}
  
@@ -240,7 +240,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	hostapd_switch_crit_update_start(hapd, &crit_update, true);
  	ret = hostapd_fill_csa_settings(hapd, settings);
  	if (ret) {
-@@ -7310,6 +7430,7 @@ static int hostapd_switch_channel_start(
+@@ -7337,6 +7457,7 @@ static int hostapd_switch_channel_start(
  		return ret;
  	}
  
@@ -248,7 +248,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	ret = hostapd_drv_switch_channel(hapd, settings);
  	free_beacon_data(&settings->beacon_csa);
  	free_beacon_data(&settings->beacon_after);
-@@ -7320,6 +7441,8 @@ static int hostapd_switch_channel_start(
+@@ -7347,6 +7468,8 @@ static int hostapd_switch_channel_start(
  	if (ret) {
  		hostapd_switch_crit_update_end(hapd, &crit_update, ret);
  		hostapd_switch_refused(hapd, "channel switch", ret);
