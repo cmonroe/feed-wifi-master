@@ -142,6 +142,270 @@ not known.
 - If the reason points to the AP, for example an element that changes with
   the channel, open a ticket.
 
+## A Radio Removal During a Channel Switch Can Restart the Radio That Switches
+
+**Severity:** low. The radio that switches comes back after the restart.
+Seen on 2026-12-04 in the tests of SDG-13949, on an SDG-8733v with SmartOS
+27.2.0.101, in 1 of 4 runs with a test version of `hostapd.uc`. The switch
+completed in 3 runs on 2026-12-05 with patch 956, and in 4 runs on
+2026-12-10 on an SDG-8732v with the hostapd source 2026.12.03.
+
+- On a wiphy with several radios, the removal of a radio during the channel
+  switch of another radio delays that switch. A switch that takes 1.1 s
+  alone took 1.8 s to 2.5 s.
+- `iface_csa_check()` restarts the radio when the switch is not complete
+  3 s after its start.
+- The hold of patch 956 does not include a removal, because the netifd
+  handler continues after `config_set` as if the radio is gone: it changes
+  the antenna setting, or it reports the new state of the radio to netifd.
+- netifd removes a radio at a teardown, at an antenna change, and when a
+  config change leaves the radio without an AP. The case needs a channel
+  change of another radio in the same commit.
+- netifd also removes a radio and sets it up again when a second wireless
+  commit arrives during the setup of that radio. In 3 runs on 2026-12-10,
+  a second commit 0.3 s after the first one removed the 6 GHz radio during
+  the switch of the 5 GHz radio. The 5 GHz switch completed, and the 6 GHz
+  radio ran an ACS at its start. The path in netifd was not traced.
+
+### If it is fixed later
+
+Let the netifd handler wait for the end of the removal, then include the
+removal in the hold.
+
+## A Held Config Reports Its Result to Nobody
+
+**Severity:** low. The apply fails when hostapd cannot open the phy, gets no
+MAC address, or stops on an exception. Found in the review of SDG-13949 on
+2026-12-05, from the code; not seen on a unit.
+
+- `config_set` and `reload` hold the config of a radio while an AP of the
+  wiphy is in a channel switch (patch 956). Each answers success when the
+  hold starts.
+- A timer applies the config after the switch. When that apply fails,
+  hostapd logs `The held config of phy <name> failed`, and nothing else
+  reads the result.
+- Without the hold, a failed apply makes `config_set` return an error. The
+  netifd handler then logs `HOSTAPD_START_FAILED`, turns the setup retry
+  off and still reports the radio as up. So the hold loses the log line of
+  netifd and the retry setting, not a teardown.
+- The `reload` notification of `hostapd-auth` goes out after a held apply
+  that did not fail.
+
+### If it is fixed later
+
+Give netifd a notification for a config that failed after `config_set`
+answered, with the handling of a `config_set` that fails. The setup failure
+notification of hostapd for a failed ACS or CAC does not fit: netifd tears
+the radio down for it.
+
+## The Config Hold Does Not See Each Channel Switch on the Wiphy
+
+**Severity:** low. The worst case is the restart of a radio, as without
+patch 956. Found in the reviews of SDG-13949 on 2026-12-10, from the code;
+not seen on a unit.
+
+- `phy_busy()` reads `csa_in_progress()` of each AP interface in
+  `hostapd.data.config`. mac80211 refuses a new interface while any running
+  interface of the wiphy is in a channel switch
+  (`ieee80211_check_concurrent_iface()`), a station interface included.
+- A station that follows its AP switches before the AP of its radio follows
+  it. A BSS add on the wiphy in that time is not held.
+- A channel switch that waits for the colour change of a partner link of an
+  AP MLD has `csa_in_progress` 0 until the colour change ends.
+  `hostapd_switch_channel()` returns 0 for it, and
+  `uc_hostapd_iface_switch_channel()` reports false. So `hostapd.uc` takes
+  the switch as refused and restarts the radio, with patch 951 after the
+  BSS reload, and a config for another radio is not held in that time.
+- An interface from the ubus method `config_add` is not in
+  `hostapd.data.config`. No SmartOS package calls `config_add`.
+
+### What is not known
+
+Whether a postponed switch still starts after the restart of its radio.
+
+### If it is fixed later
+
+Report a postponed switch to `hostapd.uc` as a switch that runs, and let
+`phy_busy()` ask the kernel for the channel switch state of each interface
+of the wiphy.
+
+## The Reload for a Removed AP MLD Does Not Wait for a Channel Switch
+
+**Severity:** low. The worst case is a restart of the radio. Found in the
+review of SDG-13949 on 2026-12-07, from the code. In four tests on an
+SDG-8733v on 2026-12-08, the reload removed the link BSS of the 5 GHz radio
+during the channel switch of that radio, and the switch still ended without
+a restart. Three tests on an SDG-8732v on 2026-12-10, with the hostapd
+source 2026.12.03, gave that result too.
+
+- When an MLD config update removes an AP MLD, `mld_set_config()` reloads
+  each radio with a BSS of that MLD (`mld_reload_interface()` with `now`),
+  and then removes the netdev of the MLD.
+- That reload runs at once, also while an AP of the wiphy is in a channel
+  switch. The hold of patch 956 does not include it, because the BSSes of
+  the MLD must be gone before their netdev goes.
+- A reload during the channel switch of its own radio ends the part of a
+  stopped BSS in the switch. A reload that adds a BSS fails during a
+  channel switch on the wiphy, and hostapd then restarts the radio.
+- If `config_set` holds a newer config for the radio at that time, the
+  reload applies the older config without the BSSes of the MLD. The held
+  config applies after the switch.
+- The reload for a new AP MLD waits for the switch: `mld_skipped_reload()`,
+  the reload for a returned link, and the reload of all radios for the
+  first MLD config.
+
+### What is not known
+
+Which BSS lists make the reload for a removed AP MLD stop or add a BSS, and
+whether netifd sends such an MLD config during a channel switch. In the
+tests of 2026-12-10, the intellifi restart sent the MLD config 5 s after
+the channel change, so only a channel switch from a direct `config_set`
+met it.
+
+### If it is fixed later
+
+Hold the MLD config update as a whole during a channel switch on the wiphy:
+the reloads, the removal of the netdev and the steps after it.
+
+## Some Paths of the Config Hold Have No Test on a Unit
+
+**Severity:** low. Left open in the tests of SDG-13949 on 2026-12-08 and
+2026-12-10. A model of the hold functions with a timer of its own ran the
+paths that the list marks.
+
+- A setup that waits for a busy phy (`iface_pending_phy_wait()`) while one
+  radio of the wiphy scans and another one switches its channel. With patch
+  956, `phy_busy()` reports the channel switch in that case. The wait is the
+  same for both; only the word in the log line at the limit of the wait
+  differs. No test made a setup wait for both at a time.
+- A stop of hostapd during a hold. The shutdown drops each held config
+  (`config_hold_drop()`). A test on an earlier version of patch 956
+  restarted wpad during a hold: no config applied late and no core file
+  came, but that record is the same when the process ends before the drop.
+- The limit of the hold. No test kept a channel switch open for 30 s. In
+  the model, the config applied at tick 300.
+- A held apply that fails or stops on an exception. In the model, hostapd
+  logged the exception and the failure, and its timer stopped.
+- The order of the held configs of more than two radios, and a config
+  that arrives between the end of a switch and the next timer tick. Model
+  only. In 3 tests on a unit, two held configs applied in the order of the
+  latest call for each radio.
+- A link that expires as the last BSS of a radio during a hold. No SmartOS
+  layout has a radio with a link BSS only. Model only.
+- A config that returns an expired link while another config of the wiphy
+  waits. The internal reload of its own radio then waits behind that config
+  and applies the same config a second time. Read from the code in a review
+  of 2026-12-10; the second apply changes nothing. If the returned link is
+  the only BSS of the radio and expires again before that second apply, the
+  reload starts the radio with the BSS list of the older config. That needs
+  `mld_link_remove` or the ctrl command `LINK_REMOVE`, which no SmartOS
+  package calls.
+- `config_remove` during a hold. It removes a radio or a BSS in hostapd and
+  leaves the stored config of `config_set` in place, with and without patch
+  956. It drops a held config by the name of the radio only, so a removal
+  by the name of a BSS keeps the held config, and the apply of that config
+  can add the BSS or the radio again. No SmartOS package calls
+  `config_remove`.
+
+## A Station MLD Can Keep One Link After a Restart of an AP MLD Link
+
+**Severity:** low. The default settings cannot reach it: only a unit with
+`intellifi.global.mlo_backhaul=1` has an AP MLD. The station keeps its
+uplink on one link. Seen on 2026-12-08 in the tests of SDG-13949, with an
+SDG-8733v as AP MLD and an SDG-X73-Plus as station MLD, SmartOS 27.2.0.101,
+and on 2026-12-10 with an SDG-8732v on each side and the hostapd source
+2026.12.03.
+
+- A config update that changes an option of the AP MLD BSS removes and adds
+  the link BSS of each radio. The station MLD then connects again.
+- On 2026-12-08, after 5 of 7 such updates, the station had the 6 GHz link
+  only. It still had one link 2 minutes later. On 2026-12-10, the station
+  had 2 links after 14 of 14 such updates in two series; the satellite lost
+  the mesh at each one and set up its radios again.
+- On 2026-12-10, a restart of the 5 GHz radio of the AP for a DFS channel
+  left the station with the 6 GHz link only. It kept one link through 3
+  more such restarts in 6 minutes. It had 2 links after a later restart of
+  that radio for an automatic channel; the test did not record whether the
+  station connected anew.
+- In a series of 2026-12-08, the station kept one link for 25 minutes,
+  through restarts and channel switches of the 5 GHz radio of the AP. It had
+  2 links again after its next new connection.
+- The AP MLD had its 2 links in each case.
+
+### What is not known
+
+Why the station leaves out the 5 GHz link, and whether a station MLD adds a
+link later without a new connection. No test looked at the station log.
+
+## hostapd Refuses Beacon Updates During a Channel Switch
+
+**Severity:** low. The beacons are correct after the switch. Seen on
+2026-12-04 and 2026-12-05 in the tests of SDG-13949, on an SDG-8733v with
+SmartOS 27.2.0.101, and on 2026-12-10 on an SDG-8732v and an SDG-8713v with
+the hostapd source 2026.12.03.
+
+- hostapd refuses a beacon update while a channel switch runs and logs
+  `Cannot set beacons during CSA period` at level err.
+- The hold of patch 956 delays a BSS change on another radio of the wiphy
+  to the end of the switch, so that change gives no such line.
+- With patch 951, one config update that changes the BSS list and the
+  channel of a radio reloads the BSS list and then starts the switch. The
+  beacon updates of the BSS change then come during the switch of the same
+  radio. On 2026-12-05: up to 8 lines for an added or a replaced BSS, 0 to
+  2 lines for a removed BSS.
+- syslog-ng folds repeats of the line into one line with a count. The
+  counts of 2026-12-10 include the folded repeats; the record of 2026-12-05
+  does not say.
+- On 2026-12-10, a replaced BSS with a channel switch gave 15 to 21 lines
+  on an SDG-8732v with an AP MLD, and 3 to 5 lines on an SDG-8713v without
+  one. On the SDG-8732v, a channel switch with no BSS change on its radio
+  gave 10 to 13 lines, with and without patches 951 and 956.
+- hostapd sets the beacon of each BSS again at the end of the switch. On
+  2026-12-05, a passive scan after the switch showed the same beacon for a
+  BSS added with a switch and for a BSS added without one. No scan checked
+  the remaining BSSes after a BSS removal, and no scan ran on 2026-12-10.
+
+### What is not known
+
+Which beacon update gives the lines of a channel switch with no BSS change.
+The unit had an AP MLD with a link on the radio that switched.
+
+## Some Paths of a Channel Change With a BSS Reload Have No Test
+
+**Severity:** low. Each path ends in code that another test ran. Left open
+in the tests of SDG-13949 on 2026-12-08 and 2026-12-10.
+
+- A channel switch that the kernel refuses after the BSS reload of patch
+  951. `iface_reload_config()` then returns false, and the radio restarts
+  with the new config. No test reached that return. A change to an
+  automatic channel and a DFS target restart the radio before the BSS
+  reload.
+- A target whose primary channel has no radar and whose width includes
+  radar channels, for example channel 36 at 160 MHz.
+  `iface_channel_is_dfs()` reads the primary frequency only, also for a
+  channel change alone. So the BSS list reloads before the switch, and the
+  switch can then need a CAC.
+- A changed AP MLD link BSS that is the first or the only BSS of its radio.
+  No SmartOS layout has it: the link BSS of the backhaul comes after the
+  primary BSS of each radio. A review of 2026-12-10 read that an update of
+  such a BSS in place keeps its old link ID when the new config asks for
+  another one. That read was not checked on a unit.
+- A reload of a link BSS with a channel switch while the removal of another
+  link of the same AP MLD runs. The tests ran the reload with a channel
+  switch (3 of 3 on each date) and a config after the removal of a link
+  during a channel switch (3 of 3), but not both at a time.
+- A satellite on a Wi-Fi uplink whose parent reloads its BSS list and then
+  switches the channel, without a fault of another origin. In 7 of 9 tests
+  on 2026-12-10, on an SDG-8612 below an SDG-8713v, the AP of the satellite
+  followed by CSA and reloaded its own BSS list after the switch, with no
+  restart. In 2 tests the station of the satellite left its parent during
+  the switch (reason 4, local), the mesh went down, and the satellite set up
+  its radios again. That disconnect also comes at a channel switch with no
+  BSS reload and without patches 951 and 956: in 5 of 50 switches in the
+  tests of the hostapd source 2026.12.03 on 2026-12-09. Its cause is not
+  known, and the tests are too few to show whether the BSS reload changes
+  its rate.
+
 ## hostapd Logs a Station VLAN Error at Some Joins
 
 **Severity:** low. No effect on the station is known. Seen in the tests of
@@ -330,6 +594,32 @@ SmartOS 26.11.0.101 r37973. Only the disconnect by the AP is affected.
 ### What would close it
 
 - Walk the links in `ap_sta_ml_disconnect()` with `for_each_mld_link()`.
+
+## An Expired MLD Link Can Leave a Link Reload Armed
+
+**Severity:** low. The shipped settings cannot reach it. Found in the review
+of SDG-13949 on 2026-12-04, from the code, and read again on 2026-12-10 in
+the hostapd source 2026.12.03.
+
+- `mld_link_bss_remove()` removes the radio when the expired link is the
+  last BSS of its config. It deletes `hostapd.data.config[phy]`, but it does
+  not cancel a link reload of the radio (`iface_link_reload_cancel()`).
+- The timer of that link reload then runs `iface_link_reload_restart()`,
+  which starts the removed radio again with the stored config.
+- The branch also calls `iface_config_remove()` with the new config. A
+  removal during a link reload must use `reload.old_config`, as
+  `iface_set_config_apply()` does, so a netdev that only the old config has
+  stays.
+- To reach the case, a link reload must wait, a later config with one BSS
+  must replace its config, and a link must expire that the link reload did
+  not announce. Only the ctrl command `LINK_REMOVE` and the ubus method
+  `mld_link_remove` remove such a link, and no SmartOS package calls them.
+- The code comes from OpenWrt, in the `hostapd.uc` of the hostapd source.
+
+### If it is fixed later
+
+Cancel the link reload in that branch, and remove with `reload.old_config`
+when a link reload is present.
 
 ## Some Authentications Give No Disconnect Line
 
