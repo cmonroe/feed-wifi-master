@@ -200,7 +200,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	* txpower_ctrl - ctrl txpower operation
 --- a/src/drivers/driver_nl80211.c
 +++ b/src/drivers/driver_nl80211.c
-@@ -16964,7 +16964,7 @@ static int testing_nl80211_radio_disable
+@@ -16984,7 +16984,7 @@ static int testing_nl80211_radio_disable
  
  #endif /* CONFIG_TESTING_OPTIONS */
  
@@ -209,7 +209,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  					  const u8 edcca_enable,
  					  const s8 edcca_compensation)
  {
-@@ -16987,8 +16987,9 @@ static int nl80211_configure_edcca_enabl
+@@ -17007,8 +17007,9 @@ static int nl80211_configure_edcca_enabl
  	    !(data = nla_nest_start(msg, NL80211_ATTR_VENDOR_DATA)) ||
  	    nla_put_u8(msg, MTK_VENDOR_ATTR_EDCCA_CTRL_MODE, EDCCA_CTRL_SET_EN) ||
  	    nla_put_u8(msg, MTK_VENDOR_ATTR_EDCCA_CTRL_PRI20_VAL, edcca_enable) ||
@@ -221,7 +221,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		wpa_printf (MSG_ERROR, "Prepare nl80211 msg fail");
  		nlmsg_free(msg);
  		return -ENOBUFS;
-@@ -17002,7 +17003,7 @@ static int nl80211_configure_edcca_enabl
+@@ -17022,7 +17023,7 @@ static int nl80211_configure_edcca_enabl
  	return ret;
  }
  
@@ -230,7 +230,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  {
  	struct i802_bss *bss = priv;
  	struct wpa_driver_nl80211_data *drv = bss->drv;
-@@ -17031,7 +17032,9 @@ static int nl80211_configure_edcca_thres
+@@ -17051,7 +17052,9 @@ static int nl80211_configure_edcca_thres
  	    nla_put_u8(msg, MTK_VENDOR_ATTR_EDCCA_CTRL_PRI20_VAL, threshold[0] & 0xff) ||
  	    nla_put_u8(msg, MTK_VENDOR_ATTR_EDCCA_CTRL_SEC40_VAL, threshold[1] & 0xff) ||
  	    nla_put_u8(msg, MTK_VENDOR_ATTR_EDCCA_CTRL_SEC80_VAL, threshold[2] & 0xff) ||
@@ -241,7 +241,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		wpa_printf (MSG_ERROR, "Prepare nl80211 msg fail");
  		nlmsg_free(msg);
  		return -ENOBUFS;
-@@ -17073,6 +17076,9 @@ static int edcca_info_handler(struct nl_
+@@ -17093,6 +17096,9 @@ static int edcca_info_handler(struct nl_
  
  	for (i = 0; i < EDCCA_MAX_BW_NUM; i++) {
  		attr = tb_vendor[MTK_VENDOR_ATTR_EDCCA_DUMP_PRI20_VAL + i];
@@ -251,7 +251,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		if (!attr || nla_len(attr) < (int) sizeof(u8)) {
  			wpa_printf(MSG_ERROR,
  				   "nl80211: EDCCA reply without threshold %d",
-@@ -17087,7 +17093,7 @@ static int edcca_info_handler(struct nl_
+@@ -17107,7 +17113,7 @@ static int edcca_info_handler(struct nl_
  }
  
  
@@ -260,7 +260,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  {
  	struct i802_bss *bss = priv;
  	struct wpa_driver_nl80211_data *drv = bss->drv;
-@@ -17107,7 +17113,9 @@ static int nl80211_get_edcca(void *priv,
+@@ -17127,7 +17133,9 @@ static int nl80211_get_edcca(void *priv,
  	    nla_put_u32(msg, NL80211_ATTR_VENDOR_SUBCMD,
  			MTK_NL80211_VENDOR_SUBCMD_EDCCA_CTRL) ||
  	    !(data = nla_nest_start(msg, NL80211_ATTR_VENDOR_DATA | NLA_F_NESTED)) ||

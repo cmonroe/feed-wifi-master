@@ -1,0 +1,103 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Wed, 09 Dec 2026 15:52:17 -0800
+Subject: [PATCH] nl80211: Return -ENOENT when the station dump finds no entry
+
+The kernel ends a NL80211_CMD_GET_STATION dump for one STA address
+without an entry and without an error when it does not have that STA.
+So the read of the STA data reports success for a missing STA. The
+request without NLM_F_DUMP returned -ENOENT.
+
+The inactivity timer of the AP drops a STA whose driver entry is lost
+only on -ENOENT. After a successful read it starts the timer again,
+so the STA entry stays until the STA associates again. The signal
+poll of a station interface returns its placeholder values as a
+result for the same reason.
+
+Return -ENOENT when the dump holds no entry.
+
+Fixes: 97494e94ee2f ("nl80211: Consider all links for station inactive time in an AP MLD")
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ src/drivers/driver_nl80211.c |   56 ++++++++++++++++++++++-----------
+ 1 file changed, 38 insertions(+), 18 deletions(-)
+
+--- a/src/drivers/driver_nl80211.c
++++ b/src/drivers/driver_nl80211.c
+@@ -9417,31 +9417,27 @@ static int get_sta_handler(struct nl_msg
+ }
+ 
+ 
+-int nl80211_get_link_signal(struct i802_bss *bss, const u8 *bssid,
+-			    struct hostap_sta_driver_data *data)
+-{
+-	struct nl_msg *msg;
++struct get_sta_data_ctx {
++	struct hostap_sta_driver_data *data;
++	bool found;
++};
+ 
+-	data->signal = -WPA_INVALID_NOISE;
+-	data->current_tx_rate = 0;
+ 
+-	if (!(msg = nl80211_bss_msg(bss, NLM_F_DUMP,
+-				    NL80211_CMD_GET_STATION)) ||
+-	    nla_put(msg, NL80211_ATTR_MAC, ETH_ALEN, bssid) ||
+-	    nla_put_flag(msg, NL80211_ATTR_STA_DUMP_LINK_STATS)) {
+-		nlmsg_free(msg);
+-		return -ENOBUFS;
+-	}
++static int get_sta_data_handler(struct nl_msg *msg, void *arg)
++{
++	struct get_sta_data_ctx *ctx = arg;
+ 
+-	return send_and_recv_resp(bss->drv, msg, get_sta_handler, data);
++	ctx->found = true;
++	return get_sta_handler(msg, ctx->data);
+ }
+ 
+ 
+-static int i802_read_sta_data(struct i802_bss *bss,
+-			      struct hostap_sta_driver_data *data,
+-			      const u8 *addr)
++static int nl80211_get_sta_data(struct i802_bss *bss, const u8 *addr,
++				struct hostap_sta_driver_data *data)
+ {
++	struct get_sta_data_ctx ctx = { .data = data };
+ 	struct nl_msg *msg;
++	int ret;
+ 
+ 	if (!(msg = nl80211_bss_msg(bss, NLM_F_DUMP,
+ 				    NL80211_CMD_GET_STATION)) ||
+@@ -9451,7 +9447,31 @@ static int i802_read_sta_data(struct i80
+ 		return -ENOBUFS;
+ 	}
+ 
+-	return send_and_recv_resp(bss->drv, msg, get_sta_handler, data);
++	ret = send_and_recv_resp(bss->drv, msg, get_sta_data_handler, &ctx);
++	/* The kernel ends the dump of an unknown STA without an entry and
++	 * without an error. */
++	if (!ret && !ctx.found)
++		return -ENOENT;
++
++	return ret;
++}
++
++
++int nl80211_get_link_signal(struct i802_bss *bss, const u8 *bssid,
++			    struct hostap_sta_driver_data *data)
++{
++	data->signal = -WPA_INVALID_NOISE;
++	data->current_tx_rate = 0;
++
++	return nl80211_get_sta_data(bss, bssid, data);
++}
++
++
++static int i802_read_sta_data(struct i802_bss *bss,
++			      struct hostap_sta_driver_data *data,
++			      const u8 *addr)
++{
++	return nl80211_get_sta_data(bss, addr, data);
+ }
+ 
+ 
