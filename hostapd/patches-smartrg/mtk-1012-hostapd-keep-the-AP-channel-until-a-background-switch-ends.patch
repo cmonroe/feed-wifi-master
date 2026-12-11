@@ -1,0 +1,233 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Fri, 11 Dec 2026 11:00:00 -0800
+Subject: [PATCH] hostapd: keep the AP channel until a background switch ends
+
+A move of the AP to the block of the background chain writes the
+target into the AP configuration when the CSA request is out. The AP
+stays on the old channel until the driver reports the end of the
+switch. In the countdown the STATUS output, the Probe Response and
+(Re)Association Response frames and the Reduced Neighbor Report of
+the partner links name the target. Every other channel switch keeps
+the old channel until the switch event.
+
+The move leaves the configuration to the switch event, which sets
+each of these fields. hostapd tests a radar in the countdown against
+the accepted switch parameters of a BSS that still switches. A radar
+on the target restarts the AP, and a radar elsewhere changes nothing.
+The watch ends with the switch of the last BSS, because the chain
+record can go before it. The restart prepares the configuration from
+the switch parameters, as the restart of a refused switch does. The
+operating class, the HT40 capability and the restart mark then fit
+the target, and the setup selects another channel because the target
+is unavailable.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ src/ap/dfs.c     |   72 ++++++++++++++++++++++++++++++++++++++++---------------
+ src/ap/hostapd.c |   15 +++++++++++
+ src/ap/hostapd.h |    2 +
+ src/ap/ucode.c   |   18 +------------
+ 4 files changed, 72 insertions(+), 35 deletions(-)
+
+--- a/src/ap/dfs.c
++++ b/src/ap/dfs.c
+@@ -1610,7 +1610,9 @@ void hostapd_dfs_chain_move_cancel(struc
+ void hostapd_dfs_chain_drop(struct hostapd_iface *iface)
+ {
+ 	dfs_config_move_end(iface, "the drop of the background chain", false);
+-	iface->radar_background.watch_switch = 0;
++	/* the watch of a switch ends with the switch, not with the record */
++	if (!hostapd_csa_in_progress(iface))
++		iface->radar_background.watch_switch = 0;
+ 	iface->radar_background.channel = -1;
+ 	iface->radar_background.cac_started = 0;
+ 	iface->radar_background.temp_ch = 0;
+@@ -1691,6 +1693,39 @@ static bool dfs_background_overlaps_ap(s
+ }
+ 
+ 
++/* The kernel marks each 20 MHz channel of the radar chandef, so a radar hits
++ * the target where one such channel lies in the target chandef. */
++static bool dfs_switch_target_hit(struct hostapd_iface *iface,
++				  const struct hostapd_freq_params *target,
++				  int freq, enum chan_width chan_width,
++				  int cf1, int cf2)
++{
++	struct hostapd_hw_modes *mode = iface->current_mode;
++	int half_width = dfs_chandef_half_width(chan_width);
++	int target_half_width = target->bandwidth > 20 ?
++		target->bandwidth / 2 : 10;
++	int target_cf1 = target->center_freq1 ? target->center_freq1 :
++		target->freq;
++	int i;
++
++	for (i = 0; i < mode->num_channels; i++) {
++		struct hostapd_channel_data *chan = &mode->channels[i];
++
++		if (!(chan->flag & HOSTAPD_CHAN_RADAR) ||
++		    !dfs_chandef_has_chan(chan, target_half_width, target_cf1,
++					  target->center_freq2))
++			continue;
++
++		if (chan->freq == freq ||
++		    (half_width &&
++		     dfs_chandef_has_chan(chan, half_width, cf1, cf2)))
++			return true;
++	}
++
++	return false;
++}
++
++
+ /* The record of the chain from a kernel event. A wide event carries no
+  * offset; calculate_chan_offset() rule. */
+ static void dfs_chain_record_set(struct hostapd_iface *iface, int freq,
+@@ -1782,7 +1817,6 @@ static int
+ hostapd_dfs_start_channel_switch_background(struct hostapd_iface *iface)
+ {
+ 	u8 current_vht_oper_chwidth = hostapd_get_oper_chwidth(iface->conf);
+-	/* the restart of a refused switch drops the record */
+ 	int channel = iface->radar_background.channel;
+ 	int freq = iface->radar_background.freq;
+ 	int secondary_channel = iface->radar_background.secondary_channel;
+@@ -1803,17 +1837,6 @@ hostapd_dfs_start_channel_switch_backgro
+ 					       seg0, seg1))
+ 		return 0;
+ 
+-	/* a switch that every BSS refused restarted the AP on a channel of
+-	 * its own choice */
+-	if (hostapd_csa_in_progress(iface)) {
+-		iface->conf->channel = channel;
+-		iface->freq = freq;
+-		iface->conf->secondary_channel = secondary_channel;
+-		hostapd_set_oper_chwidth(iface->conf, chwidth);
+-		hostapd_set_oper_centr_freq_seg0_idx(iface->conf, seg0);
+-		hostapd_set_oper_centr_freq_seg1_idx(iface->conf, seg1);
+-	}
+-
+ 	/* The AP beacons on the new channel only when the CSA ends. Until
+ 	 * then the chain stays there, so that a radar stops the switch. */
+ 	if (hostapd_csa_in_progress(iface)) {
+@@ -1853,10 +1876,21 @@ static void dfs_switch_abort_start(void
+  * behind this one. The restart waits 100 ms; in that time hostapd reads
+  * the stop event, and the driver drops it: the interface has no driver
+  * instance, or the link of an AP MLD is gone. */
+-static int dfs_switch_abort(struct hostapd_iface *iface)
++static int dfs_switch_abort(struct hostapd_iface *iface,
++			    struct hostapd_freq_params *target)
+ {
++	u8 seg0 = 0, seg1 = 0;
++
+ 	wpa_printf(MSG_INFO,
+ 		   "DFS: radar on the target of the running switch, the AP restarts");
++	/* the setup starts from the target, which the config gets only at the
++	 * switch event */
++	ieee80211_freq_to_chan(target->center_freq1, &seg0);
++	ieee80211_freq_to_chan(target->center_freq2, &seg1);
++	dfs_apply_chandef(iface, target->freq, target->channel,
++			  target->sec_channel_offset,
++			  hostapd_chan_width_from_freq_params(target),
++			  seg0, seg1);
+ 	hostapd_disable_iface(iface);
+ 	if (!eloop_register_timeout(0, DFS_SWITCH_ABORT_START_DELAY_US,
+ 				    dfs_switch_abort_start, iface, NULL))
+@@ -2599,6 +2633,7 @@ int hostapd_dfs_radar_detected(struct ho
+ 			       int ht_enabled, int chan_offset, int chan_width,
+ 			       int cf1, int cf2, bool background)
+ {
++	struct hostapd_freq_params *target;
+ 	bool chain;
+ 
+ 	if (!hostapd_is_freq_in_current_hw_info(iface, freq)) {
+@@ -2658,11 +2693,10 @@ int hostapd_dfs_radar_detected(struct ho
+ 		return hostapd_dfs_csa_cac_radar(iface);
+ 	}
+ 
+-	/* the AP config holds the target of the switch during its CSA */
+-	if (iface->radar_background.watch_switch &&
+-	    hostapd_csa_in_progress(iface) &&
+-	    dfs_are_channels_overlapped(iface, freq, chan_width, cf1, cf2))
+-		return dfs_switch_abort(iface);
++	target = hostapd_switch_target_get(iface);
++	if (iface->radar_background.watch_switch && target &&
++	    dfs_switch_target_hit(iface, target, freq, chan_width, cf1, cf2))
++		return dfs_switch_abort(iface, target);
+ 
+ 	/* The chain can run on the AP block while hostapd holds no record of
+ 	 * it, after the drop in hostapd_dfs_start_channel_switch_cac(); a
+--- a/src/ap/hostapd.c
++++ b/src/ap/hostapd.c
+@@ -6784,6 +6784,21 @@ int hostapd_csa_in_progress(struct hosta
+ }
+ 
+ 
++/* The channel that a running channel switch moves the interface to: the
++ * interface keeps the old channel until the switch finishes. */
++struct hostapd_freq_params *
++hostapd_switch_target_get(struct hostapd_iface *iface)
++{
++	size_t i;
++
++	for (i = 0; i < iface->num_bss; i++)
++		if (iface->bss[i]->csa_in_progress)
++			return &iface->bss[i]->cs_freq_params;
++
++	return NULL;
++}
++
++
+ #ifdef NEED_AP_MLME
+ 
+ void free_beacon_data(struct beacon_data *beacon)
+--- a/src/ap/hostapd.h
++++ b/src/ap/hostapd.h
+@@ -1104,6 +1104,8 @@ void hostapd_channel_list_updated(struct
+ void hostapd_set_state(struct hostapd_iface *iface, enum hostapd_iface_state s);
+ const char * hostapd_state_text(enum hostapd_iface_state s);
+ int hostapd_csa_in_progress(struct hostapd_iface *iface);
++struct hostapd_freq_params *
++hostapd_switch_target_get(struct hostapd_iface *iface);
+ void hostapd_dfs_csa_finished(struct hostapd_iface *iface);
+ void hostapd_chan_switch_config(struct hostapd_data *hapd,
+ 				struct hostapd_freq_params *freq_params);
+--- a/src/ap/ucode.c
++++ b/src/ap/ucode.c
+@@ -1164,20 +1164,6 @@ uc_hostapd_iface_freq_running(uc_vm_t *v
+ 				       hostapd_get_oper_centr_freq_seg0_idx(iface->conf));
+ }
+ 
+-/* The channel that a running channel switch moves the interface to: the
+- * interface keeps the old channel until the switch finishes. */
+-static struct hostapd_freq_params *
+-hostapd_ucode_switching_freq(struct hostapd_iface *iface)
+-{
+-	size_t i;
+-
+-	for (i = 0; i < iface->num_bss; i++)
+-		if (iface->bss[i]->csa_in_progress)
+-			return &iface->bss[i]->cs_freq_params;
+-
+-	return NULL;
+-}
+-
+ static uc_value_t *
+ uc_hostapd_iface_freq_switching(uc_vm_t *vm, size_t nargs)
+ {
+@@ -1188,7 +1174,7 @@ uc_hostapd_iface_freq_switching(uc_vm_t
+ 	if (!iface)
+ 		return NULL;
+ 
+-	cs = hostapd_ucode_switching_freq(iface);
++	cs = hostapd_switch_target_get(iface);
+ 	if (!cs)
+ 		return NULL;
+ 
+@@ -1210,7 +1196,7 @@ hostapd_ucode_cac_get(struct hostapd_ifa
+ 		return NULL;
+ 
+ 	if (iface->csa_cac)
+-		cs = hostapd_ucode_switching_freq(iface);
++		cs = hostapd_switch_target_get(iface);
+ 	if (cs)
+ 		freq = cs->freq;
+ 
