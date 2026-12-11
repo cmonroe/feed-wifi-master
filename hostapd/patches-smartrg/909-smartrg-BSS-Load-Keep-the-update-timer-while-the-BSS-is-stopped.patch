@@ -1,0 +1,43 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Fri, 11 Dec 2026 11:00:00 -0800
+Subject: [PATCH] BSS Load: Keep the update timer while the BSS is stopped
+
+The BSS Load timer updates the element once per update period and
+arms itself again at the end of the period. A stop of the BSS through
+the ucode interface clears the beacon state and keeps the BSS set up.
+The next start sets the beacon but does not arm the timer. A timer
+that fires while the BSS has no beacon ends without a new timeout.
+The BSS Load element then keeps its last channel utilization until
+the BSS is set up again. A BSS that starts disabled or whose
+interface becomes unavailable loses the timer the same way.
+
+While a set-up BSS has no beacon, the timer skips the update and stays
+armed, so the updates continue after the next start. The timer does
+not arm itself for a BSS that is not set up. The setup arms it, and
+the free of the BSS cancels it.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ src/ap/bss_load.c |    6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+--- a/src/ap/bss_load.c
++++ b/src/ap/bss_load.c
+@@ -46,12 +46,16 @@ static void update_channel_utilization(v
+ 	int err;
+ 	struct hostapd_iface *iface = hapd->iface;
+ 
+-	if (!(hapd->beacon_set_done && hapd->started))
++	if (!hapd->started)
+ 		return;
+ 
+ 	if (get_bss_load_update_timeout(hapd, &sec, &usec) < 0)
+ 		return;
+ 
++	/* The start of a stopped BSS does not arm the timer again */
++	if (!hapd->beacon_set_done)
++		goto out;
++
+ 	/* The beacon cannot change during a channel switch, and the switch
+ 	 * lasts through the CAC after it. */
+ 	if (hapd->csa_in_progress)
