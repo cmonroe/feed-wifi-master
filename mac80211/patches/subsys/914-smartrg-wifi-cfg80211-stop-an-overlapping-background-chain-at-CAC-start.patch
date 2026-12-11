@@ -7,7 +7,8 @@ chain covers, the background chain has nothing left to prepare there.
 
 cfg80211 now stops the background chain in that case, so that its
 owner can move it to another channel. This covers a chain in CAC and
-a chain that finished its CAC and only monitors the channel. The
+a chain that finished its CAC and only monitors the channel. It also
+covers the CAC that an AP link runs after a channel switch. The
 chain stops before cfg80211 marks the CAC on the subchannels, because
 the abort of the chain clears that mark on the subchannels it shares
 with the new CAC.
@@ -16,13 +17,14 @@ Signed-off-by: StanleyYP Wang <StanleyYP.Wang@mediatek.com>
 Co-developed-by: Chad Monroe <chad@monroe.io>
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
+ net/wireless/mlme.c    |    6 ++++++
  net/wireless/nl80211.c |    6 ++++++
- 1 file changed, 6 insertions(+)
+ 2 files changed, 12 insertions(+)
 
 --- a/net/wireless/nl80211.c
 +++ b/net/wireless/nl80211.c
-@@ -12585,6 +12585,12 @@ static int nl80211_start_radar_detection
- 	wdev->links[link_id].cac_started = true;
+@@ -12680,6 +12680,12 @@ static int nl80211_start_radar_detection
+ 	wdev->links[link_id].cac_after_csa = false;
  	wdev->links[link_id].cac_start_time = jiffies;
  	wdev->links[link_id].cac_time_ms = cac_time_ms;
 +
@@ -34,3 +36,25 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	cfg80211_set_cac_state(wiphy, &chandef, true);
  
  	return 0;
+--- a/net/wireless/mlme.c
++++ b/net/wireless/mlme.c
+@@ -1252,6 +1252,7 @@ unsigned int cfg80211_cac_start_after_cs
+ 					  unsigned int link_id)
+ {
+ 	struct wireless_dev *wdev = netdev->ieee80211_ptr;
++	struct cfg80211_registered_device *rdev = wiphy_to_rdev(wdev->wiphy);
+ 	unsigned int cac_time_ms;
+ 
+ 	lockdep_assert_wiphy(wdev->wiphy);
+@@ -1268,6 +1269,11 @@ unsigned int cfg80211_cac_start_after_cs
+ 	wdev->links[link_id].cac_start_time = jiffies;
+ 	wdev->links[link_id].cac_time_ms = cac_time_ms;
+ 	wdev->links[link_id].cac_after_csa = true;
++
++	if (rdev->background_radar_wdev &&
++	    cfg80211_is_sub_chan(chandef, rdev->background_radar_chandef.chan, false))
++		cfg80211_stop_background_radar_detection(rdev->background_radar_wdev);
++
+ 	cfg80211_cac_event(netdev, chandef, NL80211_RADAR_CAC_STARTED,
+ 			   GFP_KERNEL, link_id);
+ 

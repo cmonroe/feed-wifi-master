@@ -26,7 +26,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/net/wireless/mlme.c
 +++ b/net/wireless/mlme.c
-@@ -1273,6 +1273,23 @@ __cfg80211_background_cac_event(struct c
+@@ -1301,6 +1301,23 @@ __cfg80211_background_cac_event(struct c
  	nl80211_radar_notify(rdev, chandef, event, netdev, GFP_KERNEL);
  }
  
@@ -50,7 +50,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  void cfg80211_background_cac_done_wk(struct work_struct *work)
  {
  	struct delayed_work *delayed_work = to_delayed_work(work);
-@@ -1283,34 +1300,45 @@ void cfg80211_background_cac_done_wk(str
+@@ -1311,34 +1328,45 @@ void cfg80211_background_cac_done_wk(str
  
  	guard(wiphy)(&rdev->wiphy);
  
@@ -102,7 +102,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	queue_work(cfg80211_wq, &rdev->background_cac_abort_wk);
  }
  EXPORT_SYMBOL(cfg80211_background_cac_abort);
-@@ -1339,8 +1367,19 @@ cfg80211_start_background_radar_detectio
+@@ -1367,8 +1395,19 @@ cfg80211_start_background_radar_detectio
  		return -EBUSY;
  
  	err = rdev_set_radar_background(rdev, chandef);
@@ -123,7 +123,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	cac_time_ms = cfg80211_chandef_dfs_cac_time(&rdev->wiphy, chandef);
  	if (!cac_time_ms)
-@@ -1389,6 +1428,7 @@ void cfg80211_stop_background_radar_dete
+@@ -1424,6 +1463,7 @@ void cfg80211_stop_background_radar_dete
  		return;
  
  	rdev_set_radar_background(rdev, NULL);
@@ -133,7 +133,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  					&rdev->background_radar_chandef,
 --- a/net/wireless/nl80211.c
 +++ b/net/wireless/nl80211.c
-@@ -24196,6 +24196,15 @@ void cfg80211_ch_switch_notify(struct ne
+@@ -24340,6 +24340,15 @@ void cfg80211_ch_switch_notify(struct ne
  			cfg80211_update_last_available(wdev->wiphy,
  						       &wdev->links[link_id].ap.chandef);
  		wdev->links[link_id].ap.chandef = *chandef;

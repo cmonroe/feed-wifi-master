@@ -26,23 +26,27 @@ from the driver without the wiphy lock. A station link gets its
 channel from the driver, because cfg80211 keeps no chandef for it. An
 AP link with a chandef but no beacon and no CAC shows as idle,
 because the chandef stays after an aborted CAC. A skipped CAC sends
-one CAC finished event, the same as a CAC that runs to its end. The
-handlers run under the wiphy lock, because they walk the interface
-list, change the DFS state and call the driver.
+one CAC finished event, the same as a CAC that runs to its end. A
+skipped CAC of a link that runs it after a channel switch also ends
+the switch, because that link keeps its channel and waits for the end
+of the CAC. Each BSS of a radio runs its own CAC after a switch, so
+the skip also takes a link whose channel the skip of another BSS made
+available. The handlers run under the wiphy lock, because they walk
+the interface list, change the DFS state and call the driver.
 
 Based-on-patch-by: StanleyYP Wang <StanleyYP.Wang@mediatek.com>
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- include/net/cfg80211.h  |    7 
- net/mac80211/cfg.c      |   26 ++
+ include/net/cfg80211.h  |    7
+ net/mac80211/cfg.c      |   29 ++
  net/wireless/chan.c     |   32 ++
  net/wireless/core.c     |    1 
  net/wireless/core.h     |   18 +
- net/wireless/debugfs.c  |  616 +++++++++++++++++++++++++++++++++++++++++++++++-
+ net/wireless/debugfs.c  |  625 +++++++++++++++++++++++++++++++++++++++++++++++-
  net/wireless/mlme.c     |   15 +
  net/wireless/rdev-ops.h |   13 +
  net/wireless/trace.h    |   14 +
- 9 files changed, 735 insertions(+), 7 deletions(-)
+ 9 files changed, 747 insertions(+), 7 deletions(-)
 
 --- a/include/net/cfg80211.h
 +++ b/include/net/cfg80211.h
@@ -66,7 +70,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	u64 cac_start_time;
  	s8 psd;
  };
-@@ -6214,6 +6220,7 @@ struct cfg80211_ops {
+@@ -6236,6 +6242,7 @@ struct cfg80211_ops {
  				 u8 dialog_token, u16 status_code);
  	int	(*start_pd)(struct wiphy *wiphy, struct wireless_dev *wdev);
  	void	(*stop_pd)(struct wiphy *wiphy, struct wireless_dev *wdev);
@@ -76,7 +80,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  /*
 --- a/net/mac80211/cfg.c
 +++ b/net/mac80211/cfg.c
-@@ -6832,6 +6832,31 @@ ieee80211_set_peer_nan_sched(struct wiph
+@@ -7044,6 +7044,34 @@ ieee80211_set_peer_nan_sched(struct wiph
  	return ieee80211_nan_set_peer_sched(sdata, sched);
  }
  
@@ -95,20 +99,23 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	wiphy_hrtimer_work_cancel(sdata->local->hw.wiphy,
 +				  &link->dfs_cac_timer_work);
 +	if (wdev->links[link_id].cac_started) {
-+		ieee80211_link_release_channel(link);
++		if (!link->csa.cac)
++			ieee80211_link_release_channel(link);
 +		cac_time_ms = wdev->links[link_id].cac_time_ms;
 +		wdev->links[link_id].cac_start_time = jiffies -
 +				       msecs_to_jiffies(cac_time_ms + 1);
 +		cfg80211_cac_event(wdev->netdev, &link->conf->chanreq.oper,
 +				   NL80211_RADAR_CAC_FINISHED, GFP_KERNEL,
 +				   link_id);
++		if (link->csa.cac)
++			ieee80211_csa_cac_done(link);
 +	}
 +}
 +
  const struct cfg80211_ops mac80211_config_ops = {
  	.add_virtual_intf = ieee80211_add_iface,
  	.del_virtual_intf = ieee80211_del_iface,
-@@ -6959,4 +6984,5 @@ const struct cfg80211_ops mac80211_confi
+@@ -7171,4 +7199,5 @@ const struct cfg80211_ops mac80211_confi
  	.epcs_ena_resp = ieee80211_epcs_ena_resp,
  	.nan_set_local_sched = ieee80211_set_local_nan_sched,
  	.nan_set_peer_sched = ieee80211_set_peer_nan_sched,
@@ -145,7 +152,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	struct cfg80211_chan_def cac_done_chandef;
  	struct work_struct propagate_cac_done_wk;
-@@ -486,6 +501,9 @@ extern struct work_struct cfg80211_disco
+@@ -490,6 +505,9 @@ extern struct work_struct cfg80211_disco
  void cfg80211_set_dfs_state(struct wiphy *wiphy,
  			    const struct cfg80211_chan_def *chandef,
  			    enum nl80211_dfs_state dfs_state);
@@ -165,7 +172,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  #define DEBUGFS_READONLY_FILE(name, buflen, fmt, value...)		\
  static ssize_t name## _read(struct file *file, char __user *userbuf,	\
-@@ -118,8 +119,603 @@ static const struct file_operations ht40
+@@ -118,8 +119,612 @@ static const struct file_operations ht40
  	.llseek = default_llseek,
  };
  
@@ -644,11 +651,20 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +				    c->chan->band != NL80211_BAND_5GHZ)
 +					continue;
 +
-+				if (cfg80211_chandef_dfs_required(wiphy, c, wdev->iftype) > 0 &&
-+				    cfg80211_chandef_dfs_usable(wiphy, c) &&
-+				    wdev->links[link_id].cac_started) {
++				if (cfg80211_chandef_dfs_required(wiphy, c, wdev->iftype) <= 0 ||
++				    !wdev->links[link_id].cac_started)
++					continue;
++
++				/*
++				 * Each BSS runs its own CAC after a channel
++				 * switch, and the first skip makes the channel
++				 * available.
++				 */
++				if (cfg80211_chandef_dfs_usable(wiphy, c) ||
++				    (wdev->links[link_id].cac_after_csa &&
++				     cfg80211_reg_can_beacon_relax(wiphy, c,
++								   wdev->iftype)))
 +					rdev_skip_cac(rdev, wdev, link_id);
-+				}
 +			}
 +		}
 +
@@ -771,7 +787,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  #define DEBUGFS_RADIO_ADD(name, radio_idx)				\
  	debugfs_create_file(#name, 0444, radiod,			\
-@@ -132,11 +728,17 @@ void cfg80211_debugfs_rdev_add(struct cf
+@@ -132,11 +737,17 @@ void cfg80211_debugfs_rdev_add(struct cf
  	struct dentry *radiod;
  	u8 i;
  
@@ -813,7 +829,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	/* only set the chandef supplied channel to unavailable, in
  	 * case the radar is detected on only one of multiple channels
  	 * spanned by the chandef.
-@@ -1256,14 +1266,17 @@ __cfg80211_background_cac_event(struct c
+@@ -1284,14 +1294,17 @@ __cfg80211_background_cac_event(struct c
  		memcpy(&rdev->cac_done_chandef, chandef, sizeof(*chandef));
  		queue_work(cfg80211_wq, &rdev->propagate_cac_done_wk);
  		cfg80211_sched_dfs_chan_update(rdev);
@@ -831,7 +847,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		break;
  	default:
  		return;
-@@ -1385,8 +1398,10 @@ cfg80211_start_background_radar_detectio
+@@ -1413,8 +1426,10 @@ cfg80211_start_background_radar_detectio
  	if (!cac_time_ms)
  		cac_time_ms = IEEE80211_DFS_MIN_CAC_TIME_MS;
  
@@ -844,7 +860,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  					NL80211_RADAR_CAC_STARTED);
 --- a/net/wireless/rdev-ops.h
 +++ b/net/wireless/rdev-ops.h
-@@ -1777,4 +1777,17 @@ rdev_epcs_ena_resp(struct cfg80211_regis
+@@ -1778,4 +1778,17 @@ rdev_epcs_ena_resp(struct cfg80211_regis
  	return ret;
  }
  
@@ -864,7 +880,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #endif /* __CFG80211_RDEV_OPS */
 --- a/net/wireless/trace.h
 +++ b/net/wireless/trace.h
-@@ -4787,6 +4787,20 @@ TRACE_EVENT(cfg80211_nan_channel_evac,
+@@ -4822,6 +4822,20 @@ TRACE_EVENT(cfg80211_nan_channel_evac,
  	TP_printk(WDEV_PR_FMT ", " WIPHY_PR_FMT ", " CHAN_DEF_PR_FMT,
  		  WDEV_PR_ARG, WIPHY_PR_ARG, CHAN_DEF_PR_ARG)
  );

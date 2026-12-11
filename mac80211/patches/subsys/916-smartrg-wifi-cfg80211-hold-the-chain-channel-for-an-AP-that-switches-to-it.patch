@@ -38,7 +38,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	/* netlink port which started critical protocol (0 means not started) */
  	u32 crit_proto_nlportid;
-@@ -544,6 +547,15 @@ cfg80211_start_background_radar_detectio
+@@ -548,6 +551,15 @@ cfg80211_start_background_radar_detectio
  
  void cfg80211_stop_radar_detection(struct wireless_dev *wdev);
  void cfg80211_stop_background_radar_detection(struct wireless_dev *wdev);
@@ -56,7 +56,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
 --- a/net/wireless/mlme.c
 +++ b/net/wireless/mlme.c
-@@ -1453,6 +1453,58 @@ void cfg80211_stop_background_radar_dete
+@@ -1495,6 +1495,58 @@ void cfg80211_stop_background_radar_dete
  	rdev->background_radar_wdev = NULL;
  }
  
@@ -117,7 +117,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			     struct cfg80211_ml_reconf_req *req)
 --- a/net/wireless/nl80211.c
 +++ b/net/wireless/nl80211.c
-@@ -24215,14 +24215,10 @@ void cfg80211_ch_switch_notify(struct ne
+@@ -24358,14 +24358,10 @@ void cfg80211_ch_switch_notify(struct ne
  						       &wdev->links[link_id].ap.chandef,
  						       0);
  		wdev->links[link_id].ap.chandef = *chandef;
@@ -134,7 +134,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			cfg80211_stop_background_radar_detection(rdev->background_radar_wdev);
  		break;
  	case NL80211_IFTYPE_ADHOC:
-@@ -24295,6 +24291,9 @@ void cfg80211_ch_switch_started_notify(s
+@@ -24438,6 +24434,9 @@ void cfg80211_ch_switch_started_notify(s
  
  	trace_cfg80211_ch_switch_started_notify(dev, chandef, link_id);
  
@@ -181,7 +181,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  		if (found)
  			return true;
-@@ -2152,7 +2161,8 @@ static bool cfg80211_sta_subchan_in_use(
+@@ -2092,7 +2101,8 @@ static bool cfg80211_sta_subchan_in_use(
  		return true;
  
  	return cfg80211_is_wiphy_oper_chan(wiphy, chan) ||

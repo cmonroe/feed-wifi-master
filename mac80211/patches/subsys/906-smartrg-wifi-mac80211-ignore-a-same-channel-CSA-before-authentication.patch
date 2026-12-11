@@ -1,0 +1,35 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Thu, 26 Feb 2026 12:40:43 -0800
+Subject: [PATCH] wifi: mac80211: ignore a same-channel CSA before authentication
+
+An AP finalizes a channel switch in two steps, so one or two beacons
+on the new channel still hold the CSA elements. A station that caches
+such a beacon cannot authenticate with the AP, because mac80211
+refuses a BSS whose beacon announces a channel switch.
+
+mac80211 ignores a CSA to the current channel only for Channel Switch
+Mode 0, but most APs use Mode 1. Ignore it for each mode, because the
+station did not transmit on the channel yet.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ net/mac80211/mlme.c |    4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+--- a/net/mac80211/mlme.c
++++ b/net/mac80211/mlme.c
+@@ -10587,12 +10587,12 @@ static bool ieee80211_mgd_csa_present(st
+ 
+ 	if (csa && csa->count == 0)
+ 		csa = NULL;
+-	if (csa && !csa->mode && csa->new_ch_num == cur_channel)
++	if (csa && csa->new_ch_num == cur_channel)
+ 		csa = NULL;
+ 
+ 	if (ecsa && ecsa->count == 0)
+ 		ecsa = NULL;
+-	if (ecsa && !ecsa->mode && ecsa->new_ch_num == cur_channel)
++	if (ecsa && ecsa->new_ch_num == cur_channel)
+ 		ecsa = NULL;
+ 
+ 	if (ignore_ecsa && ecsa) {

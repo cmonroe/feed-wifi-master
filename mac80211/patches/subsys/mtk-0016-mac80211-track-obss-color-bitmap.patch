@@ -34,7 +34,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/include/net/mac80211.h
 +++ b/include/net/mac80211.h
-@@ -727,6 +727,8 @@ struct ieee80211_bss_npca_params {
+@@ -729,6 +729,8 @@ struct ieee80211_bss_npca_params {
   *	connected to (STA)
   * @he_obss_pd: OBSS Packet Detection parameters.
   * @he_bss_color: BSS coloring settings, if BSS supports HE
@@ -43,7 +43,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
   * @fils_discovery: FILS discovery configuration
   * @unsol_bcast_probe_resp_interval: Unsolicited broadcast probe response
   *	interval.
-@@ -855,6 +857,7 @@ struct ieee80211_bss_conf {
+@@ -860,6 +862,7 @@ struct ieee80211_bss_conf {
  	} he_oper;
  	struct ieee80211_he_obss_pd he_obss_pd;
  	struct cfg80211_he_bss_color he_bss_color;
@@ -114,15 +114,15 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
 --- a/net/mac80211/cfg.c
 +++ b/net/mac80211/cfg.c
-@@ -2226,6 +2226,7 @@ static int ieee80211_start_ap(struct wip
- 	link_conf->twt_responder = params->twt_responder;
+@@ -2248,6 +2248,7 @@ static int ieee80211_start_ap(struct wip
+ 	WRITE_ONCE(link->u.ap.rtwt_demand, params->rtwt_demand);
  	link_conf->he_obss_pd = params->he_obss_pd;
  	link_conf->he_bss_color = params->beacon.he_bss_color;
 +	link_conf->used_color_bitmap = 0;
  	link_conf->s1g_long_beacon_period = params->s1g_long_beacon_period;
  	sdata->vif.cfg.s1g = params->chandef.chan->band == NL80211_BAND_S1GHZ;
  
-@@ -6159,6 +6160,8 @@ static int ieee80211_color_change_finali
+@@ -6313,6 +6314,8 @@ static int ieee80211_color_change_finali
  
  	lockdep_assert_wiphy(local->hw.wiphy);
  
@@ -133,7 +133,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	err = ieee80211_set_after_color_change_beacon(link, &changed);
 --- a/net/mac80211/ieee80211_i.h
 +++ b/net/mac80211/ieee80211_i.h
-@@ -229,12 +229,15 @@ enum ieee80211_packet_rx_flags {
+@@ -230,12 +230,15 @@ enum ieee80211_packet_rx_flags {
   *
   * @IEEE80211_RX_BEACON_REPORTED: This frame was already reported
   *	to cfg80211_report_obss_beacon().
