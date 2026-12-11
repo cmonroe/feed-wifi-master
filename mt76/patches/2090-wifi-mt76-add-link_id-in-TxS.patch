@@ -3,10 +3,20 @@ Date: Thu, 26 Feb 2026 11:08:46 +0800
 Subject: [PATCH] wifi: mt76: add link_id in TxS
 
 issue severity: High
+
+A frame that the DMA queue refuses goes back to mac80211 with the
+control data still in its status area, where the link ID flag can read
+as set. Clear the status area of such a frame first. The test frame
+keeps its control data, because the next try shares it.
+
 Signed-off-by: Michael-CY Lee <michael-cy.lee@mediatek.com>
+Co-developed-by: Chad Monroe <chad@monroe.io>
+Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- tx.c | 5 +++++
- 1 file changed, 5 insertions(+)
+ dma.c  | 5 +++++
+ mt76.h | 1 +
+ tx.c   | 8 ++++++--
+ 3 files changed, 12 insertions(+), 2 deletions(-)
 
 --- a/tx.c
 +++ b/tx.c
@@ -22,3 +32,37 @@ Signed-off-by: Michael-CY Lee <michael-cy.lee@mediatek.com>
  		}
  
  		hw = mt76_tx_status_get_hw(dev, skb);
+@@ -91,8 +96,7 @@ EXPORT_SYMBOL_GPL(mt76_tx_status_unlock)
+ /* Keep status.rates, which overlays the control.rates that TX status
+  * handlers read, and status_driver_data, which holds struct mt76_tx_cb.
+  */
+-static void
+-mt76_tx_status_clear(struct sk_buff *skb)
++void mt76_tx_status_clear(struct sk_buff *skb)
+ {
+ 	struct ieee80211_tx_info *info = IEEE80211_SKB_CB(skb);
+ 	size_t start = offsetofend(typeof(info->status), rates);
+--- a/dma.c
++++ b/dma.c
+@@ -777,6 +777,11 @@ free:
+ 	mt76_put_txwi(dev, t);
+ 
+ free_skb:
++	/* mac80211 reads the status area of a frame that waits for a status;
++	 * the test frame shares its control data with the next try
++	 */
++	if (!mt76_is_testmode_skb(dev, tx_info.skb, &hw))
++		mt76_tx_status_clear(tx_info.skb);
+ 	status.skb = tx_info.skb;
+ 	hw = mt76_tx_status_get_hw(dev, tx_info.skb);
+ 	spin_lock_bh(&dev->rx_lock);
+--- a/mt76.h
++++ b/mt76.h
+@@ -1880,6 +1880,7 @@ void mt76_tx_status_unlock(struct mt76_d
+ 
+ int mt76_tx_status_skb_add(struct mt76_dev *dev, struct mt76_wcid *wcid,
+ 			   struct sk_buff *skb);
++void mt76_tx_status_clear(struct sk_buff *skb);
+ struct sk_buff *mt76_tx_status_skb_get(struct mt76_dev *dev,
+ 				       struct mt76_wcid *wcid, int pktid,
+ 				       struct sk_buff_head *list);

@@ -7,8 +7,8 @@ station: once when it deletes a key, once when the station loses its
 authorization and the driver can flush its queues, once for each TX
 aggregation session, once between the two parts of the removal and
 once when the tailroom count rises.
-These waits call synchronize_net(), which is expedited only under
-the RTNL. Since a05829a7222e ("cfg80211: avoid holding the RTNL when
+These waits call synchronize_net(), which is expedited under the
+RTNL. Since a05829a7222e ("cfg80211: avoid holding the RTNL when
 calling the driver") a station or key command holds the wiphy mutex
 instead, so each wait takes a full grace period, and no other
 nl80211 command of the wiphy runs in that time.
@@ -48,7 +48,7 @@ Expedite these waits, as synchronize_net() does under the RTNL.
  
 +/*
 + * For a wait under the wiphy mutex, which blocks every nl80211 command of
-+ * the wiphy. synchronize_net() is expedited only under the RTNL, and
++ * the wiphy. synchronize_net() is expedited under the RTNL, and
 + * cfg80211 does not hold the RTNL for a station or a key command.
 + */
 +static inline void ieee80211_synchronize_net_expedited(void)

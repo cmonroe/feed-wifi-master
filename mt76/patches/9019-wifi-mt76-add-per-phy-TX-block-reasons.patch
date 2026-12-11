@@ -52,7 +52,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  void mt76_release_buffered_frames(struct ieee80211_hw *hw,
 --- a/tx.c
 +++ b/tx.c
-@@ -642,7 +642,8 @@ mt76_txq_send_burst(struct mt76_phy *phy
+@@ -641,7 +641,8 @@ mt76_txq_send_burst(struct mt76_phy *phy
  		return idx;
  
  	do {
@@ -62,7 +62,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			break;
  
  		if (stop || mt76_txq_stopped(q))
-@@ -693,7 +694,8 @@ mt76_txq_schedule_list(struct mt76_phy *
+@@ -692,7 +693,8 @@ mt76_txq_schedule_list(struct mt76_phy *
  			continue;
  
  		phy = mt76_dev_phy(dev, wcid->phy_idx);
@@ -72,7 +72,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			continue;
  
  		q = phy->q_tx[qid];
-@@ -846,7 +848,8 @@ mt76_txq_schedule_pending_wcid(struct mt
+@@ -845,7 +847,8 @@ mt76_txq_schedule_pending_wcid(struct mt
  			qid = skb_get_queue_mapping(skb);
  
  		q = phy->q_tx[qid];
@@ -82,7 +82,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			ret = -1;
  			break;
  		}
-@@ -943,6 +946,62 @@ void mt76_txq_schedule_all(struct mt76_p
+@@ -942,6 +945,62 @@ void mt76_txq_schedule_all(struct mt76_p
  }
  EXPORT_SYMBOL_GPL(mt76_txq_schedule_all);
  

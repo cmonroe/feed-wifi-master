@@ -2,8 +2,9 @@ From: StanleyYP Wang <StanleyYP.Wang@mediatek.com>
 Date: Thu, 27 Jul 2023 10:27:04 +0800
 Subject: [PATCH] wifi: cfg80211: stop an overlapping background chain at CAC start
 
-When the main chain starts a CAC on a channel that the background
-chain covers, the background chain has nothing left to prepare there.
+When the main chain starts a CAC on a channel definition that holds
+the primary channel of the background chain, the background chain has
+nothing left to prepare there.
 
 cfg80211 now stops the background chain in that case, so that its
 owner can move it to another channel. This covers a chain in CAC and

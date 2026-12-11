@@ -68,10 +68,10 @@ Fixes: 0afd425b1b64 ("cfg80211: fix duplicated scan entries after channel switch
  		if (old) {
  			cfg80211_check_stuck_ecsa(rdev, known, old);
  			kfree_rcu((struct cfg80211_bss_ies *)old, rcu_head);
-@@ -3461,6 +3470,12 @@ void cfg80211_update_assoc_bss_entry(str
- 		cbss = bss_from_pub(cbss->pub.transmitted_bss);
+@@ -3474,6 +3483,12 @@ void cfg80211_update_assoc_bss_entry(str
  
  	cbss->pub.channel = chan;
+ 	cbss->radio_mask = radio_mask;
 +	/*
 +	 * Only a probe response on the new channel replaces the probe
 +	 * response data. An entry of the new channel that this one takes
@@ -80,11 +80,11 @@ Fixes: 0afd425b1b64 ("cfg80211: fix duplicated scan entries after channel switch
 +	cbss->proberesp_stale = !!rcu_access_pointer(cbss->pub.proberesp_ies);
  
  	list_for_each_entry(bss, &rdev->bss_list, list) {
- 		if (!cfg80211_bss_type_match(bss->pub.capability,
-@@ -3502,6 +3517,8 @@ void cfg80211_update_assoc_bss_entry(str
- 				 nontrans_list) {
+ 		if (bss == cbss)
+@@ -3511,6 +3526,8 @@ void cfg80211_update_assoc_bss_entry(str
  		bss = bss_from_pub(nontrans_bss);
  		bss->pub.channel = chan;
+ 		bss->radio_mask = radio_mask;
 +		bss->proberesp_stale =
 +			!!rcu_access_pointer(bss->pub.proberesp_ies);
  		cfg80211_rehash_bss(rdev, bss);

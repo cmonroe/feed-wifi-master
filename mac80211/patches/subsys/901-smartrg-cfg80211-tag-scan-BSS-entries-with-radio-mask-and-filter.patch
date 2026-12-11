@@ -11,14 +11,18 @@ the filter takes the radio mask of the interface, not the radios of its
 active links: a station MLD with fewer links than radios must see the
 entries of the other radios to add the missing links.
 
+an entry that follows its AP to a new channel takes the radio mask of
+that channel, so that the filter does not hide it after a switch to a
+channel of another radio.
+
 Signed-off-by: Chad Monroe <chad@monroe.io>
 Co-developed-by: Piotr Kubik <piotr.kubik@adtran.com>
 Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
 ---
  net/wireless/core.h    |    1 +
  net/wireless/nl80211.c |   13 +++++++++++++
- net/wireless/scan.c    |   18 ++++++++++++++++++
- 3 files changed, 32 insertions(+)
+ net/wireless/scan.c    |   25 +++++++++++++++++++++++++
+ 3 files changed, 39 insertions(+)
 
 --- a/net/wireless/core.h
 +++ b/net/wireless/core.h
@@ -76,27 +80,62 @@ Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
  	known->parent_tsf = new->parent_tsf;
  	known->pub.chains = new->pub.chains;
  	memcpy(known->pub.chain_signal, new->pub.chain_signal,
-@@ -2300,6 +2301,23 @@ cfg80211_inform_single_bss_data(struct w
+@@ -2267,6 +2268,25 @@ static bool cfg80211_6ghz_power_type_val
+ 	}
+ }
+ 
++static u32 cfg80211_bss_radio_mask(struct wiphy *wiphy,
++				   struct ieee80211_channel *channel)
++{
++	struct cfg80211_chan_def chandef = {};
++	u32 mask = 0;
++	int i;
++
++	if (!wiphy->n_radio)
++		return ~0U;
++
++	cfg80211_chandef_create(&chandef, channel, NL80211_CHAN_HT20);
++	for (i = 0; i < wiphy->n_radio; i++) {
++		if (cfg80211_radio_chandef_valid(&wiphy->radio[i], &chandef))
++			mask |= BIT(i);
++	}
++
++	return mask ? mask : BIT(wiphy->n_radio) - 1;
++}
++
+ /* Returned bss is reference counted and must be cleaned up appropriately. */
+ static struct cfg80211_bss *
+ cfg80211_inform_single_bss_data(struct wiphy *wiphy,
+@@ -2307,6 +2327,8 @@ cfg80211_inform_single_bss_data(struct w
  			NL80211_BSS_CANNOT_USE_6GHZ_PWR_MISMATCH;
  	}
  
-+	if (wiphy->n_radio) {
-+		struct cfg80211_chan_def chandef = {};
-+		u32 mask = 0;
-+		int i;
-+
-+		cfg80211_chandef_create(&chandef, channel, NL80211_CHAN_HT20);
-+		for (i = 0; i < wiphy->n_radio; i++) {
-+			if (cfg80211_radio_chandef_valid(&wiphy->radio[i],
-+							 &chandef))
-+				mask |= BIT(i);
-+		}
-+
-+		tmp.radio_mask = mask ? mask : BIT(wiphy->n_radio) - 1;
-+	} else {
-+		tmp.radio_mask = ~0U;
-+	}
++	tmp.radio_mask = cfg80211_bss_radio_mask(wiphy, channel);
 +
  	memcpy(tmp.pub.bssid, data->bssid, ETH_ALEN);
  	tmp.pub.channel = channel;
  	if (data->bss_source != BSS_SOURCE_STA_PROFILE)
+@@ -3435,6 +3457,7 @@ void cfg80211_update_assoc_bss_entry(str
+ 	struct cfg80211_internal_bss *bss;
+ 	struct cfg80211_bss *nontrans_bss;
+ 	struct cfg80211_bss *tmp;
++	u32 radio_mask = cfg80211_bss_radio_mask(wiphy, chan);
+ 
+ 	spin_lock_bh(&rdev->bss_lock);
+ 
+@@ -3450,6 +3473,7 @@ void cfg80211_update_assoc_bss_entry(str
+ 		cbss = bss_from_pub(cbss->pub.transmitted_bss);
+ 
+ 	cbss->pub.channel = chan;
++	cbss->radio_mask = radio_mask;
+ 
+ 	list_for_each_entry(bss, &rdev->bss_list, list) {
+ 		if (bss == cbss)
+@@ -3486,6 +3510,7 @@ void cfg80211_update_assoc_bss_entry(str
+ 				 nontrans_list) {
+ 		bss = bss_from_pub(nontrans_bss);
+ 		bss->pub.channel = chan;
++		bss->radio_mask = radio_mask;
+ 		cfg80211_rehash_bss(rdev, bss);
+ 	}
+ 
