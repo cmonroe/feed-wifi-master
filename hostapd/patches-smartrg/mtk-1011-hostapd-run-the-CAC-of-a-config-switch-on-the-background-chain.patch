@@ -1,0 +1,385 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Thu, 10 Dec 2026 10:00:00 -0800
+Subject: [PATCH] hostapd: run the CAC of a config switch on the background chain
+
+A config change to a DFS channel that needs a CAC switches the radio
+first and runs the CAC after the switch, so the BSSs send no frame
+for the length of the CAC. A radio with a free background chain can
+run that CAC off the operating channel while the BSSs keep serving.
+
+Such a switch hands the target to the chain, and the BSSs stay on
+their channel until the chain CAC ends. The end of that CAC moves
+them by CSA, once. Without a free chain, or for a target that needs
+no CAC, the switch runs as before. The check of a config switch
+waits for the chain CAC and the switch after it, and it restarts the
+radio if the move did not happen by then. The check acts only on a
+switch to the primary channel that the config names, because a
+switch to another channel comes from another request with its own
+recovery.
+A later config switch replaces the pending move. A config that names
+the running channel again ends a pending move of any origin, and its
+check, because the config decides at a reload. A switch request from
+ubus, from a station or from the ucode interface ends a pending move
+of any origin when a BSS takes it; a request that no BSS takes
+leaves the move and arms nothing. A radar on the chain block or an
+abort of the chain CAC by the kernel ends a pending config move: the
+BSSs stay, hostapd logs the reason, the chain starts again on
+another block, and the check does not restart the radio. A drop of
+the chain record also ends a config move, with a log line. The move
+after a start or after a chan_switch command keeps its own rules for
+a radar and an abort. A switch from a station, from ubus or from
+the control interface does not hand its target to the chain.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ openwrt/files/hostapd.uc |   59 +++++++++++++++++++++++++++++++++++++++--------
+ src/ap/dfs.c             |   38 ++++++++++++++++++++++++++++++
+ src/ap/dfs.h             |    1 +
+ src/ap/ubus.c            |    7 +++++
+ src/ap/ucode.c           |   54 +++++++++++++++++++++++++++++++++++++++++++
+ 5 files changed, 149 insertions(+), 10 deletions(-)
+
+--- a/openwrt/files/hostapd.uc
++++ b/openwrt/files/hostapd.uc
+@@ -1213,6 +1213,20 @@ function iface_channel_restarts(name, ra
+ 	return iface_channel_is_dfs(radio) && !(iface && iface.dfs_cac_after_csa());
+ }
+ 
++function freq_info_equal(running, wanted)
++{
++	if (!running || !wanted)
++		return false;
++
++	return running.frequency == wanted.frequency &&
++	       running.sec_channel == wanted.sec_channel &&
++	       (!wanted.sec_channel || running.center_seg0_idx == wanted.center_seg0_idx);
++}
++
++// The switch after the CAC of the background chain counts down within the
++// channel move time of 10 s
++const CHAIN_MOVE_MARGIN_MS = 12000;
++
+ function iface_csa_check(name)
+ {
+ 	if (hostapd.data.csa_timer)
+@@ -1220,7 +1234,17 @@ function iface_csa_check(name)
+ 
+ 	let config = hostapd.data.config[name];
+ 	let iface = hostapd.interfaces[name];
+-	if (!config || !iface || !iface.csa_in_progress())
++	if (!config || !iface)
++		return;
++
++	let move = iface.dfs_chain_move();
++	if (!iface.csa_in_progress() && !move)
++		return;
++
++	// A switch to another primary channel than the config names comes from
++	// another request, which has its own recovery. The center of a switch
++	// is no criterion: a 40 MHz config on 2.4 GHz names none.
++	if (!move && iface.freq_switching()?.frequency != config.radio.frequency)
+ 		return;
+ 
+ 	// A switch to a DFS channel ends with the CAC that runs after it
+@@ -1232,7 +1256,10 @@ function iface_csa_check(name)
+ 		return;
+ 	}
+ 
+-	hostapd.printf(`Config channel switch on phy ${name} did not complete, restarting`);
++	if (move)
++		hostapd.printf(`Background CAC for the config channel switch on phy ${name} did not end, restarting`);
++	else
++		hostapd.printf(`Config channel switch on phy ${name} did not complete, restarting`);
+ 	let phydev = phy_open(config.phy, config.radio_idx);
+ 	if (phydev)
+ 		iface_restart(phydev, config, config);
+@@ -1356,10 +1383,17 @@ function iface_channel_switch(name, conf
+ 		return false;
+ 
+ 	freq_info.csa_count = 10;
++	// A free background chain runs the CAC of a DFS target while the BSSs
++	// stay, so that they move once
++	freq_info.chain_cac = true;
+ 	if (!iface.switch_channel(freq_info))
+ 		return false;
+ 
+-	hostapd.printf(`Channel switch to ${radio.channel} on phy ${name}`);
++	let move = iface.dfs_chain_move();
++	if (move)
++		hostapd.printf(`Background CAC for the channel switch to ${radio.channel} on phy ${name}`);
++	else
++		hostapd.printf(`Channel switch to ${radio.channel} on phy ${name}`);
+ 
+ 	/*
+ 	 * Verify the switch actually completes; if the driver never finishes it,
+@@ -1369,7 +1403,8 @@ function iface_channel_switch(name, conf
+ 	hostapd.data.csa_timer ??= {};
+ 	csa_timer_cancel(name);
+ 
+-	let timeout = freq_info.csa_count * config_beacon_int(config) + 2000;
++	let timeout = move ? move.cac_left_ms + CHAIN_MOVE_MARGIN_MS :
++		      freq_info.csa_count * config_beacon_int(config) + 2000;
+ 	hostapd.data.csa_timer[name] = uloop.timer(timeout, () => iface_csa_check(name));
+ 
+ 	return true;
+@@ -1484,12 +1519,8 @@ function iface_runs_channel(name, config
+ 
+ 	let running = iface.csa_in_progress() ? iface.freq_switching() : iface.freq_running();
+ 	let wanted = iface_freq_info(iface, config, { frequency: config.radio.frequency });
+-	if (!running || !wanted)
+-		return false;
+ 
+-	return running.frequency == wanted.frequency &&
+-	       running.sec_channel == wanted.sec_channel &&
+-	       (!wanted.sec_channel || running.center_seg0_idx == wanted.center_seg0_idx);
++	return freq_info_equal(running, wanted);
+ }
+ 
+ const status_bss_color_re = /^he_bss_color=([0-9]+)$/;
+@@ -1561,8 +1592,16 @@ function iface_reload_config(name, phyde
+ 			return false;
+ 		break;
+ 	case "channel":
+-		if (iface_runs_channel(name, config))
++		// A move that waits for the background chain goes to a channel
++		// that the config no longer names
++		if (iface_runs_channel(name, config)) {
++			let iface = hostapd.interfaces[name];
++
++			if (iface.dfs_chain_move())
++				csa_timer_cancel(name);
++			iface.dfs_chain_move_cancel();
+ 			break;
++		}
+ 		// A BSS reload before a restart has no use. An AP that follows a
+ 		// station does not switch by itself.
+ 		if (!bss_same && iface_channel_restarts(name, config.radio) &&
+--- a/src/ap/ucode.c
++++ b/src/ap/ucode.c
+@@ -1001,6 +1001,7 @@ uc_hostapd_iface_switch_channel(uc_vm_t
+ 	struct hostapd_config *conf;
+ 	struct csa_settings csa = {};
+ 	uint64_t intval;
++	bool arm_pending, sent = false;
+ 	int i, ret = 0;
+ 
+ 	if (!iface || ucv_type(info) != UC_OBJECT)
+@@ -1065,6 +1066,12 @@ uc_hostapd_iface_switch_channel(uc_vm_t
+ 			csa.freq_params.center_freq1,
+ 			csa.freq_params.center_freq2);
+ 
++	/* the end of the chain CAC moves the BSSs */
++	arm_pending = iface->radar_background.update_after_csa;
++	if (ucv_is_truish(ucv_object_get(info, "chain_cac", NULL)) &&
++	    hostapd_dfs_csa_chain_cac(iface, &csa.freq_params))
++		return ucv_boolean_new(true);
++
+ 	/* mac80211 completes the switch only if every BSS of the radio
+ 	 * takes part */
+ 	for (i = 0; i < iface->num_bss && !ret; i++) {
+@@ -1076,8 +1083,16 @@ uc_hostapd_iface_switch_channel(uc_vm_t
+ 		    hapd->cs_freq_params.freq == csa.freq_params.freq)
+ 			continue;
+ 		ret = hostapd_switch_channel(hapd, &csa);
++		sent |= !ret;
+ 	}
+ 
++	/* No switch follows a request that no BSS takes, so no switch end
++	 * arms the chain. */
++	if (!sent)
++		iface->radar_background.update_after_csa = arm_pending;
++	else
++		hostapd_dfs_chain_move_cancel(iface);
++
+ 	/*
+ 	 * A caller repeats a switch that the kernel refused for some BSSes,
+ 	 * and a BSS that already switches refuses the repeated request. So
+@@ -1228,6 +1243,43 @@ uc_hostapd_iface_cac(uc_vm_t *vm, size_t
+ 	return hostapd_ucode_cac_get(iface);
+ }
+ 
++/* A move of the interface that waits for the end of the CAC on the
++ * background chain */
++static uc_value_t *
++uc_hostapd_iface_dfs_chain_move(uc_vm_t *vm, size_t nargs)
++{
++	struct hostapd_iface *iface = uc_fn_thisval("hostapd.iface");
++	uc_value_t *ret;
++	int left_ms;
++
++	if (!iface)
++		return NULL;
++
++	left_ms = hostapd_dfs_chain_move_left_ms(iface);
++	if (left_ms < 0)
++		return NULL;
++
++	ret = ucv_object_new(vm);
++	ucv_object_add(ret, "frequency",
++		       ucv_int64_new(iface->radar_background.freq));
++	ucv_object_add(ret, "cac_left_ms", ucv_int64_new(left_ms));
++
++	return ret;
++}
++
++static uc_value_t *
++uc_hostapd_iface_dfs_chain_move_cancel(uc_vm_t *vm, size_t nargs)
++{
++	struct hostapd_iface *iface = uc_fn_thisval("hostapd.iface");
++
++	if (!iface)
++		return NULL;
++
++	hostapd_dfs_chain_move_cancel(iface);
++
++	return ucv_boolean_new(true);
++}
++
+ static int
+ hostapd_ucode_bss_set_iface(struct hostapd_data *hapd, const char *ifname)
+ {
+@@ -1789,6 +1841,8 @@ int hostapd_ucode_init(struct hapd_inter
+ 		{ "freq_running", uc_hostapd_iface_freq_running },
+ 		{ "freq_switching", uc_hostapd_iface_freq_switching },
+ 		{ "cac", uc_hostapd_iface_cac },
++		{ "dfs_chain_move", uc_hostapd_iface_dfs_chain_move },
++		{ "dfs_chain_move_cancel", uc_hostapd_iface_dfs_chain_move_cancel },
+ 	};
+ 
+ 	interfaces = ifaces;
+--- a/src/ap/dfs.c
++++ b/src/ap/dfs.c
+@@ -1204,6 +1204,7 @@ int hostapd_handle_dfs(struct hostapd_if
+ 			return res;
+ 
+ 		iface->radar_background.temp_ch = 1;
++		iface->radar_background.config_move = 0;
+ 		return 1;
+ 	} else if (dfs_use_radar_background(iface)) {
+ 		hostapd_dfs_update_background_chain(iface);
+@@ -1580,12 +1581,40 @@ void hostapd_dfs_csa_finished(struct hos
+ }
+ 
+ 
++/* The chain no longer checks the block of a config switch, so the move
++ * cannot happen. */
++static void dfs_config_move_end(struct hostapd_iface *iface, const char *event,
++				bool ap_stays)
++{
++	if (!iface->radar_background.temp_ch ||
++	    !iface->radar_background.config_move)
++		return;
++
++	wpa_printf(MSG_INFO,
++		   "DFS: %s ends the move of the config switch%s",
++		   event, ap_stays ? ", the AP stays" : "");
++	iface->radar_background.temp_ch = 0;
++	iface->radar_background.config_move = 0;
++}
++
++
++/* A new switch request that a BSS takes, or a config that names the running
++ * channel, ends a pending move of any origin. */
++void hostapd_dfs_chain_move_cancel(struct hostapd_iface *iface)
++{
++	iface->radar_background.temp_ch = 0;
++	iface->radar_background.config_move = 0;
++}
++
++
+ void hostapd_dfs_chain_drop(struct hostapd_iface *iface)
+ {
++	dfs_config_move_end(iface, "the drop of the background chain", false);
+ 	iface->radar_background.watch_switch = 0;
+ 	iface->radar_background.channel = -1;
+ 	iface->radar_background.cac_started = 0;
+ 	iface->radar_background.temp_ch = 0;
++	iface->radar_background.config_move = 0;
+ 	iface->radar_background.owner = NULL;
+ }
+ 
+@@ -1893,6 +1922,7 @@ int hostapd_dfs_complete_cac(struct host
+ 				iface->radar_background.cac_started = 0;
+ 				if (iface->radar_background.channel == -1) {
+ 					iface->radar_background.temp_ch = 0;
++					iface->radar_background.config_move = 0;
+ 					hostapd_dfs_update_background_chain(iface);
+ 					return 0;
+ 				}
+@@ -1900,6 +1930,7 @@ int hostapd_dfs_complete_cac(struct host
+ 					return 0;
+ 
+ 				iface->radar_background.temp_ch = 0;
++				iface->radar_background.config_move = 0;
+ 				return hostapd_dfs_start_channel_switch_background(iface);
+ 			}
+ 
+@@ -1934,6 +1965,8 @@ int hostapd_dfs_complete_cac(struct host
+ 		 * leaves no chain on either side */
+ 		if (iface->radar_background.channel == -1 ||
+ 		    dfs_background_chandef_contains(iface, freq)) {
++			dfs_config_move_end(iface, "CAC abort on the background chain",
++					    true);
+ 			iface->radar_background.cac_started = 0;
+ 			/* a running switch arms the chain at its end */
+ 			if (hostapd_csa_in_progress(iface))
+@@ -2150,6 +2183,7 @@ hostapd_dfs_background_start_channel_swi
+ 		 * main chain.
+ 		 */
+ 		iface->radar_background.temp_ch = 1;
++		iface->radar_background.config_move = 0;
+ 		return -1;
+ 	}
+ 
+@@ -2612,6 +2646,10 @@ int hostapd_dfs_radar_detected(struct ho
+ 			   cf1, cf2, HOSTAPD_CHAN_DFS_UNAVAILABLE))
+ 		return 0;
+ 
++	if (chain && iface->radar_background.channel != -1 &&
++	    dfs_background_chandef_contains(iface, freq))
++		dfs_config_move_end(iface, "radar on the background chain", true);
++
+ 	if (iface->csa_cac) {
+ 		/* the kernel stopped the chain; move it once the switch ends */
+ 		if (chain && (iface->radar_background.channel == -1 ||
+--- a/src/ap/dfs.h
++++ b/src/ap/dfs.h
+@@ -71,5 +71,6 @@ int hostapd_dfs_chain_cac_start(struct h
+ int hostapd_dfs_csa_chain_cac(struct hostapd_iface *iface,
+ 			      const struct hostapd_freq_params *target);
+ int hostapd_dfs_chain_move_left_ms(struct hostapd_iface *iface);
++void hostapd_dfs_chain_move_cancel(struct hostapd_iface *iface);
+ 
+ #endif /* DFS_H */
+--- a/src/ap/ubus.c
++++ b/src/ap/ubus.c
+@@ -28,6 +28,7 @@
+ #include "taxonomy.h"
+ #include "airtime_policy.h"
+ #include "hw_features.h"
++#include "dfs.h"
+ #include "base64.h"
+ #include "robust_av.h"
+ #include "scs.h"
+@@ -2197,6 +2198,7 @@ hostapd_switch_chan(struct ubus_context
+ 	struct hostapd_channel_info info;
+ 	u8 seg0 = 0, seg1 = 0;
+ 	int ret = UBUS_STATUS_OK;
++	bool sent = false;
+ 	int i;
+ 
+ 	blobmsg_parse(csa_policy, __CSA_MAX, tb, blob_data(msg), blob_len(msg));
+@@ -2284,8 +2286,13 @@ hostapd_switch_chan(struct ubus_context
+ 
+ 		if (hostapd_switch_channel(bss, &css) != 0)
+ 			ret = UBUS_STATUS_NOT_SUPPORTED;
++		else
++			sent = true;
+ 	}
+ 
++	if (sent)
++		hostapd_dfs_chain_move_cancel(hapd->iface);
++
+ 	if (!ret || !tb[CSA_FORCE] || !blobmsg_get_bool(tb[CSA_FORCE]))
+ 		return ret;
+ 
