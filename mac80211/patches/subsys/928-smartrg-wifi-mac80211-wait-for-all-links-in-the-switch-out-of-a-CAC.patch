@@ -1,0 +1,160 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Thu, 10 Dec 2026 17:26:44 -0800
+Subject: [PATCH] wifi: mac80211: wait for all links in the switch out of a CAC
+
+A radar during the CAC that follows a channel switch leaves each link
+on the channel silent until user space switches it again. mac80211
+forces a count of 0 for that switch, so the switch finalizes inside
+the request. On a radio with more than one BSS, the request of the
+first BSS then finds the other BSSs on the old channel context
+without a reservation. The switch to the new context fails and
+mac80211 stops the link, and the same happens to each BSS that
+follows.
+
+Let the first link wait while each link on the old context that has
+no reservation is silent in the same way. The switch runs when the
+last of them requests it. A silent link that leaves the old context,
+for example when its AP stops, also runs the switch of the links that
+wait. The end of the CAC of a silent link ends the wait as before:
+that link serves the old channel, so the switch that waits fails.
+
+The wait holds the switches of the other radios of the wiphy, because
+mac80211 runs all pending switches as one. User space must therefore
+switch or stop each silent BSS of the radio.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+--- a/include/uapi/linux/nl80211.h
++++ b/include/uapi/linux/nl80211.h
+@@ -7880,8 +7880,11 @@ enum nl80211_feature_flags {
+  *	available, ends the CAC before %NL80211_CMD_CH_SWITCH_NOTIFY. Each BSS
+  *	runs its own CAC: the stop of one BSS does not end the CAC of another.
+  *	A radar on the channel, also one that another radio reports, aborts
+- *	the CAC and leaves the link silent until a new switch, which takes
+- *	place at once. The driver must not transmit on a link in the TX
++ *	the CAC and leaves the link silent until a new switch. The new switch
++ *	takes place at once, or, where other BSSs of the radio are silent on
++ *	the same channel after their own switch, when each of them has
++ *	requested its switch or has stopped. User space must switch or stop
++ *	each of them. The driver must not transmit on a link in the TX
+  *	blocked state of mac80211 (a CAC after a switch, or an MLD station link
+  *	that waits for the beacon after a switch that stops its TX), also where
+  *	it or its firmware chooses the link, and with frames of the firmware.
+--- a/net/mac80211/chan.c
++++ b/net/mac80211/chan.c
+@@ -1963,7 +1963,7 @@ err:
+ static int ieee80211_vif_use_reserved_switch(struct ieee80211_local *local)
+ {
+ 	struct ieee80211_chanctx *ctx, *ctx_tmp, *old_ctx;
+-	int err, n_assigned, n_reserved, n_ready;
++	int err, n_assigned, n_reserved, n_ready, n_csa_cac;
+ 	int n_ctx = 0, n_vifs_switch = 0, n_vifs_assign = 0, n_vifs_ctxless = 0;
+ 
+ 	lockdep_assert_wiphy(local->hw.wiphy);
+@@ -2000,6 +2000,7 @@ static int ieee80211_vif_use_reserved_sw
+ 		n_assigned = 0;
+ 		n_reserved = 0;
+ 		n_ready = 0;
++		n_csa_cac = 0;
+ 
+ 		for_each_chanctx_user_assigned(local, ctx->replace_ctx, &iter) {
+ 			n_assigned++;
+@@ -2009,6 +2010,9 @@ static int ieee80211_vif_use_reserved_sw
+ 				n_reserved++;
+ 				if (iter.link->reserved_ready)
+ 					n_ready++;
++			} else if (iter.link && !iter.link->reserved_chanctx &&
++				   iter.link->csa.cac) {
++				n_csa_cac++;
+ 			}
+ 		}
+ 
+@@ -2016,6 +2020,10 @@ static int ieee80211_vif_use_reserved_sw
+ 			if (n_ready != n_reserved)
+ 				return -EAGAIN;
+ 
++			/* a link that is silent after a switch requests its own */
++			if (n_assigned == n_reserved + n_csa_cac)
++				return -EAGAIN;
++
+ 			if (n_assigned == n_reserved + 1 &&
+ 			    ieee80211_nan_try_evacuate(&local->hw,
+ 						       &ctx->replace_ctx->conf))
+@@ -2232,6 +2240,37 @@ err:
+ 	return err;
+ }
+ 
++static bool ieee80211_chanctx_switch_waits(struct ieee80211_local *local,
++					   struct ieee80211_chanctx *ctx)
++{
++	struct ieee80211_chanctx_user_iter iter;
++
++	if (ctx->replace_state != IEEE80211_CHANCTX_WILL_BE_REPLACED)
++		return false;
++
++	for_each_chanctx_user_assigned(local, ctx, &iter) {
++		if (iter.link && iter.link->reserved_ready &&
++		    ieee80211_link_has_in_place_reservation(iter.link,
++							    ctx->replace_ctx))
++			return true;
++	}
++
++	return false;
++}
++
++void ieee80211_link_reserved_switch_retry(struct ieee80211_link_data *link)
++{
++	struct ieee80211_local *local = link->sdata->local;
++	struct ieee80211_chanctx *ctx;
++
++	lockdep_assert_wiphy(local->hw.wiphy);
++
++	ctx = ieee80211_link_get_chanctx(link);
++	if (ctx && !link->reserved_chanctx &&
++	    ieee80211_chanctx_switch_waits(local, ctx))
++		ieee80211_vif_use_reserved_switch(local);
++}
++
+ void __ieee80211_link_release_channel(struct ieee80211_link_data *link,
+ 				      bool skip_idle_recalc)
+ {
+@@ -2257,6 +2296,8 @@ void __ieee80211_link_release_channel(st
+ 			use_reserved_switch = true;
+ 
+ 		ieee80211_link_unreserve_chanctx(link);
++	} else if (ieee80211_chanctx_switch_waits(local, ctx)) {
++		use_reserved_switch = true;
+ 	}
+ 
+ 	ieee80211_assign_link_chanctx(link, NULL, false);
+@@ -2266,7 +2307,7 @@ void __ieee80211_link_release_channel(st
+ 
+ 	link->radar_required = false;
+ 
+-	/* Unreserving may ready an in-place reservation. */
++	/* Unreserving or leaving may ready an in-place reservation. */
+ 	if (use_reserved_switch)
+ 		ieee80211_vif_use_reserved_switch(local);
+ }
+--- a/net/mac80211/cfg.c
++++ b/net/mac80211/cfg.c
+@@ -5136,6 +5136,9 @@ void ieee80211_csa_cac_done(struct ieee8
+ 
+ 	if (ieee80211_csa_complete(link_data))
+ 		ieee80211_csa_stop_link(link_data);
++
++	/* a switch of another link no longer has this link to wait for */
++	ieee80211_link_reserved_switch_retry(link_data);
+ }
+ 
+ static void ieee80211_csa_finalize(struct ieee80211_link_data *link_data)
+--- a/net/mac80211/ieee80211_i.h
++++ b/net/mac80211/ieee80211_i.h
+@@ -3140,6 +3140,7 @@ int __must_check
+ ieee80211_link_change_chanreq(struct ieee80211_link_data *link,
+ 			      const struct ieee80211_chan_req *req,
+ 			      u64 *changed);
++void ieee80211_link_reserved_switch_retry(struct ieee80211_link_data *link);
+ void __ieee80211_link_release_channel(struct ieee80211_link_data *link,
+ 				      bool skip_idle_recalc);
+ void ieee80211_link_release_channel(struct ieee80211_link_data *link);
