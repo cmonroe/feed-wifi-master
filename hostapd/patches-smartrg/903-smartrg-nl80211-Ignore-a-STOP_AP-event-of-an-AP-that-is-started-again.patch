@@ -1,0 +1,96 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Thu, 10 Dec 2026 17:43:01 -0800
+Subject: [PATCH] nl80211: Ignore a STOP_AP event of an AP that is started again
+
+hostapd can start an AP again before it reads the STOP_AP event of an
+earlier stop of that AP, for example when it restarts the interface
+inside the handler of the STOP_AP event of another BSS. For a link of
+an AP MLD, the stale event removes the beacon of the running link.
+For a BSS that is not a link, the event sends no command, but hostapd
+clears the beacon state of the BSS that runs again, so later beacon
+updates skip that BSS.
+
+mac80211 releases the channel of an AP when it stops the AP, and
+cfg80211 sends the STOP_AP event only after that stop returned. So an
+AP that has a channel when hostapd handles the event was started
+again after the stop, and the event is ignored for it. A failed
+channel query, or an AP without a channel, keeps the event. A FullMAC
+driver, which runs the AP SME itself, keeps the event, because the
+channel that it reports does not follow the state of its AP.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ src/drivers/driver_nl80211.c       |    3 +--
+ src/drivers/driver_nl80211.h       |    1 +
+ src/drivers/driver_nl80211_event.c |   27 +++++++++++++++++++++++++++
+ 3 files changed, 29 insertions(+), 2 deletions(-)
+
+--- a/src/drivers/driver_nl80211.c
++++ b/src/drivers/driver_nl80211.c
+@@ -2159,8 +2159,7 @@ static int get_channel_info(struct nl_ms
+ }
+ 
+ 
+-static int nl80211_channel_info(void *priv, int link_id,
+-				struct wpa_channel_info *ci)
++int nl80211_channel_info(void *priv, int link_id, struct wpa_channel_info *ci)
+ {
+ 	struct i802_bss *bss = priv;
+ 	struct wpa_driver_nl80211_data *drv = bss->drv;
+--- a/src/drivers/driver_nl80211.h
++++ b/src/drivers/driver_nl80211.h
+@@ -409,6 +409,7 @@ s8 nl80211_get_link_id_by_freq(struct i8
+ int nl80211_remove_link(struct i802_bss *bss, int link_id);
+ void nl80211_update_active_links(struct i802_bss *bss, int link_id,
+ 				 bool set_active_links);
++int nl80211_channel_info(void *priv, int link_id, struct wpa_channel_info *ci);
+ int nl80211_has_ifidx(struct wpa_driver_nl80211_data *drv, int ifidx,
+ 		      int ifidx_reason);
+ 
+--- a/src/drivers/driver_nl80211_event.c
++++ b/src/drivers/driver_nl80211_event.c
+@@ -2650,6 +2650,27 @@ static void nl80211_tdls_oper_event(stru
+ }
+ 
+ 
++/* mac80211 releases the channel of an AP before it reports the stop, so an AP
++ * with a channel was started again after that stop. The channel that a FullMAC
++ * driver reports does not follow the state of its AP. */
++static bool nl80211_stop_ap_stale(struct i802_bss *bss, int link_id)
++{
++	struct wpa_channel_info ci;
++
++	if (bss->drv->device_ap_sme)
++		return false;
++
++	os_memset(&ci, 0, sizeof(ci));
++	if (nl80211_channel_info(bss, link_id, &ci) || !ci.frequency)
++		return false;
++
++	wpa_printf(MSG_DEBUG,
++		   "nl80211: Ignoring STOP_AP event of an AP that runs again on %u MHz (link %d)",
++		   ci.frequency, link_id);
++	return true;
++}
++
++
+ static void nl80211_stop_ap(struct i802_bss *bss, struct nlattr **tb)
+ {
+ 	struct i802_link *mld_link = NULL;
+@@ -2668,10 +2689,16 @@ static void nl80211_stop_ap(struct i802_
+ 		mld_link = nl80211_get_link(bss, link_id);
+ 		wpa_printf(MSG_DEBUG,
+ 			   "nl80211: STOP_AP event on link %d", link_id);
++
++		if (nl80211_stop_ap_stale(bss, link_id))
++			return;
++
+ 		ctx = mld_link->ctx;
+ 
+ 		/* Bring down the active link */
+ 		nl80211_update_active_links(bss, link_id, false);
++	} else if (nl80211_stop_ap_stale(bss, -1)) {
++		return;
+ 	}
+ 
+ 	wpa_supplicant_event(ctx, EVENT_INTERFACE_UNAVAILABLE, NULL);
