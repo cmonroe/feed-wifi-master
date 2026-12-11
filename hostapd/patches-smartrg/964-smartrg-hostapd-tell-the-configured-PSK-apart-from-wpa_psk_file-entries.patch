@@ -110,7 +110,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	err = hostapd_setup_wpa_psk(conf);
  	if (err < 0) {
-@@ -6088,9 +6114,11 @@ static int hostapd_ctrl_iface_dup_param(
+@@ -6079,9 +6105,11 @@ static int hostapd_ctrl_iface_dup_param(
  					struct hostapd_data *dst_hapd,
  					const char *param)
  {
@@ -122,7 +122,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	value = os_zalloc(HOSTAPD_CLI_DUP_VALUE_MAX_LEN);
  	if (!value) {
  		wpa_printf(MSG_ERROR,
-@@ -6127,9 +6155,9 @@ static int hostapd_ctrl_iface_dup_param(
+@@ -6118,9 +6146,9 @@ static int hostapd_ctrl_iface_dup_param(
  		os_snprintf(value, HOSTAPD_CLI_DUP_VALUE_MAX_LEN, "%s",
  			    src_hapd->conf->ssid.wpa_passphrase);
  	} else if (os_strcmp(param, "wpa_psk") == 0 &&
@@ -230,7 +230,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  void hostapd_config_clear_rxkhs(struct hostapd_bss_config *conf)
 --- a/src/ap/beacon.c
 +++ b/src/ap/beacon.c
-@@ -2994,9 +2994,11 @@ int ieee802_11_build_ap_params(struct ho
+@@ -3036,9 +3036,11 @@ int ieee802_11_build_ap_params(struct ho
  	if (wpa_key_mgmt_wpa_psk_no_sae(hapd->conf->wpa_key_mgmt) &&
  	    (hapd->iface->drv_flags2 &
  	     WPA_DRIVER_FLAGS2_4WAY_HANDSHAKE_AP_PSK)) {
@@ -247,7 +247,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			   pbkdf2_sha1(hapd->conf->ssid.wpa_passphrase,
 --- a/src/ap/ap_config.h
 +++ b/src/ap/ap_config.h
-@@ -1551,6 +1551,7 @@ void hostapd_config_free_radius_attr(str
+@@ -1565,6 +1565,7 @@ void hostapd_config_free_radius_attr(str
  void hostapd_config_free_eap_user(struct hostapd_eap_user *user);
  void hostapd_config_free_eap_users(struct hostapd_eap_user *user);
  void hostapd_config_clear_wpa_psk(struct hostapd_wpa_psk **p);
@@ -257,7 +257,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  void hostapd_config_free_bss(struct hostapd_bss_config *conf);
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
-@@ -142,8 +142,6 @@ void hostapd_reconfig_encryption(struct
+@@ -197,8 +197,6 @@ void hostapd_reconfig_encryption(struct
  
  static void hostapd_reload_bss(struct hostapd_data *hapd)
  {
@@ -266,7 +266,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (!hapd->started)
  		return;
  
-@@ -156,15 +154,6 @@ static void hostapd_reload_bss(struct ho
+@@ -211,15 +209,6 @@ static void hostapd_reload_bss(struct ho
  		radius_client_reconfig(hapd->radius, hapd->conf->radius);
  #endif /* CONFIG_NO_RADIUS */
  

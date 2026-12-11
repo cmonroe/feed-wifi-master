@@ -15,16 +15,18 @@ radar on the operating channel moves the AP onto the half at 80 MHz.
 Only the STARTED event rewrites the record, because the kernel passes
 on the CAC-COMPLETED event of another radio without its source. An
 event on the AP channel keeps the record, because that CAC is the CAC
-of the AP.
+of the AP. So does an event on the target of a running channel
+switch, because the AP keeps its old channel until the switch ends,
+also through the CAC that the driver runs on the target.
 
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- src/ap/dfs.c |   37 +++++++++++++++++++++++++++++++++++++
- 1 file changed, 37 insertions(+)
+ src/ap/dfs.c |   41 +++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 41 insertions(+)
 
 --- a/src/ap/dfs.c
 +++ b/src/ap/dfs.c
-@@ -1910,6 +1910,42 @@ int hostapd_is_dfs_required(struct hosta
+@@ -2065,6 +2065,46 @@ int hostapd_is_dfs_required(struct hosta
  }
  
  
@@ -32,7 +34,9 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 + * mt7996 with an iFEM runs a 160 MHz background request as one 80 MHz half
 + * and reports the CAC of that half. Only the STARTED event follows the
 + * request; a COMPLETED event can come from another radio. A CAC on the
-+ * AP channel is the CAC of the AP, also inside the block of the chain.
++ * AP channel is the CAC of the AP, also inside the block of the chain. So
++ * is a CAC on the target of a running switch, because the AP keeps its old
++ * channel until the switch ends.
 + */
 +static void dfs_chain_half_adopt(struct hostapd_iface *iface, int freq,
 +				 int chan_width, int cf1)
@@ -43,6 +47,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	if (!dfs_use_radar_background(iface) ||
 +	    iface->radar_background.channel == -1 ||
 +	    !iface->radar_background.cac_started || freq == iface->freq ||
++	    (hostapd_csa_in_progress(iface) &&
++	     freq == iface->bss[0]->cs_freq_params.freq) ||
 +	    iface->radar_background.chwidth != CONF_OPER_CHWIDTH_160MHZ ||
 +	    chan_width != CHAN_WIDTH_80 || abs(cf1 - center) != 40 ||
 +	    abs(freq - cf1) >= 40 ||
@@ -67,11 +73,11 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int hostapd_dfs_start_cac(struct hostapd_data *hapd, int freq,
  			  int ht_enabled, int chan_offset, int chan_width,
  			  int cf1, int cf2)
-@@ -1923,6 +1959,7 @@ int hostapd_dfs_start_cac(struct hostapd
+@@ -2079,6 +2119,7 @@ int hostapd_dfs_start_cac(struct hostapd
  		return 0;
  	}
  
 +	dfs_chain_half_adopt(iface, freq, chan_width, cf1);
  	if (hostapd_dfs_is_background_event(iface, freq)) {
  		iface->radar_background.cac_started = 1;
- 	} else {
+ 	} else if (iface->state == HAPD_IFACE_ENABLED &&

@@ -21,7 +21,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
-@@ -2377,6 +2377,7 @@ void hostapd_free_hapd_data(struct hosta
+@@ -2502,6 +2502,7 @@ void hostapd_free_hapd_data(struct hosta
  	hapd->p2p_probe_resp_ie = NULL;
  #endif /* CONFIG_P2P */
  
@@ -29,7 +29,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (!hapd->started) {
  		wpa_printf(MSG_ERROR, "%s: Interface %s wasn't started",
  			   __func__, hapd->conf ? hapd->conf->iface : "N/A");
-@@ -2398,7 +2399,6 @@ void hostapd_free_hapd_data(struct hosta
+@@ -2524,7 +2525,6 @@ void hostapd_free_hapd_data(struct hosta
  #endif /* CONFIG_IEEE80211BE */
  
  	wpa_printf(MSG_DEBUG, "%s(%s)", __func__, hapd->conf->iface);
@@ -39,7 +39,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	hostapd_deinit_wpa(hapd);
 --- a/src/ap/ucode.c
 +++ b/src/ap/ucode.c
-@@ -485,8 +485,7 @@ uc_hostapd_bss_delete(uc_vm_t *vm, size_
+@@ -511,8 +511,7 @@ uc_hostapd_bss_delete(uc_vm_t *vm, size_
  	if (hapd->conf->mld_ap && hapd->mld)
  		hostapd_mld_beacons_update(hapd);
  #endif /* CONFIG_IEEE80211BE */

@@ -15,12 +15,11 @@ bootup radar detection issues]") without its bandwidth fallback,
 which lowers the configured width.
 
 An event that matches no link frequency goes to every BSS in the
-5 GHz band. The BSSs of one interface share its DFS state, so a
-background chain event or a NOP end runs once per BSS. A repeated
-background CAC abort then counts as an abort of the main CAC and
-clears a channel switch in progress. Each link frequency now gets
-such an event once, so the links of an AP MLD on different radios
-still get one each. A handler can deinit the driver, so the delivery
+5 GHz band. The BSSs of one interface share its DFS state, but a
+background chain event or a NOP end runs once per BSS. hostapd then
+handles one background CAC abort several times. Each link frequency
+now gets such an event once, so the links of an AP MLD on different
+radios still get one each. A handler can deinit the driver, so the delivery
 stops when the driver or the BSS is gone.
 
 Co-developed-by: StanleyYP Wang <StanleyYP.Wang@mediatek.com>
@@ -73,7 +72,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			     u16 reason_code, const u8 *ie, size_t ielen);
 --- a/src/ap/dfs.c
 +++ b/src/ap/dfs.c
-@@ -936,11 +936,11 @@ int hostapd_handle_dfs(struct hostapd_if
+@@ -937,11 +937,11 @@ int hostapd_handle_dfs(struct hostapd_if
  				wpa_printf(MSG_INFO,
  					   "DFS channel_follow: followed channel unavailable, waiting instead of relocating");
  				hostapd_set_state(iface, HAPD_IFACE_DFS);
@@ -89,7 +88,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	} while (res);
 --- a/src/drivers/driver.h
 +++ b/src/drivers/driver.h
-@@ -5479,6 +5479,19 @@ struct wpa_driver_ops {
+@@ -5494,6 +5494,19 @@ struct wpa_driver_ops {
  	int (*start_dfs_cac)(void *priv, struct hostapd_freq_params *freq);
  
  	/**
@@ -111,7 +110,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	 * @link_id: Link ID of the specified link; -1 for non-MLD
 --- a/src/drivers/driver_nl80211.c
 +++ b/src/drivers/driver_nl80211.c
-@@ -12087,6 +12087,31 @@ static int nl80211_start_radar_detection
+@@ -12103,6 +12103,31 @@ static int nl80211_start_radar_detection
  	return -1;
  }
  
@@ -143,7 +142,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #ifdef CONFIG_TDLS
  
  static int nl80211_add_peer_capab(struct nl_msg *msg,
-@@ -18074,6 +18099,7 @@ const struct wpa_driver_ops wpa_driver_n
+@@ -18097,6 +18122,7 @@ const struct wpa_driver_ops wpa_driver_n
  	.poll_client = nl80211_poll_client,
  	.set_p2p_powersave = nl80211_set_p2p_powersave,
  	.start_dfs_cac = nl80211_start_radar_detection,
@@ -153,7 +152,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	.send_tdls_mgmt = nl80211_send_tdls_mgmt,
 --- a/src/drivers/driver_nl80211_event.c
 +++ b/src/drivers/driver_nl80211_event.c
-@@ -2754,9 +2754,39 @@ static void nl80211_process_radar_event(
+@@ -2782,9 +2782,39 @@ static void nl80211_process_radar_event(
  }
  
  
@@ -193,7 +192,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	union wpa_event_data data;
  	enum nl80211_radar_event event_type;
  	struct i802_bss *bss_iter;
-@@ -2832,7 +2862,8 @@ static void nl80211_radar_event(struct i
+@@ -2860,7 +2890,8 @@ static void nl80211_radar_event(struct i
  		 */
  		for_each_link_default(bss_iter->valid_links, i, 0) {
  			if (bss_iter->links[i].freq < 5180 ||
@@ -203,7 +202,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  				continue;
  
  			data.dfs_event.link_id = bss_iter->valid_links ?
-@@ -2849,6 +2880,12 @@ static void nl80211_radar_event(struct i
+@@ -2877,6 +2908,12 @@ static void nl80211_radar_event(struct i
  						    event_type);
  
  			hit = true;

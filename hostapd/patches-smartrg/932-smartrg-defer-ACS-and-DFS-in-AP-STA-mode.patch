@@ -136,7 +136,7 @@ Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
  	hostapd.remove_iface(phy);
  
  	let prev_bssid = {};
-@@ -1228,6 +1276,17 @@ function iface_start_failed(name)
+@@ -1236,6 +1284,17 @@ function iface_start_failed(name)
  	       !hostapd.data.apsta_stopped[name];
  }
  
@@ -154,7 +154,7 @@ Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
  // Whether the interface runs the channel `config` names already. A channel
  // switch hostapd makes by itself, after a radar, leaves the stored config on
  // the channel it left, so a config that names the channel it moved to is no
-@@ -1551,7 +1610,8 @@ function iface_reload_config(name, phyde
+@@ -1560,7 +1619,8 @@ function iface_reload_config(name, phyde
  		bsscfg.bssid = addr;
  	}
  
@@ -164,7 +164,7 @@ Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
  
  	// Step 7: fill in the gaps with new interfaces
  	for (let i = 0; i < length(config.bss); i++) {
-@@ -1711,6 +1771,7 @@ function iface_config_remove(name, old_c
+@@ -1721,6 +1781,7 @@ function iface_config_remove(name, old_c
  
  	delete hostapd.data.apsta_freq[name];
  	delete hostapd.data.apsta_stopped[name];
@@ -172,7 +172,7 @@ Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
  	hostapd.remove_iface(name);
  	return iface_remove(old_config);
  }
-@@ -2556,6 +2617,20 @@ let main_obj = {
+@@ -2566,6 +2627,20 @@ let main_obj = {
  				return 0;
  			}
  
@@ -193,7 +193,7 @@ Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
  			if (req.args.frequency)
  				hostapd.data.apsta_freq[phy] = req.args.frequency;
  			else if (req.args.no_link && hostapd.data.apsta_freq[phy]) {
-@@ -2566,39 +2641,52 @@ let main_obj = {
+@@ -2576,39 +2651,52 @@ let main_obj = {
  				 * happened to use last.
  				 */
  				delete hostapd.data.apsta_freq[phy];
@@ -287,7 +287,7 @@ Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
  		return HOSTAPD_CHAN_ACS;
 --- a/src/ap/dfs.c
 +++ b/src/ap/dfs.c
-@@ -871,6 +871,21 @@ int hostapd_handle_dfs(struct hostapd_if
+@@ -872,6 +872,21 @@ int hostapd_handle_dfs(struct hostapd_if
  		return 1;
  	}
  
@@ -311,7 +311,7 @@ Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
  	do {
 --- a/hostapd/config_file.c
 +++ b/hostapd/config_file.c
-@@ -3461,6 +3461,8 @@ static int hostapd_config_fill(struct ho
+@@ -3512,6 +3512,8 @@ static int hostapd_config_fill(struct ho
  		conf->acs_exclude_dfs = atoi(pos);
  	} else if (os_strcmp(buf, "op_class") == 0) {
  		conf->op_class = atoi(pos);
@@ -322,7 +322,7 @@ Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
  #ifndef CONFIG_ACS
 --- a/src/ap/ap_config.h
 +++ b/src/ap/ap_config.h
-@@ -1171,6 +1171,7 @@ struct hostapd_config {
+@@ -1185,6 +1185,7 @@ struct hostapd_config {
  	int enable_edmg;
  	u8 edmg_channel;
  	u8 acs;
@@ -332,7 +332,7 @@ Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
  	u8 acs_freq_list_present;
 --- a/src/ap/ucode.c
 +++ b/src/ap/ucode.c
-@@ -809,6 +809,7 @@ uc_hostapd_iface_start(uc_vm_t *vm, size
+@@ -835,6 +835,7 @@ uc_hostapd_iface_start(uc_vm_t *vm, size
  	conf = iface->conf;
  	for (i = 0; i < iface->num_bss; i++)
  		iface->bss[i]->conf->start_disabled = 0;

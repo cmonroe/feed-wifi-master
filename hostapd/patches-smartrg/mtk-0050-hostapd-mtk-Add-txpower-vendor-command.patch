@@ -42,7 +42,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/hostapd/config_file.c
 +++ b/hostapd/config_file.c
-@@ -5526,6 +5526,12 @@ static int hostapd_config_fill(struct ho
+@@ -5581,6 +5581,12 @@ static int hostapd_config_fill(struct ho
  			return 1;
  		}
  		conf->dfs_detect_mode = mode;
@@ -69,7 +69,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	conf->disable_mcs15_rx = true;
 --- a/src/ap/ap_config.h
 +++ b/src/ap/ap_config.h
-@@ -1422,6 +1422,8 @@ struct hostapd_config {
+@@ -1436,6 +1436,8 @@ struct hostapd_config {
  	s8 edcca_compensation;
  	int *edcca_threshold;
  	u8 dfs_detect_mode;
@@ -121,7 +121,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #include "scs.h"
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
-@@ -4950,6 +4950,10 @@ dfs_offload:
+@@ -5101,6 +5101,10 @@ dfs_offload:
  					   hapd->iconf->edcca_compensation);
  	hostapd_drv_configure_edcca_threshold(hapd,
  					      hapd->iconf->edcca_threshold);
@@ -180,7 +180,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	[MTK_VENDOR_ATTR_EDCCA_CTRL_MODE] = { .type = NLA_U8 },
 --- a/src/drivers/driver.h
 +++ b/src/drivers/driver.h
-@@ -6324,6 +6324,16 @@ struct wpa_driver_ops {
+@@ -6348,6 +6348,16 @@ struct wpa_driver_ops {
  	int (*configure_edcca_threshold)(void *priv, const int *threshold);
  	int (*get_edcca)(void *priv, const u8 mode, u8 *value);
  
@@ -214,7 +214,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static struct nl_sock * nl_create_handle(struct nl_cb *cb, const char *dbg)
  {
  	struct nl_sock *handle;
-@@ -18250,6 +18258,55 @@ static void nl80211_stop_peer_measuremen
+@@ -18273,6 +18281,55 @@ static void nl80211_stop_peer_measuremen
  #endif /* CONFIG_PR */
  
  
@@ -270,7 +270,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  const struct wpa_driver_ops wpa_driver_nl80211_ops = {
  	.name = "nl80211",
  	.desc = "Linux nl80211/cfg80211",
-@@ -18442,6 +18499,7 @@ const struct wpa_driver_ops wpa_driver_n
+@@ -18466,6 +18523,7 @@ const struct wpa_driver_ops wpa_driver_n
  	.configure_edcca_enable = nl80211_configure_edcca_enable,
  	.configure_edcca_threshold = nl80211_configure_edcca_threshold,
  	.get_edcca = nl80211_get_edcca,
@@ -290,7 +290,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
 --- a/src/drivers/driver_nl80211_capa.c
 +++ b/src/drivers/driver_nl80211_capa.c
-@@ -1609,6 +1609,9 @@ static int wiphy_info_handler(struct nl_
+@@ -1612,6 +1612,9 @@ static int wiphy_info_handler(struct nl_
  				case MTK_NL80211_VENDOR_SUBCMD_EDCCA_CTRL:
  					drv->mtk_edcca_vendor_cmd_avail = 1;
  					break;

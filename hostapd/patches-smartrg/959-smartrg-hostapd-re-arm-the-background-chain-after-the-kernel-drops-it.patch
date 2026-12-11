@@ -40,7 +40,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			hostapd_ucode_cac_start(iface);
 --- a/src/ap/dfs.c
 +++ b/src/ap/dfs.c
-@@ -1223,6 +1223,54 @@ hostapd_dfs_is_background_event(struct h
+@@ -1243,6 +1243,54 @@ hostapd_dfs_is_background_event(struct h
  }
  
  
@@ -95,7 +95,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static int
  hostapd_dfs_start_channel_switch_background(struct hostapd_iface *iface)
  {
-@@ -1353,6 +1401,21 @@ int hostapd_dfs_pre_cac_expired(struct h
+@@ -1379,6 +1427,21 @@ int hostapd_dfs_pre_cac_expired(struct h
  	set_dfs_state(iface, freq, ht_enabled, chan_offset, chan_width,
  		      cf1, cf2, HOSTAPD_CHAN_DFS_USABLE);
  
@@ -119,7 +119,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
 --- a/src/ap/hostapd.h
 +++ b/src/ap/hostapd.h
-@@ -840,6 +840,8 @@ struct hostapd_iface {
+@@ -849,6 +849,8 @@ struct hostapd_iface {
  		int freq;
  		int centr_freq_seg0_idx;
  		int centr_freq_seg1_idx;

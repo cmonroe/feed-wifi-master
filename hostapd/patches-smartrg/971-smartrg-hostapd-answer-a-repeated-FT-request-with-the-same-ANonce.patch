@@ -30,7 +30,7 @@ FT over the air and FT over the DS use the same function.
 
 --- a/src/ap/wpa_auth_ft.c
 +++ b/src/ap/wpa_auth_ft.c
-@@ -3685,10 +3685,14 @@ static int wpa_ft_process_auth_req(struc
+@@ -3713,10 +3713,14 @@ static int wpa_ft_process_auth_req(struc
  	size_t identity_len = 0, radius_cui_len = 0;
  	size_t pmk_r1_len, kdk_len, len;
  	int retval = WLAN_STATUS_UNSPECIFIED_FAILURE;
@@ -45,7 +45,7 @@ FT over the air and FT over the DS use the same function.
  	sm->pmk_r1_name_valid = 0;
  	conf = &sm->wpa_auth->conf;
  
-@@ -3811,6 +3815,9 @@ static int wpa_ft_process_auth_req(struc
+@@ -3839,6 +3843,9 @@ static int wpa_ft_process_auth_req(struc
  
  pmk_r1_derived:
  	wpa_hexdump_key(MSG_DEBUG, "FT: Selected PMK-R1", pmk_r1, pmk_r1_len);
@@ -55,7 +55,7 @@ FT over the air and FT over the DS use the same function.
  	sm->pmk_r1_name_valid = 1;
  	os_memcpy(sm->pmk_r1_name, pmk_r1_name, WPA_PMK_NAME_LEN);
  	os_memcpy(sm->pmk_r1, pmk_r1, pmk_r1_len);
-@@ -3835,12 +3842,6 @@ pmk_r1_derived:
+@@ -3863,12 +3870,6 @@ pmk_r1_derived:
  	else
  		sm->hash_alg = RSN_HASH_SHA256;
  
@@ -68,7 +68,7 @@ FT over the air and FT over the DS use the same function.
  	/* Now that we know the correct PMK-R1 length and as such, the length
  	 * of the MIC field, fetch the SNonce. */
  	if (pmk_r1_len == SHA512_MAC_LEN) {
-@@ -3853,7 +3854,7 @@ pmk_r1_derived:
+@@ -3881,7 +3882,7 @@ pmk_r1_derived:
  			goto out;
  		}
  
@@ -77,7 +77,7 @@ FT over the air and FT over the DS use the same function.
  	} else if (pmk_r1_len == SHA384_MAC_LEN) {
  		const struct rsn_ftie_sha384 *ftie;
  
-@@ -3864,7 +3865,7 @@ pmk_r1_derived:
+@@ -3892,7 +3893,7 @@ pmk_r1_derived:
  			goto out;
  		}
  
@@ -86,7 +86,7 @@ FT over the air and FT over the DS use the same function.
  	} else {
  		const struct rsn_ftie *ftie;
  
-@@ -3875,8 +3876,27 @@ pmk_r1_derived:
+@@ -3903,8 +3904,27 @@ pmk_r1_derived:
  			goto out;
  		}
  
@@ -115,7 +115,7 @@ FT over the air and FT over the DS use the same function.
  
  	wpa_hexdump(MSG_DEBUG, "FT: Received SNonce",
  		    sm->SNonce, WPA_NONCE_LEN);
-@@ -3908,7 +3928,10 @@ pmk_r1_derived:
+@@ -3936,7 +3956,10 @@ pmk_r1_derived:
  
  	sm->pairwise = pairwise;
  	sm->PTK_valid = true;
@@ -127,7 +127,7 @@ FT over the air and FT over the DS use the same function.
  #ifdef CONFIG_IEEE80211BE
  	/* The driver station of the address belongs to the association on
  	 * another link of the AP MLD: the PTK waits for the reassociation */
-@@ -3962,6 +3985,7 @@ pmk_r1_derived:
+@@ -3990,6 +4013,7 @@ pmk_r1_derived:
  
  	*resp_ies_len = pos - *resp_ies;
  
@@ -135,7 +135,7 @@ FT over the air and FT over the DS use the same function.
  	retval = WLAN_STATUS_SUCCESS;
  	goto out;
  fail:
-@@ -4317,6 +4341,7 @@ int wpa_ft_validate_reassoc(struct wpa_s
+@@ -4342,6 +4366,7 @@ int wpa_ft_validate_reassoc(struct wpa_s
  	}
  #endif /* CONFIG_OCV */
  

@@ -76,7 +76,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	settings.link_id = -1;
  #ifdef CONFIG_IEEE80211BE
  	/* Reject if EHT is disabled in channel switch settings but the
-@@ -4668,6 +4684,9 @@ static int hostapd_ctrl_iface_receive_pr
+@@ -4659,6 +4675,9 @@ static int hostapd_ctrl_iface_receive_pr
  	} else if (os_strcmp(buf, "RELOAD") == 0) {
  		if (hostapd_ctrl_iface_reload(hapd->iface))
  			reply_len = -1;
@@ -122,7 +122,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		if (iface->bss[0]->conf->logger_stdout_level > 0)
 --- a/src/ap/hostapd.h
 +++ b/src/ap/hostapd.h
-@@ -930,6 +930,44 @@ struct hostapd_iface {
+@@ -939,6 +939,44 @@ struct hostapd_iface {
  	int (*enable_iface_cb)(struct hostapd_iface *iface);
  	int (*disable_iface_cb)(struct hostapd_iface *iface);
  
@@ -575,7 +575,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	return HOSTAPD_CHAN_ACS;
 --- a/src/ap/dfs.c
 +++ b/src/ap/dfs.c
-@@ -18,6 +18,7 @@
+@@ -19,6 +19,7 @@
  #include "beacon.h"
  #include "ap_drv_ops.h"
  #include "drivers/driver.h"
@@ -583,7 +583,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #include "dfs.h"
  #include "crypto/crypto.h"
  
-@@ -1187,6 +1188,10 @@ hostapd_dfs_start_channel_switch_backgro
+@@ -1207,6 +1208,10 @@ hostapd_dfs_start_channel_switch_backgro
  {
  	u8 current_vht_oper_chwidth = hostapd_get_oper_chwidth(iface->conf);
  
@@ -594,7 +594,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	iface->conf->channel = iface->radar_background.channel;
  	iface->freq = iface->radar_background.freq;
  	iface->conf->secondary_channel =
-@@ -1471,6 +1476,10 @@ static int hostapd_dfs_start_channel_swi
+@@ -1497,6 +1502,10 @@ static int hostapd_dfs_start_channel_swi
  	if (hostapd_csa_in_progress(iface))
  		return 0;
  
@@ -644,7 +644,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #endif /* HW_FEATURES_H */
 --- a/src/ap/ubus.c
 +++ b/src/ap/ubus.c
-@@ -1372,6 +1372,11 @@ hostapd_switch_chan(struct ubus_context
+@@ -1436,6 +1436,11 @@ hostapd_switch_chan(struct ubus_context
  	if (!tb[CSA_FREQ])
  		return UBUS_STATUS_INVALID_ARGUMENT;
  
@@ -658,7 +658,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		if (iconf->secondary_channel)
 --- a/src/ap/ucode.c
 +++ b/src/ap/ucode.c
-@@ -784,6 +784,9 @@ uc_hostapd_iface_stop(uc_vm_t *vm, size_
+@@ -810,6 +810,9 @@ uc_hostapd_iface_stop(uc_vm_t *vm, size_
  	for (i = 0; i < iface->num_bss; i++)
  		hostapd_bss_stop_ap(iface->bss[i]);
  
@@ -668,7 +668,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	return NULL;
  }
  
-@@ -912,6 +915,11 @@ uc_hostapd_iface_switch_channel(uc_vm_t
+@@ -938,6 +941,11 @@ uc_hostapd_iface_switch_channel(uc_vm_t
  	if (!iface || ucv_type(info) != UC_OBJECT)
  		return NULL;
  
@@ -682,7 +682,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		csa.cs_count = intval;
 --- a/src/ap/drv_callbacks.c
 +++ b/src/ap/drv_callbacks.c
-@@ -2433,8 +2433,8 @@ static void hostapd_event_get_survey_mld
+@@ -2443,8 +2443,8 @@ static void hostapd_event_get_survey_mld
  		struct hostapd_iface *h = interfaces->iface[i];
  
  		if (!h || h == hapd->iface || !h->num_bss ||
@@ -693,7 +693,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			continue;
  
  		hostapd_survey_list_add(h, survey_results, true);
-@@ -2768,6 +2768,8 @@ static void hostapd_iface_disable(struct
+@@ -2773,6 +2773,8 @@ static void hostapd_iface_disable(struct
  	wpa_msg(hapd->msg_ctx, MSG_INFO, INTERFACE_DISABLED);
  	hapd->disabled = 1;
  	hostapd_owe_update_trans(hapd->iface);
@@ -704,7 +704,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
-@@ -2640,6 +2640,8 @@ void hostapd_cleanup_iface_partial(struc
+@@ -2770,6 +2770,8 @@ void hostapd_cleanup_iface_partial(struc
  	hostapd_bss_color_wait_end(iface);
  	hostapd_bss_colors_in_use_clear(iface);
  #endif /* NEED_AP_MLME && CONFIG_IEEE80211AX */

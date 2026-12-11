@@ -64,7 +64,7 @@ taken would log at each answer.
  }
  
  function iface_supplicant_start(phydev)
-@@ -2510,7 +2529,7 @@ function mld_radio_mask(radios)
+@@ -2566,7 +2585,7 @@ function mld_radio_mask(radios)
  	return radio_mask;
  }
  
@@ -73,7 +73,7 @@ taken would log at each answer.
  {
  	let ret = phydev.macaddr_get(ubus, "hostapd", name, {
  		group: "mld",
-@@ -2523,18 +2542,20 @@ function mld_macaddr_get(phydev, name, c
+@@ -2579,18 +2598,20 @@ function mld_macaddr_get(phydev, name, c
  		return ret.macaddr;
  
  	let addr = ret.transport ? (config.macaddr ?? prev) : null;
@@ -97,7 +97,7 @@ taken would log at each answer.
  	wdev_remove(name);
  	let phydev = phy_list[config.phy];
  	if (!phydev) {
-@@ -2545,7 +2566,7 @@ function mld_add_bss(name, data, phy_lis
+@@ -2601,7 +2622,7 @@ function mld_add_bss(name, data, phy_lis
  		phy_list[config.phy] = phydev;
  	}
  
@@ -106,7 +106,7 @@ taken would log at each answer.
  	if (!data.macaddr)
  		return;
  
-@@ -2620,6 +2641,40 @@ function mld_reload_interface(name, now)
+@@ -2676,6 +2697,40 @@ function mld_reload_interface(name, now)
  				  mld_reload_apply);
  }
  
@@ -147,7 +147,7 @@ taken would log at each answer.
  function mld_prev_set(new_mld, prev_mld)
  {
  	let news = {};
-@@ -2759,8 +2814,12 @@ function mld_set_config(config, recreate
+@@ -2815,8 +2870,12 @@ function mld_set_config(config, recreate
  		if (!data.ifname)
  			mld_add_bss(name, data, phy_list, prev_mld[data.prev_name ?? name]);
  

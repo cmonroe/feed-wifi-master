@@ -2,20 +2,26 @@ From: Koral Ilgun <koral.ilgun@adtran.com>
 Date: Fri, 04 Dec 2026 18:57:03 -0800
 Subject: [PATCH] hostapd: hold a config update during a channel switch on the wiphy
 
-mac80211 brings up no interface while an interface of the wiphy is in
-a channel switch. A BSS reload during the switch of its own radio
-also ends the part of that BSS in the switch. On a wiphy with several
-radios, netifd sends the configs of one commit close together. So a
-channel change on one radio and a new BSS on another radio make the
-BSS add fail, and hostapd restarts the second radio.
+mac80211 brings up no interface while an interface of the wiphy counts
+down to a channel switch. A switch to a DFS channel ends with a CAC,
+and mac80211 lifts that block before the CAC starts. A BSS reload
+during the switch of its own radio, or during that CAC, ends the part
+of that BSS in the switch. On a wiphy with several radios, netifd
+sends the configs of one commit close together. So a channel change
+on one radio and a new BSS on another radio make the BSS add fail,
+and hostapd restarts the second radio.
 
 Hold a config with a BSS from config_set or reload while an AP of the
-wiphy is in a channel switch. The config waits when its radio has an
-interface or a link of an AP MLD. The hold ends with the switch, at
-most after the time that a setup waits for a busy phy. A config that
-adds no BSS waits too, so the check needs no comparison of BSS lists.
-The held configs of a wiphy apply in the order of the latest call for
-each radio. A config that arrives while one is held waits behind it.
+wiphy counts down to a channel switch, and while its own radio runs
+the CAC after a switch. A setup of another radio waits for the
+countdown only. The config waits when its radio has an interface or a
+link of an AP MLD. The hold ends with the switch. Its limit is the
+time that a setup waits for a busy phy, plus the time that the CAC of
+its own radio has left. A config that adds no BSS waits too, so the
+check needs no comparison of BSS lists. The held configs of a wiphy
+apply in the order of the latest call for each radio, but the configs
+of the other radios pass a config that waits for the CAC of its own
+radio. A config that arrives while one is held waits behind it.
 The reload of a radio for a new AP MLD and the return of an expired
 link wait in the same way. A link that expires during a hold leaves
 the held config. The removal of a radio, a reset, the shutdown and
@@ -40,12 +46,12 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  hostapd.data.file_fields = {
  	vlan_file: true,
-@@ -397,8 +399,12 @@ function iface_supplicant_start(phydev)
+@@ -397,22 +399,29 @@ function iface_supplicant_start(phydev)
  const PHY_WAIT_MS = 100;
  const PHY_WAIT_MAX = 300;
  
 +// A scan on one radio must not hide a channel switch on a later radio,
-+// because iface_config_hold() waits for a channel switch only.
++// because iface_config_hold() waits for the countdown of a switch only.
  function phy_busy(phy, self)
  {
 +	let busy;
@@ -53,7 +59,14 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	for (let name, config in hostapd.data.config) {
  		let iface = hostapd.interfaces[name];
  		if (name == self || config.phy != phy || !iface)
-@@ -409,10 +415,10 @@ function phy_busy(phy, self)
+ 			continue;
+ 
+-		if (iface.csa_in_progress())
++		// mac80211 clears the switch state that refuses an interface up
++		// before it starts the CAC after a switch, so that CAC holds
++		// back no other radio
++		if (iface.csa_in_progress() && !iface.cac())
+ 			return "channel switch";
  
  		let state = iface.state();
  		if (state == "ACS" || state == "HT_SCAN")
@@ -66,7 +79,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
  
  // The radios of a multi-radio wiphy share its limits: mac80211 brings up no
-@@ -1810,15 +1816,48 @@ function iface_config_remove(name, old_c
+@@ -1830,15 +1839,48 @@ function iface_config_remove(name, old_c
  	return iface_remove(old_config);
  }
  
@@ -115,7 +128,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	let idx = index(map(config.bss, (b) => b.ifname), name);
  	if (idx < 0)
  		return;
-@@ -1831,9 +1870,13 @@ function mld_link_bss_remove(phy, name,
+@@ -1851,9 +1893,13 @@ function mld_link_bss_remove(phy, name,
  	if (mld_data)
  		push(mld_data.removed_radios ??= [], config.radio_idx);
  
@@ -131,7 +144,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		delete hostapd.data.config[phy];
  		iface_macaddr_prune(phy, null);
  		iface_config_remove(phy, config);
-@@ -2057,6 +2100,141 @@ function iface_set_config(name, config)
+@@ -2077,6 +2123,166 @@ function iface_set_config(name, config)
  	return ret;
  }
  
@@ -165,12 +178,27 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +		hostapd.printf(`The held config of phy ${name} failed`);
 +}
 +
++// The time in ms that the CAC after a channel switch of the radio has left,
++// or null outside that CAC
++function iface_csa_cac_left(name)
++{
++	let iface = hostapd.interfaces[name];
++	let cac = iface?.csa_in_progress() ? iface.cac() : null;
++
++	if (!cac)
++		return null;
++
++	return max(cac.cac_seconds - cac.cac_elapsed, 0) * 1000;
++}
++
++// A config for a radio in the CAC after its channel switch waits for that
++// radio only, so the configs of the other radios pass it
 +function config_hold_next(phy)
 +{
 +	let next;
 +
 +	for (let name, hold in hostapd.data.config_hold) {
-+		if (hold.phy != phy)
++		if (hold.phy != phy || iface_csa_cac_left(name) != null)
 +			continue;
 +		if (!next || hold.seq < hostapd.data.config_hold[next].seq)
 +			next = name;
@@ -181,7 +209,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +
 +// The held configs of a wiphy apply in the order of their calls, as without
 +// a hold, and an apply can start the next channel switch. `last` is a config
-+// at the limit of its wait: it and the older ones do not wait for the switch.
++// at the limit of its wait: it and the older ones do not wait for the
++// countdown of a switch.
 +function config_hold_flush(phy, last)
 +{
 +	while (true) {
@@ -208,32 +237,41 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +		return;
 +
 +	// Each tick that leaves the config waiting counts, also one that
-+	// applied an older config
-+	if (++hold.phy_wait >= PHY_WAIT_MAX) {
++	// applied an older config. The CAC after a switch of the radio adds
++	// the time that it has left, not the wait for its end event, which
++	// can get lost.
++	if (iface_csa_cac_left(name)) {
++		hold.phy_wait = 0;
++	} else if (++hold.phy_wait >= PHY_WAIT_MAX) {
 +		hostapd.printf(`The channel switch on phy ${hold.phy} did not end, reloading ${name} anyway`);
 +		config_hold_flush(hold.phy, hold);
++		if (hostapd.data.config_hold[name] === hold)
++			config_hold_apply(name);
 +	}
 +
 +	if (hostapd.data.config_hold[name] === hold)
 +		hold.timer.set(PHY_WAIT_MS);
 +}
 +
-+// mac80211 brings up no interface while a radio of the wiphy switches its
-+// channel, and a BSS reload during the switch of its own radio ends the part
-+// of the BSS in it. So the work for a config (`apply`) waits for the end of
-+// the switch when the radio runs or the config needs the netdev of an MLD,
-+// and a later call for the radio replaces it. Such a config also waits behind
-+// the held configs of its wiphy, so that a timer applies all of them in the
-+// order of their calls. The removal of a radio does not wait, because netifd
-+// continues as if the radio is gone. The timer finds its record by name, so
-+// that the two do not refer to each other.
++// mac80211 brings up no interface while a radio of the wiphy counts down to
++// its channel switch. A BSS reload during the switch of its own radio, or
++// during the CAC that follows a switch to a DFS channel, ends the part of the
++// BSS in it. So the work for a config (`apply`) waits for the countdown on
++// the wiphy and for the CAC of its own radio, when the radio runs or the
++// config needs the netdev of an MLD. A later call for the radio replaces it.
++// Such a config also waits behind the held configs of its wiphy that wait for
++// no CAC, so that a timer applies them in the order of their calls. The
++// removal of a radio does not wait, because netifd continues as if the radio
++// is gone. The timer finds its record by name, so that the two do not refer
++// to each other.
 +function iface_config_hold(name, config, apply, notify)
 +{
 +	let hold = hostapd.data.config_hold[name];
 +	let wait = length(config?.bss) &&
 +		   (hostapd.interfaces?.[name] ||
 +		    length(filter(config.bss, (bss) => bss.mld_ap)));
-+	let csa = wait && phy_busy(config.phy) == "channel switch";
++	let csa = wait && (phy_busy(config.phy) == "channel switch" ||
++			   iface_csa_cac_left(name) != null);
 +
 +	// reload keeps the notification that a held config_set owes
 +	notify ??= hold?.notify;
@@ -273,7 +311,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  function config_add_bss(config, name)
  {
  	let bss = {
-@@ -2305,16 +2483,37 @@ function mld_config_matches(data, config
+@@ -2325,16 +2531,37 @@ function mld_config_matches(data, config
  	return !!data.default_macaddr;
  }
  
@@ -291,11 +329,11 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	config = { ...config };
 -	config.bss = config.orig_bss;
 +	config.bss = config.orig_bss ?? config.bss;
-+
-+	return iface_set_config(name, config);
-+}
  
 -	iface_set_config(name, config);
++	return iface_set_config(name, config);
++}
++
 +// The reload for an MLD that goes away runs at once (`now`), because the
 +// caller removes the netdev of the MLD next. Each other reload waits for a
 +// channel switch on the wiphy, and reads the config of the radio at its
@@ -315,7 +353,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
  
  function mld_prev_set(new_mld, prev_mld)
-@@ -2438,7 +2637,7 @@ function mld_set_config(config, recreate
+@@ -2458,7 +2685,7 @@ function mld_set_config(config, recreate
  	}
  
  	for (let name in reload_iface)
@@ -324,7 +362,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	for (let name, data in prev_mld) {
  		if (data.ifname)
-@@ -2502,6 +2701,15 @@ function mld_links_return(name, config)
+@@ -2522,6 +2749,15 @@ function mld_links_return(name, config)
  		mld_reload_interface(iface);
  }
  
@@ -340,7 +378,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  function dpp_find_bss(ifname)
  {
  	for (let phy, bss_list in hostapd.bss) {
-@@ -2618,15 +2826,16 @@ let main_obj = {
+@@ -2638,15 +2874,16 @@ let main_obj = {
  		},
  		call: function(req) {
  			let name = phy_name(req.args.phy, req.args.radio);
@@ -362,7 +400,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			}
  
  			return 0;
-@@ -2798,6 +3007,7 @@ let main_obj = {
+@@ -2818,6 +3055,7 @@ let main_obj = {
  		args: {
  		},
  		call: function(req) {
@@ -370,7 +408,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			for (let name in hostapd.data.config)
  				iface_set_config(name);
  			mld_set_config({});
-@@ -2837,14 +3047,11 @@ let main_obj = {
+@@ -2857,14 +3095,11 @@ let main_obj = {
  				config.device = device;
  
  			hostapd.printf(`Set new config for phy ${name}: ${file}`);
@@ -387,7 +425,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			return {
  				pid: hostapd.getpid()
  			};
-@@ -2875,6 +3082,7 @@ let main_obj = {
+@@ -2895,6 +3130,7 @@ let main_obj = {
  			if (!req.args.iface)
  				return libubus.STATUS_INVALID_ARGUMENT;
  
@@ -395,7 +433,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			hostapd.remove_iface(req.args.iface);
  			return 0;
  		}
-@@ -3050,6 +3258,8 @@ function bss_event(type, name, data) {
+@@ -3070,6 +3306,8 @@ function bss_event(type, name, data) {
  
  return {
  	shutdown: function() {

@@ -30,7 +30,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/hostapd/ctrl_iface.c
 +++ b/hostapd/ctrl_iface.c
-@@ -4652,6 +4652,93 @@ hostapd_ctrl_iface_set_dfs_detect_mode(s
+@@ -4643,6 +4643,93 @@ hostapd_ctrl_iface_set_dfs_detect_mode(s
  }
  
  
@@ -124,7 +124,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static int hostapd_ctrl_iface_receive_process(struct hostapd_data *hapd,
  					      char *buf, char *reply,
  					      int reply_size,
-@@ -5328,6 +5415,8 @@ static int hostapd_ctrl_iface_receive_pr
+@@ -5319,6 +5406,8 @@ static int hostapd_ctrl_iface_receive_pr
  	} else if (os_strncmp(buf, "DFS_DETECT_MODE ", 16) == 0) {
  		reply_len = hostapd_ctrl_iface_set_dfs_detect_mode(hapd, buf + 16,
  								   reply, reply_size);
@@ -135,7 +135,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		reply_len = 16;
 --- a/src/ap/dfs.c
 +++ b/src/ap/dfs.c
-@@ -22,13 +22,6 @@
+@@ -23,13 +23,6 @@
  #include "dfs.h"
  #include "crypto/crypto.h"
  
@@ -149,7 +149,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static struct hostapd_channel_data *
  dfs_downgrade_bandwidth(struct hostapd_iface *iface, int *secondary_channel,
  			u8 *oper_centr_freq_seg0_idx,
-@@ -36,7 +29,7 @@ dfs_downgrade_bandwidth(struct hostapd_i
+@@ -37,7 +30,7 @@ dfs_downgrade_bandwidth(struct hostapd_i
  			enum dfs_channel_type *channel_type);
  
  
@@ -158,7 +158,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  {
  	return (iface->drv_flags2 & WPA_DRIVER_FLAGS2_RADAR_BACKGROUND) &&
  		iface->conf->enable_background_radar;
-@@ -241,9 +234,9 @@ static int is_in_chanlist(struct hostapd
+@@ -242,9 +235,9 @@ static int is_in_chanlist(struct hostapd
   *  - hapd->vht/he_oper_centr_freq_seg0_idx
   *  - hapd->vht/he_oper_centr_freq_seg1_idx
   */
@@ -171,7 +171,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  {
  	struct hostapd_hw_modes *mode;
  	struct hostapd_channel_data *chan;
-@@ -310,12 +303,12 @@ static int dfs_find_channel(struct hosta
+@@ -311,12 +304,12 @@ static int dfs_find_channel(struct hosta
  }
  
  
@@ -205,10 +205,10 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int hostapd_handle_dfs(struct hostapd_iface *iface);
  void hostapd_dfs_chain_drop(struct hostapd_iface *iface);
  
-@@ -37,5 +43,15 @@ int hostapd_dfs_start_cac(struct hostapd
- int hostapd_handle_dfs_offload(struct hostapd_iface *iface);
- int hostapd_is_dfs_overlap(struct hostapd_iface *iface, enum chan_width width,
- 			   int center_freq);
+@@ -41,5 +47,15 @@ int hostapd_dfs_csa_cac_ms(struct hostap
+ 			   const struct hostapd_freq_params *freq);
+ int hostapd_dfs_csa_cac_left_ms(struct hostapd_iface *iface,
+ 				const struct hostapd_freq_params *freq);
 +bool dfs_use_radar_background(struct hostapd_iface *iface);
 +int dfs_find_channel(struct hostapd_iface *iface,
 +		     struct hostapd_channel_data **ret_chan,

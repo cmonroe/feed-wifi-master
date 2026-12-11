@@ -12,12 +12,12 @@ Reload the BSS list first and start the channel switch after it. No
 BSS then stops during the switch. Each new BSS is up before the
 switch starts, because mac80211 brings up no interface while a switch
 runs. A radio whose AP follows a station keeps the channel of the
-station, as for a change of the channel alone. A DFS target and a
-change to an automatic channel still restart the radio, because the
-first needs a CAC and the second an ACS. No BSS reload comes before
-that restart. Each other refused switch restarts the radio after the
-BSS reload. A radio with a link of an AP MLD takes the same path,
-also when its link BSS changes.
+station, as for a change of the channel alone. A change to an
+automatic channel still restarts the radio, because it needs an ACS.
+So does a DFS target, unless the driver runs the CAC after a switch.
+No BSS reload comes before that restart. Each other refused switch
+restarts the radio after the BSS reload. A radio with a link of an
+AP MLD takes the same path, also when its link BSS changes.
 
 Signed-off-by: Koral Ilgun <koral.ilgun@adtran.com>
 Co-developed-by: Chad Monroe <chad@monroe.io>
@@ -25,7 +25,26 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
 --- a/openwrt/files/hostapd.uc
 +++ b/openwrt/files/hostapd.uc
-@@ -1386,6 +1386,7 @@ function iface_reload_config(name, phyde
+@@ -1131,6 +1131,18 @@ function iface_channel_is_dfs(radio)
+ 	                (freq >= 5490 && freq <= 5730));
+ }
+ 
++// An automatic channel needs an ACS, and a DFS target a CAC that only some
++// drivers run after a switch
++function iface_channel_restarts(name, radio)
++{
++	let iface = hostapd.interfaces[name];
++
++	if (!radio.frequency)
++		return true;
++
++	return iface_channel_is_dfs(radio) && !(iface && iface.dfs_cac_after_csa());
++}
++
+ function iface_csa_check(name)
+ {
+ 	if (hostapd.data.csa_timer)
+@@ -1394,6 +1406,7 @@ function iface_reload_config(name, phyde
  
  	let prev_macaddr_bss = bss_list_prev_macaddr(config.bss, old_config.bss);
  	let bss_same = is_equal(old_config.bss, prev_macaddr_bss);
@@ -33,15 +52,13 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	switch (radio_reload_class(old_config.radio, config.radio)) {
  	case "restart":
-@@ -1397,9 +1398,19 @@ function iface_reload_config(name, phyde
+@@ -1405,9 +1418,17 @@ function iface_reload_config(name, phyde
  	case "channel":
  		if (iface_runs_channel(name, config))
  			break;
-+		// A DFS target or an automatic channel restarts the radio, so a
-+		// BSS reload before the restart has no use. An AP that follows a
++		// A BSS reload before a restart has no use. An AP that follows a
 +		// station does not switch by itself.
-+		if (!bss_same &&
-+		    (!config.radio.frequency || iface_channel_is_dfs(config.radio)) &&
++		if (!bss_same && iface_channel_restarts(name, config.radio) &&
 +		    !(config.radio.channel_follow && hostapd.data.apsta_freq[name]))
 +			return false;
  		// A BSS reload stops and starts the BSS, which ends its part of the
@@ -55,7 +72,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			return false;
  		break;
  	}
-@@ -1705,6 +1716,9 @@ function iface_reload_config(name, phyde
+@@ -1715,6 +1736,9 @@ function iface_reload_config(name, phyde
  
  	iface_macaddr_sync(phydev, config);
  

@@ -32,7 +32,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/hostapd/config_file.c
 +++ b/hostapd/config_file.c
-@@ -3477,6 +3477,8 @@ static int hostapd_config_fill(struct ho
+@@ -3528,6 +3528,8 @@ static int hostapd_config_fill(struct ho
  			conf->channel = atoi(pos);
  			conf->acs = conf->channel == 0;
  		}
@@ -65,7 +65,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		let type = i > 0 ? "bss" : "interface";
 --- a/src/ap/ap_config.h
 +++ b/src/ap/ap_config.h
-@@ -1168,6 +1168,7 @@ struct hostapd_config {
+@@ -1182,6 +1182,7 @@ struct hostapd_config {
  	int fragm_threshold;
  	u8 op_class;
  	u8 channel;
@@ -75,7 +75,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	u8 acs;
 --- a/src/ap/dfs.c
 +++ b/src/ap/dfs.c
-@@ -924,6 +924,20 @@ int hostapd_handle_dfs(struct hostapd_if
+@@ -925,6 +925,20 @@ int hostapd_handle_dfs(struct hostapd_if
  		wpa_printf(MSG_DEBUG, "DFS %d chans unavailable - choose other channel: %s",
  			   res, res ? "yes": "no");
  		if (res) {
@@ -96,7 +96,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			if (dfs_set_valid_channel(iface, skip_radar) < 0) {
  				hostapd_set_state(iface, HAPD_IFACE_DFS);
  				return 0;
-@@ -1557,6 +1571,128 @@ static int hostapd_dfs_start_channel_swi
+@@ -1705,6 +1719,128 @@ static int hostapd_dfs_csa_cac_radar(str
  }
  
  
@@ -225,7 +225,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int hostapd_dfs_radar_detected(struct hostapd_iface *iface, int freq,
  			       int ht_enabled, int chan_offset, int chan_width,
  			       int cf1, int cf2)
-@@ -1584,6 +1720,17 @@ int hostapd_dfs_radar_detected(struct ho
+@@ -1732,6 +1868,17 @@ int hostapd_dfs_radar_detected(struct ho
  	if (!iface->conf->ieee80211h)
  		return 0;
  

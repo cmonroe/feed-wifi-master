@@ -27,7 +27,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/src/ap/ieee802_11.c
 +++ b/src/ap/ieee802_11.c
-@@ -8876,6 +8876,102 @@ static int add_associated_sta(struct hos
+@@ -8867,6 +8867,102 @@ static int add_associated_sta(struct hos
  }
  
  
@@ -130,7 +130,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static u16 send_assoc_resp(struct hostapd_data *hapd, struct sta_info *sta,
  			   const u8 *addr, bool no_sta, u16 status_code,
  			   int reassoc, const u8 *ies, size_t ies_len, int rssi,
-@@ -8883,21 +8979,19 @@ static u16 send_assoc_resp(struct hostap
+@@ -8874,21 +8970,19 @@ static u16 send_assoc_resp(struct hostap
  {
  	int send_len;
  	u8 *buf, *end;
@@ -155,7 +155,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  #ifdef CONFIG_FILS
  	if (sta && sta->fils_hlp_resp)
-@@ -8980,7 +9074,7 @@ static u16 send_assoc_resp(struct hostap
+@@ -8971,7 +9065,7 @@ static u16 send_assoc_resp(struct hostap
  
  #ifdef CONFIG_IEEE80211R_AP
  	if (sta && status_code == WLAN_STATUS_SUCCESS) {
@@ -166,7 +166,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		 * elements after the FT related ones. */
 --- a/src/ap/wpa_auth_ft.c
 +++ b/src/ap/wpa_auth_ft.c
-@@ -2906,7 +2906,7 @@ static u8 * wpa_ft_process_rdie(struct w
+@@ -2935,7 +2935,7 @@ static u8 * wpa_ft_process_rdie(struct w
  
  	if (end - pos < 2 + (int) sizeof(*rdie)) {
  		wpa_printf(MSG_ERROR, "FT: Not enough room for response RDIE");
@@ -175,7 +175,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  
  	*pos++ = WLAN_EID_RIC_DATA;
-@@ -2976,6 +2976,7 @@ static u8 * wpa_ft_process_ric(struct wp
+@@ -3005,6 +3005,7 @@ static u8 * wpa_ft_process_ric(struct wp
  {
  	const u8 *rpos, *start;
  	const struct rsn_rdie *rdie;
@@ -183,7 +183,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	wpa_hexdump(MSG_MSGDUMP, "FT: RIC Request", ric, ric_len);
  
-@@ -2994,9 +2995,12 @@ static u8 * wpa_ft_process_ric(struct wp
+@@ -3023,9 +3024,12 @@ static u8 * wpa_ft_process_ric(struct wp
  				break;
  			rpos += 2 + rpos[1];
  		}

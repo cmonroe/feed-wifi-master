@@ -11,28 +11,31 @@ happens before the reason is stored.
 Add "reason", the IEEE 802.11 reason code, and "local", true when the
 AP ended the association. A received frame gives its own reason code
 and local false. A removal by the AP gives local true, and the reason
-code where the code that removes the STA has one; the stop of a BSS,
-for example, has none. A STA that authenticates again while it is
-associated ends the association without a reason code, so its
-disassoc has local false and no reason. The STA keeps the cause from
-before the flag clears, because the WPA state machine, which the
-links of an AP MLD share, can clear the flag before the disconnect
-code continues. A disassoc whose cause is not known, for example
-after an 802.1X unauthorize, keeps its old form. As for the other
+code where the code that removes the STA has one. The stop of a BSS
+has none, and neither has a removal that sends no frame: a silent
+client removal, or the removal for the CAC after a channel switch. A
+STA that authenticates again while it is associated ends the
+association without a reason code, so its disassoc has local false
+and no reason. The STA keeps the cause from before the flag clears,
+because the WPA state machine, which the links of an AP MLD share, can
+clear the flag before the disconnect code continues. A disassoc whose
+cause is not known, for example after an 802.1X unauthorize or a
+removal that the driver reports, keeps its old form. As for the other
 station notifications, only the association link of an AP MLD sends
 them. The existing fields stay, so every subscriber keeps working.
 ---
+ src/ap/dfs.c           |    3 ++
  src/ap/drv_callbacks.c |    9 ++++++-
  src/ap/ieee802_11.c    |   22 +++++++++++++++++-
  src/ap/sta_info.c      |   57 +++++++++++++++++++++++++++++++++++++++++++------
  src/ap/sta_info.h      |   11 +++++++++
- src/ap/ubus.c          |   32 +++++++++++++++++++++++++++
+ src/ap/ubus.c          |   36 ++++++++++++++++++++++++++++++
  src/ap/ubus.h          |   18 +++++++++++++++
- 6 files changed, 139 insertions(+), 10 deletions(-)
+ 7 files changed, 146 insertions(+), 10 deletions(-)
 
 --- a/src/ap/ieee802_11.c
 +++ b/src/ap/ieee802_11.c
-@@ -10671,6 +10671,8 @@ static void hostapd_deauth_sta(struct ho
+@@ -10662,6 +10662,8 @@ static void hostapd_deauth_sta(struct ho
  		"deauthentication: STA=" MACSTR " reason_code=%d",
  		MAC2STR(mgmt->sa), le_to_host16(mgmt->u.deauth.reason_code));
  
@@ -41,7 +44,7 @@ them. The existing fields stay, so every subscriber keeps working.
  	ap_sta_set_authorized(hapd, sta, 0);
  	sta->last_seq_ctrl = WLAN_INVALID_MGMT_SEQ;
  	sta->flags &= ~(WLAN_STA_AUTH | WLAN_STA_ASSOC |
-@@ -10695,6 +10697,9 @@ static void hostapd_disassoc_sta(struct
+@@ -10686,6 +10688,9 @@ static void hostapd_disassoc_sta(struct
  		"disassocation: STA=" MACSTR " reason_code=%d",
  		MAC2STR(mgmt->sa), le_to_host16(mgmt->u.disassoc.reason_code));
  
@@ -51,7 +54,7 @@ them. The existing fields stay, so every subscriber keeps working.
  	ap_sta_set_authorized(hapd, sta, 0);
  	sta->last_seq_ctrl = WLAN_INVALID_MGMT_SEQ;
  	sta->flags &= ~(WLAN_STA_ASSOC | WLAN_STA_ASSOC_REQ_OK);
-@@ -10760,6 +10765,15 @@ static bool hostapd_ml_handle_disconnect
+@@ -10751,6 +10756,15 @@ static bool hostapd_ml_handle_disconnect
  	if (!assoc_sta)
  		return false;
  
@@ -67,7 +70,7 @@ them. The existing fields stay, so every subscriber keeps working.
  	for_each_mld_link(tmp_hapd, assoc_hapd) {
  		if (tmp_hapd == assoc_hapd)
  			continue;
-@@ -10806,7 +10820,9 @@ static void handle_disassoc(struct hosta
+@@ -10797,7 +10811,9 @@ static void handle_disassoc(struct hosta
  			   (unsigned long) len);
  		return;
  	}
@@ -78,7 +81,7 @@ them. The existing fields stay, so every subscriber keeps working.
  
  	sta = ap_get_sta(hapd, mgmt->sa);
  	if (!sta) {
-@@ -10838,7 +10854,9 @@ static void handle_deauth(struct hostapd
+@@ -10829,7 +10845,9 @@ static void handle_deauth(struct hostapd
  	/* Clear the PTKSA cache entries for PASN */
  	ptksa_cache_flush(hapd->ptksa, mgmt->sa, WPA_CIPHER_NONE);
  
@@ -102,7 +105,7 @@ them. The existing fields stay, so every subscriber keeps working.
  	/* just in case */
  	ap_sta_set_authorized(hapd, sta, 0);
  	hostapd_set_sta_flags(hapd, sta);
-@@ -855,7 +859,8 @@ void ap_handle_timer(void *eloop_ctx, vo
+@@ -858,7 +862,8 @@ void ap_handle_timer(void *eloop_ctx, vo
  		hostapd_logger(hapd, sta->addr, HOSTAPD_MODULE_IEEE80211,
  			       HOSTAPD_LEVEL_INFO, "deauthenticated due to "
  			       "local deauth request");
@@ -112,7 +115,7 @@ them. The existing fields stay, so every subscriber keeps working.
  		ap_free_sta(hapd, sta);
  		return;
  	}
-@@ -990,6 +995,10 @@ skip_poll:
+@@ -993,6 +998,10 @@ skip_poll:
  		break;
  	case STA_DISASSOC:
  	case STA_DISASSOC_FROM_CLI:
@@ -123,7 +126,7 @@ them. The existing fields stay, so every subscriber keeps working.
  		ap_sta_set_authorized(hapd, sta, 0);
  		sta->flags &= ~WLAN_STA_ASSOC;
  		hostapd_set_sta_flags(hapd, sta);
-@@ -1002,9 +1011,6 @@ skip_poll:
+@@ -1005,9 +1014,6 @@ skip_poll:
  		hostapd_logger(hapd, sta->addr, HOSTAPD_MODULE_IEEE80211,
  			       HOSTAPD_LEVEL_INFO, "disassociated due to "
  			       "inactivity");
@@ -133,7 +136,7 @@ them. The existing fields stay, so every subscriber keeps working.
  		sta->timeout_next = STA_DEAUTH;
  		wpa_printf(MSG_DEBUG, "%s: register ap_handle_timer timeout "
  			   "for " MACSTR " (%d seconds - AP_DEAUTH_DELAY)",
-@@ -1051,6 +1057,7 @@ static void ap_handle_session_timer(void
+@@ -1054,6 +1060,7 @@ static void ap_handle_session_timer(void
  		       "session timeout");
  	sta->acct_terminate_cause =
  		RADIUS_ACCT_TERMINATE_CAUSE_SESSION_TIMEOUT;
@@ -141,7 +144,7 @@ them. The existing fields stay, so every subscriber keeps working.
  	ap_free_sta(hapd, sta);
  }
  
-@@ -1368,6 +1375,8 @@ static void ap_sta_handle_disassociate(s
+@@ -1371,6 +1378,8 @@ static void ap_sta_handle_disassociate(s
  	wpa_printf(MSG_DEBUG, "%s: disassociate STA " MACSTR,
  		   hapd->conf->iface, MAC2STR(sta->addr));
  
@@ -150,7 +153,7 @@ them. The existing fields stay, so every subscriber keeps working.
  	if (hapd->iface->current_mode &&
  	    hapd->iface->current_mode->mode == HOSTAPD_MODE_IEEE80211AD) {
  		/* Skip deauthentication in DMG/IEEE 802.11ad */
-@@ -1418,6 +1427,8 @@ static void ap_sta_handle_deauthenticate
+@@ -1421,6 +1430,8 @@ static void ap_sta_handle_deauthenticate
  	wpa_printf(MSG_DEBUG, "%s: deauthenticate STA " MACSTR,
  		   hapd->conf->iface, MAC2STR(sta->addr));
  
@@ -159,7 +162,7 @@ them. The existing fields stay, so every subscriber keeps working.
  	sta->flags &= ~(WLAN_STA_AUTH | WLAN_STA_ASSOC | WLAN_STA_ASSOC_REQ_OK);
  	wpabuf_free(sta->unacked_assoc_resp);
  	sta->unacked_assoc_resp = NULL;
-@@ -1435,6 +1446,10 @@ static void ap_sta_handle_disconnect(str
+@@ -1438,6 +1449,10 @@ static void ap_sta_handle_disconnect(str
  	wpa_printf(MSG_DEBUG, "%s: disconnect STA " MACSTR,
  		   hapd->conf->iface, MAC2STR(sta->addr));
  
@@ -170,7 +173,7 @@ them. The existing fields stay, so every subscriber keeps working.
  	sta->flags &= ~(WLAN_STA_AUTH | WLAN_STA_ASSOC);
  	/* IEEE Std 802.11-2024, 11.3.4.4: the PTKSA stays until the
  	 * Deauthentication frame is acknowledged or given up */
-@@ -1478,6 +1493,11 @@ static bool ap_sta_ml_disconnect(struct
+@@ -1481,6 +1496,11 @@ static bool ap_sta_ml_disconnect(struct
  		return false;
  	interfaces = assoc_hapd->iface->interfaces;
  
@@ -182,7 +185,7 @@ them. The existing fields stay, so every subscriber keeps working.
  	for (link_id = 0; link_id < MAX_NUM_MLD_LINKS; link_id++) {
  		if (!assoc_sta->mld_info.links[link_id].valid)
  			continue;
-@@ -2095,6 +2115,14 @@ void ap_sta_clear_assoc_req(struct sta_i
+@@ -2098,6 +2118,14 @@ void ap_sta_clear_assoc_req(struct sta_i
  }
  
  
@@ -197,7 +200,7 @@ them. The existing fields stay, so every subscriber keeps working.
  bool ap_sta_set_authorized_flag(struct hostapd_data *hapd, struct sta_info *sta,
  				int authorized)
  {
-@@ -2104,8 +2132,13 @@ bool ap_sta_set_authorized_flag(struct h
+@@ -2107,8 +2135,13 @@ bool ap_sta_set_authorized_flag(struct h
  	if (authorized) {
  		sta->flags |= WLAN_STA_AUTHORIZED;
  		ap_sta_clear_assoc_req(sta);
@@ -212,7 +215,7 @@ them. The existing fields stay, so every subscriber keeps working.
  
  	return true;
  }
-@@ -2222,7 +2255,12 @@ void ap_sta_set_authorized_event(struct
+@@ -2234,7 +2267,12 @@ void ap_sta_set_authorized_event(struct
  					  dpp_pkhash_buf, vlanid_buf, alg_buf);
  	} else {
  		wpa_msg(hapd->msg_ctx, MSG_INFO, AP_STA_DISCONNECTED "%s", buf);
@@ -226,7 +229,7 @@ them. The existing fields stay, so every subscriber keeps working.
  
  		if (hapd->msg_ctx_parent &&
  		    hapd->msg_ctx_parent != hapd->msg_ctx)
-@@ -2462,6 +2500,8 @@ void ap_sta_remove_link_sta(struct hosta
+@@ -2474,6 +2512,8 @@ void ap_sta_remove_link_sta(struct hosta
  			    !ether_addr_equal(tmp_sta->addr, sta->addr))
  				continue;
  
@@ -235,7 +238,7 @@ them. The existing fields stay, so every subscriber keeps working.
  			ap_free_sta(tmp_hapd, tmp_sta);
  			break;
  		}
-@@ -2544,6 +2584,11 @@ int ap_sta_re_add(struct hostapd_data *h
+@@ -2556,6 +2596,11 @@ int ap_sta_re_add(struct hostapd_data *h
  	 * completed association.
  	 */
  
@@ -249,7 +252,7 @@ them. The existing fields stay, so every subscriber keeps working.
  		u8 mld_link_id = hapd->mld_link_id;
 --- a/src/ap/sta_info.h
 +++ b/src/ap/sta_info.h
-@@ -201,6 +201,16 @@ struct sta_info {
+@@ -203,6 +203,16 @@ struct sta_info {
  	u16 deauth_reason;
  	u16 disassoc_reason;
  
@@ -266,17 +269,29 @@ them. The existing fields stay, so every subscriber keeps working.
  	/* IEEE 802.1X related data */
  	struct eapol_state_machine *eapol_sm;
  
-@@ -536,6 +546,7 @@ void ap_sta_disconnect(struct hostapd_da
+@@ -550,6 +560,7 @@ void ap_sta_disconnect(struct hostapd_da
  		       const u8 *addr, u16 reason);
  
  void ap_sta_clear_assoc_req(struct sta_info *sta);
 +void ap_sta_set_disconnect_cause(struct sta_info *sta, u16 reason, bool local);
  bool ap_sta_set_authorized_flag(struct hostapd_data *hapd, struct sta_info *sta,
  				int authorized);
- void ap_sta_set_authorized_event(struct hostapd_data *hapd,
+ const char * ap_sta_auth_alg_txt(u16 auth_alg);
 --- a/src/ap/ubus.c
 +++ b/src/ap/ubus.c
-@@ -4644,6 +4644,38 @@ void hostapd_ubus_notify_sta(struct host
+@@ -1902,7 +1902,11 @@ hostapd_bss_client_drop(struct hostapd_d
+ 		return;
+ 	}
+ 
++	/* sta is the station of the association link of an AP MLD, which
++	 * sends the notification */
+ 	sta_bss = hostapd_ubus_sta_bss(hapd, addr, &sta);
++	if (sta)
++		ap_sta_set_disconnect_cause(sta, 0, true);
+ 	hostapd_notif_disassoc(sta_bss, addr);
+ }
+ 
+@@ -4790,6 +4794,38 @@ void hostapd_ubus_notify_sta(struct host
  	hostapd_ubus_notify(hapd, type, sta->addr);
  }
  
@@ -329,7 +344,7 @@ them. The existing fields stay, so every subscriber keeps working.
  void hostapd_ubus_notify_key_mismatch(struct hostapd_data *hapd, const u8 *addr,
  				      u16 status,
  				      enum hostapd_ubus_rsn_error rsn_error,
-@@ -197,6 +202,19 @@ hostapd_ubus_notify_sta(struct hostapd_d
+@@ -201,6 +206,19 @@ hostapd_ubus_notify_sta(struct hostapd_d
  {
  }
  
@@ -367,3 +382,15 @@ them. The existing fields stay, so every subscriber keeps working.
  	}
  
  	/* Remove STA in assoc link */
+--- a/src/ap/dfs.c
++++ b/src/ap/dfs.c
+@@ -1827,6 +1827,9 @@ static void hostapd_dfs_csa_cac_sta_remo
+ 				   "DFS: Remove " MACSTR
+ 				   " of %s for the CAC after the channel switch",
+ 				   MAC2STR(sta->addr), hapd->conf->iface);
++			/* The AP ends the association without a frame, through
++			 * the path of a driver report, which names no origin */
++			ap_sta_set_disconnect_cause(sta, 0, true);
+ 			hostapd_notif_disassoc(hapd, sta->addr);
+ 		}
+ 	}

@@ -3,20 +3,21 @@ Date: Mon, 16 Nov 2026 20:50:00 +0100
 Subject: [PATCH] hostapd: take the CAC time of a CAC start event from the channels
 
 The kernel reports the start of each CAC, also of a CAC that it runs
-on its own, for example on the background chain or after a channel
-switch. The event carries no CAC time, and hostapd assumed 60 s. For
-the 10 minute CAC of the weather radar channels in ETSI, the status
-and the CAC start message announced 60 s, and the remaining time
-reached 0 while the CAC still ran.
+on its own, for example on the background chain. The event includes
+no CAC time. hostapd takes the time of the CAC after a channel switch
+from the channels of the switch target, and assumes 60 s for every
+other CAC. For the 10 minute CAC of the weather radar channels in
+ETSI, the status and the CAC start message announce 60 s, and the
+remaining time reaches 0 while the CAC still runs.
 
 Take the longest CAC time that the kernel reports for the radar
 channels of the event chandef, the same value that the kernel uses.
 This needs a kernel that reports the weather radar CAC time per
-channel. Keep 60 s when no channel of the chandef carries a CAC time.
+channel. Keep 60 s when no channel of the chandef has a CAC time.
 ---
 --- a/src/ap/dfs.c
 +++ b/src/ap/dfs.c
-@@ -22,6 +22,8 @@
+@@ -23,6 +23,8 @@
  #include "dfs.h"
  #include "crypto/crypto.h"
  
@@ -25,7 +26,7 @@ channel. Keep 60 s when no channel of the chandef carries a CAC time.
  static struct hostapd_channel_data *
  dfs_downgrade_bandwidth(struct hostapd_iface *iface, int *secondary_channel,
  			u8 *oper_centr_freq_seg0_idx,
-@@ -850,6 +852,68 @@ static unsigned int dfs_get_cac_time(str
+@@ -851,6 +853,68 @@ static unsigned int dfs_get_cac_time(str
  }
  
  
@@ -94,20 +95,20 @@ channel. Keep 60 s when no channel of the chandef carries a CAC time.
  /*
   * The chain search narrows the width in conf, so it reads the AP segments
   * before it narrows.
-@@ -2426,8 +2490,10 @@ int hostapd_dfs_start_cac(struct hostapd
+@@ -2633,8 +2697,10 @@ int hostapd_dfs_start_cac(struct hostapd
  		if (iface->interfaces && iface->interfaces->count > 1)
  			ieee802_11_set_beacons(iface);
  	}
 -	/* TODO: How to check CAC time for ETSI weather channels? */
--	iface->dfs_cac_ms = 60000;
-+	iface->dfs_cac_ms = dfs_chandef_cac_time(iface, chan_width,
-+						 cf1 ? cf1 : freq, cf2);
+-	iface->dfs_cac_ms = csa_cac_ms > 0 ? csa_cac_ms : 60000;
++	iface->dfs_cac_ms = csa_cac_ms > 0 ? csa_cac_ms :
++		dfs_chandef_cac_time(iface, chan_width, cf1 ? cf1 : freq, cf2);
 +	if (!iface->dfs_cac_ms)
 +		iface->dfs_cac_ms = DFS_MIN_CAC_TIME_MS;
  	wpa_msg(hapd->msg_ctx, MSG_INFO, DFS_EVENT_CAC_START
  		"freq=%d chan=%d chan_offset=%d width=%s seg0=%d "
  		"seg1=%d cac_time=%ds%s",
-@@ -2488,30 +2554,14 @@ int hostapd_dfs_get_target_state(struct
+@@ -2695,30 +2761,14 @@ int hostapd_dfs_get_target_state(struct
  	struct hostapd_channel_data *chan;
  	struct hostapd_hw_modes *mode = iface->current_mode;
  	int half_width, chan_state, state = 0;
@@ -140,7 +141,7 @@ channel. Keep 60 s when no channel of the chandef carries a CAC time.
  		wpa_printf(MSG_WARNING, "DFS chanwidth %d not supported",
  			   width);
  		return 0;
-@@ -2520,31 +2570,27 @@ int hostapd_dfs_get_target_state(struct
+@@ -2727,31 +2777,27 @@ int hostapd_dfs_get_target_state(struct
  	for (i = 0; i < mode->num_channels; i++) {
  		chan = &mode->channels[i];
  

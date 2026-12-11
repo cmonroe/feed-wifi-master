@@ -35,7 +35,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/hostapd/config_file.c
 +++ b/hostapd/config_file.c
-@@ -941,6 +941,37 @@ static int hostapd_parse_intlist_neg1(in
+@@ -992,6 +992,37 @@ static int hostapd_parse_intlist_neg1(in
  }
  
  
@@ -73,7 +73,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static int hostapd_config_bss(struct hostapd_config *conf, const char *ifname)
  {
  	struct hostapd_bss_config **all, *bss;
-@@ -5454,6 +5485,35 @@ static int hostapd_config_fill(struct ho
+@@ -5509,6 +5540,35 @@ static int hostapd_config_fill(struct ho
  		os_strlcpy(bss->apup_peer_ifname_prefix,
  		           pos, sizeof(bss->apup_peer_ifname_prefix));
  #endif // def CONFIG_APUP
@@ -130,7 +130,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #ifdef CONFIG_HS20
  static int hostapd_ctrl_iface_hs20_deauth_req(struct hostapd_data *hapd,
  					      const char *cmd)
-@@ -4081,6 +4093,114 @@ free_cmd_buffer:
+@@ -4072,6 +4084,114 @@ free_cmd_buffer:
  #endif /* CONFIG_TESTING_OPTIONS */
  #endif /* CONFIG_IEEE80211BE */
  
@@ -245,7 +245,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  #ifdef CONFIG_NAN_USD
  
-@@ -5167,6 +5287,12 @@ static int hostapd_ctrl_iface_receive_pr
+@@ -5158,6 +5278,12 @@ static int hostapd_ctrl_iface_receive_pr
  		if (hostapd_ctrl_afc_send_request(hapd, buf + 16) < 0)
  			reply_len = -1;
  #endif /* CONFIG_AFC */
@@ -280,7 +280,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #ifdef CONFIG_AFC
 --- a/src/ap/ap_config.h
 +++ b/src/ap/ap_config.h
-@@ -1417,8 +1417,39 @@ struct hostapd_config {
+@@ -1431,8 +1431,39 @@ struct hostapd_config {
  		int min_power;
  	} afc;
  #endif /* CONFIG_AFC */
@@ -370,7 +370,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #include "scs.h"
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
-@@ -4941,6 +4941,13 @@ dfs_offload:
+@@ -5092,6 +5092,13 @@ dfs_offload:
  	}
  #endif /* CONFIG_MESH */
  
@@ -417,7 +417,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	[MTK_VENDOR_ATTR_EDCCA_CTRL_PRI20_VAL] = { .type = NLA_U8 },
 --- a/src/drivers/driver.h
 +++ b/src/drivers/driver.h
-@@ -6303,6 +6303,11 @@ struct wpa_driver_ops {
+@@ -6327,6 +6327,11 @@ struct wpa_driver_ops {
  	struct hostapd_multi_hw_info *
  	(*get_multi_hw_info)(void *priv, unsigned int *num_multi_hws);
  
@@ -441,7 +441,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  
  #ifndef NETLINK_CAP_ACK
-@@ -16932,6 +16935,167 @@ static int testing_nl80211_radio_disable
+@@ -16955,6 +16958,167 @@ static int testing_nl80211_radio_disable
  
  #endif /* CONFIG_TESTING_OPTIONS */
  
@@ -609,7 +609,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  static struct hostapd_multi_hw_info *
  wpa_driver_get_multi_hw_info(void *priv, unsigned int *num_multi_hws)
-@@ -18232,6 +18396,10 @@ const struct wpa_driver_ops wpa_driver_n
+@@ -18256,6 +18420,10 @@ const struct wpa_driver_ops wpa_driver_n
  	.radio_disable = testing_nl80211_radio_disable,
  #endif /* CONFIG_TESTING_OPTIONS */
  	.get_multi_hw_info = wpa_driver_get_multi_hw_info,
@@ -640,7 +640,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  
  static int protocol_feature_handler(struct nl_msg *msg, void *arg)
-@@ -1603,6 +1604,12 @@ static int wiphy_info_handler(struct nl_
+@@ -1606,6 +1607,12 @@ static int wiphy_info_handler(struct nl_
  					break;
  				}
  #endif /* CONFIG_DRIVER_NL80211_BRCM */

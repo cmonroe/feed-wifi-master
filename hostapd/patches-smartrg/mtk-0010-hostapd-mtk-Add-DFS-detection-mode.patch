@@ -36,7 +36,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/hostapd/config_file.c
 +++ b/hostapd/config_file.c
-@@ -5514,6 +5514,18 @@ static int hostapd_config_fill(struct ho
+@@ -5569,6 +5569,18 @@ static int hostapd_config_fill(struct ho
  			return 1;
  		}
  		conf->edcca_compensation = (s8) val;
@@ -57,7 +57,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			   "Line %d: unknown configuration item '%s'",
 --- a/hostapd/ctrl_iface.c
 +++ b/hostapd/ctrl_iface.c
-@@ -4620,6 +4620,38 @@ static int hostapd_ctrl_afc_send_request
+@@ -4611,6 +4611,38 @@ static int hostapd_ctrl_afc_send_request
  #endif /* CONFIG_AFC */
  
  
@@ -96,7 +96,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static int hostapd_ctrl_iface_receive_process(struct hostapd_data *hapd,
  					      char *buf, char *reply,
  					      int reply_size,
-@@ -5293,6 +5325,9 @@ static int hostapd_ctrl_iface_receive_pr
+@@ -5284,6 +5316,9 @@ static int hostapd_ctrl_iface_receive_pr
  	} else if (os_strncmp(buf, "GET_EDCCA ", 10) == 0) {
  		reply_len = hostapd_ctrl_iface_get_edcca(hapd, buf+10, reply,
  							  reply_size);
@@ -108,7 +108,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		reply_len = 16;
 --- a/src/ap/ap_config.h
 +++ b/src/ap/ap_config.h
-@@ -1421,6 +1421,19 @@ struct hostapd_config {
+@@ -1435,6 +1435,19 @@ struct hostapd_config {
  	u8 edcca_enable;
  	s8 edcca_compensation;
  	int *edcca_threshold;
@@ -130,7 +130,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  enum edcca_mode {
 --- a/src/ap/dfs.c
 +++ b/src/ap/dfs.c
-@@ -1786,6 +1786,77 @@ static int dfs_follow_radar_detected(str
+@@ -1979,6 +1979,77 @@ static int dfs_follow_radar_detected(str
  }
  
  
@@ -208,7 +208,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int hostapd_dfs_radar_detected(struct hostapd_iface *iface, int freq,
  			       int ht_enabled, int chan_offset, int chan_width,
  			       int cf1, int cf2)
-@@ -1824,6 +1895,10 @@ int hostapd_dfs_radar_detected(struct ho
+@@ -2017,6 +2088,10 @@ int hostapd_dfs_radar_detected(struct ho
  						 chan_offset, chan_width,
  						 cf1, cf2);
  
@@ -234,7 +234,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			     int cf1, int cf2);
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
-@@ -4750,6 +4750,9 @@ static int hostapd_setup_interface_compl
+@@ -4901,6 +4901,9 @@ static int hostapd_setup_interface_compl
  		} else if (!(iface->drv_flags & WPA_DRIVER_FLAGS_DFS_OFFLOAD)) {
  			/* Handle DFS only if it is not offloaded to the driver
  			 */
@@ -244,7 +244,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			/* Check DFS */
  			res = hostapd_handle_dfs(iface);
  			if (res <= 0) {
-@@ -5210,6 +5213,10 @@ void hostapd_interface_deinit(struct hos
+@@ -5361,6 +5364,10 @@ void hostapd_interface_deinit(struct hos
  	}
  #endif /* CONFIG_FST */
  
@@ -255,8 +255,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	for (j = (int) iface->num_bss - 1; j >= 0; j--) {
  		if (!iface->bss)
  			break;
-@@ -5968,6 +5975,7 @@ int hostapd_disable_iface(struct hostapd
- 	}
+@@ -6122,6 +6129,7 @@ int hostapd_disable_iface(struct hostapd
+ #endif /* CONFIG_IEEE80211AX */
  	/* the netdev goes down and ends the chain; no drv gets that report */
  	hostapd_dfs_chain_drop(hapd_iface);
 +	hostapd_dfs_detect_mode_clear(hapd_iface);

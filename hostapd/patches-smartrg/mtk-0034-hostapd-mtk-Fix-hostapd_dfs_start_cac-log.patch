@@ -10,9 +10,9 @@ Signed-off-by: StanleyYP Wang <StanleyYP.Wang@mediatek.com>
 
 --- a/src/ap/dfs.c
 +++ b/src/ap/dfs.c
-@@ -2223,9 +2223,11 @@ int hostapd_dfs_start_cac(struct hostapd
+@@ -2437,9 +2437,11 @@ int hostapd_dfs_start_cac(struct hostapd
  	/* TODO: How to check CAC time for ETSI weather channels? */
- 	iface->dfs_cac_ms = 60000;
+ 	iface->dfs_cac_ms = csa_cac_ms > 0 ? csa_cac_ms : 60000;
  	wpa_msg(hapd->msg_ctx, MSG_INFO, DFS_EVENT_CAC_START
 -		"freq=%d chan=%d chan_offset=%d width=%d seg0=%d "
 +		"freq=%d chan=%d chan_offset=%d width=%s seg0=%d "

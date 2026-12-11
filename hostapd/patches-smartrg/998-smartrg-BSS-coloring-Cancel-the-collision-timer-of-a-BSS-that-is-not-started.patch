@@ -18,7 +18,7 @@ Signed-off-by: Koral Ilgun <koral.ilgun@adtran.com>
 ---
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
-@@ -2357,6 +2357,12 @@ void hostapd_free_hapd_data(struct hosta
+@@ -2486,6 +2486,12 @@ void hostapd_free_hapd_data(struct hosta
  		hostapd_link_remove_next(hapd);
  #endif /* CONFIG_IEEE80211BE */
  
@@ -29,9 +29,9 @@ Signed-off-by: Koral Ilgun <koral.ilgun@adtran.com>
 +#endif /* CONFIG_IEEE80211AX */
 +
  #ifdef NEED_AP_MLME
- 	hostapd_cleanup_cs_refused(hapd);
  	hostapd_reply_holdoff_flush(hapd);
-@@ -2502,11 +2508,6 @@ void hostapd_free_hapd_data(struct hosta
+ #endif /* NEED_AP_MLME */
+@@ -2631,11 +2637,6 @@ void hostapd_free_hapd_data(struct hosta
  	}
  	eloop_cancel_timeout(auth_sae_process_commit, hapd, NULL);
  #endif /* CONFIG_SAE */

@@ -26,7 +26,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/src/ap/dfs.c
 +++ b/src/ap/dfs.c
-@@ -1098,6 +1098,51 @@ int hostapd_is_dfs_chan_available(struct
+@@ -1158,6 +1158,51 @@ static bool dfs_csa_cac_switch_partial(s
  }
  
  
@@ -78,10 +78,10 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static int hostapd_dfs_request_channel_switch(struct hostapd_iface *iface,
  					      int channel, int freq,
  					      int secondary_channel,
-@@ -1182,23 +1227,10 @@ static int hostapd_dfs_request_channel_s
- 		wpa_printf(MSG_WARNING,
- 			   "DFS failed to schedule CSA (%d) - trying fallback",
- 			   err);
+@@ -1244,23 +1289,10 @@ static int hostapd_dfs_request_channel_s
+ 			wpa_printf(MSG_WARNING,
+ 				   "DFS failed to schedule CSA (%d) - trying fallback",
+ 				   err);
 -		iface->freq = freq;
 -		iface->conf->channel = channel;
 -		iface->conf->secondary_channel = secondary_channel;
@@ -106,7 +106,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		hostapd_disable_iface(iface);
  		hostapd_enable_iface(iface);
  
-@@ -1792,14 +1824,11 @@ static int hostapd_dfs_start_channel_swi
+@@ -1853,14 +1885,11 @@ static int hostapd_dfs_start_channel_swi
  		}
  
  		if (channel_type == DFS_ANY_CHANNEL) {
@@ -128,7 +128,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			return 0;
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
-@@ -4326,6 +4326,12 @@ static void hostapd_set_6ghz_sec_chan(st
+@@ -4477,6 +4477,12 @@ static void hostapd_set_6ghz_sec_chan(st
  
  static int setup_interface2(struct hostapd_iface *iface)
  {
@@ -141,7 +141,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	iface->wait_channel_update = 0;
  	iface->is_no_ir = false;
  
-@@ -4335,11 +4341,10 @@ static int setup_interface2(struct hosta
+@@ -4486,11 +4492,10 @@ static int setup_interface2(struct hosta
  	} else {
  		int ret;
  
@@ -154,7 +154,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  		ret = configured_fixed_chan_to_freq(iface);
  		if (ret < 0)
-@@ -7655,6 +7660,7 @@ hostapd_switch_channel_fallback(struct h
+@@ -7768,6 +7773,7 @@ hostapd_switch_channel_fallback(struct h
  	 * argument may actually point to one of these.
  	 * These params will be cleared during interface disable below.
  	 */

@@ -25,9 +25,10 @@ and apsta_state then starts the stopped APs on the new channel. An
 AP that switched with the station keeps running, because its channel
 does not change. An AP whose own switch is still in progress waits
 for its own event, which can come after the update. The stop of an
-AP clears its channel switch state, because the kernel ends that
-switch without an event. The next start then sends no stale CSA
-element.
+AP clears its channel switch state and the CAC after a switch,
+because the kernel ends both without a channel switch event. The
+next start then sends no stale CSA element and handles management
+frames again.
 
 The switch_channel binding skips a BSS that already switches to the
 requested frequency, because such a BSS refuses a repeated request.
@@ -40,13 +41,13 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
  openwrt/files/hostapd.uc        |  139 +++++++++++++++++++++++++++++++++++-----
  openwrt/files/wpa_supplicant.uc |    8 +-
- src/ap/ucode.c                  |   38 ++++++++++
+ src/ap/ucode.c                  |   45 ++++++++++++
  wpa_supplicant/ucode.c          |    4 -
- 4 files changed, 166 insertions(+), 23 deletions(-)
+ 4 files changed, 173 insertions(+), 23 deletions(-)
 
 --- a/openwrt/files/hostapd.uc
 +++ b/openwrt/files/hostapd.uc
-@@ -607,6 +607,29 @@ function iface_link_reload_cancel(name)
+@@ -610,6 +610,29 @@ function iface_link_reload_cancel(name)
  	delete hostapd.data.link_reload[name];
  }
  
@@ -76,7 +77,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  function iface_restart(phydev, config, old_config)
  {
  	let phy = phydev.name;
-@@ -614,6 +637,7 @@ function iface_restart(phydev, config, o
+@@ -617,6 +640,7 @@ function iface_restart(phydev, config, o
  
  	csa_timer_cancel(phy);
  	iface_link_reload_cancel(phy);
@@ -84,7 +85,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	if (pending)
  		pending.abort();
-@@ -1149,6 +1173,90 @@ function iface_csa_check(name)
+@@ -1177,6 +1201,90 @@ function iface_csa_check(name)
  		iface_restart(phydev, config, config);
  }
  
@@ -175,7 +176,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  function iface_channel_switch(name, config)
  {
  	let radio = config.radio;
-@@ -1201,17 +1309,8 @@ function iface_channel_switch(name, conf
+@@ -1224,17 +1332,8 @@ function iface_channel_switch(name, conf
  	hostapd.data.csa_timer ??= {};
  	csa_timer_cancel(name);
  
@@ -195,7 +196,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	return true;
  }
-@@ -2865,12 +2964,10 @@ let main_obj = {
+@@ -2913,12 +3012,10 @@ let main_obj = {
  			if (!iface)
  				return 0;
  
@@ -211,7 +212,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  				return 0;
  			}
  
-@@ -2930,7 +3027,7 @@ let main_obj = {
+@@ -2978,7 +3075,7 @@ let main_obj = {
  				if (req.args.csa) {
  					freq_info.csa_count = req.args.csa_count ?? 10;
  					if (!iface.switch_channel(freq_info))
@@ -220,7 +221,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  					delete hostapd.data.apsta_stopped[phy];
  					return 0;
-@@ -2946,6 +3043,14 @@ let main_obj = {
+@@ -2994,6 +3091,14 @@ let main_obj = {
  				return 0;
  
  			/*
@@ -237,11 +238,18 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			 * reported as a setup failure.
 --- a/src/ap/ucode.c
 +++ b/src/ap/ucode.c
-@@ -786,8 +786,15 @@ uc_hostapd_iface_stop(uc_vm_t *vm, size_
+@@ -812,8 +812,22 @@ uc_hostapd_iface_stop(uc_vm_t *vm, size_
  	if (iface->state != HAPD_IFACE_ENABLED)
  		uc_hostapd_disable_iface(iface);
  
 -	for (i = 0; i < iface->num_bss; i++)
++	/* the stop of the BSSs also ends the CAC after a channel switch, and
++	 * no channel switch event follows to end it here */
++	if (iface->csa_cac) {
++		iface->csa_cac = 0;
++		iface->cac_started = 0;
++	}
++
 +	for (i = 0; i < iface->num_bss; i++) {
 +#ifdef NEED_AP_MLME
 +		/* the kernel ends a channel switch without an event when it
@@ -254,7 +262,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	/* TRIGGER_ACS reports a channel for a running AP only */
  	hostapd_manual_acs_end(iface);
-@@ -967,8 +974,33 @@ uc_hostapd_iface_switch_channel(uc_vm_t
+@@ -993,8 +1007,33 @@ uc_hostapd_iface_switch_channel(uc_vm_t
  
  	/* mac80211 completes the switch only if every BSS of the radio
  	 * takes part */
@@ -319,7 +327,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		cred.ifname = ifname;
 --- a/wpa_supplicant/ucode.c
 +++ b/wpa_supplicant/ucode.c
-@@ -140,7 +140,9 @@ void wpas_ucode_event(struct wpa_supplic
+@@ -136,7 +136,9 @@ void wpas_ucode_event(struct wpa_supplic
  	uc_value_t *val;
  
  	if (event != EVENT_CH_SWITCH_STARTED &&

@@ -16,23 +16,24 @@ channel state.
 Co-developed-by: Chad Monroe <chad@monroe.io>
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- hostapd/ctrl_iface.c   | 17 +++++++++++++++--
+ hostapd/ctrl_iface.c   | 18 ++++++++++++++++--
  hostapd/hostapd_cli.c  |  2 +-
  src/ap/ctrl_iface_ap.c |  2 ++
- 3 files changed, 18 insertions(+), 3 deletions(-)
+ 3 files changed, 19 insertions(+), 3 deletions(-)
 
 --- a/hostapd/ctrl_iface.c
 +++ b/hostapd/ctrl_iface.c
-@@ -2777,7 +2777,7 @@ static int hostapd_ctrl_iface_chan_switc
+@@ -2777,7 +2777,8 @@ static int hostapd_ctrl_iface_chan_switc
  		dfs_range += hostapd_is_dfs_overlap(
  			iface, bandwidth, settings.freq_params.center_freq2);
  
--	if (dfs_range) {
-+	if (dfs_range && !settings.freq_params.radar_background) {
+-	if (dfs_range && !hostapd_dfs_csa_cac_ms(iface, &settings.freq_params)) {
++	if (dfs_range && !settings.freq_params.radar_background &&
++	    !hostapd_dfs_csa_cac_ms(iface, &settings.freq_params)) {
  		ret = ieee80211_freq_to_chan(settings.freq_params.freq, &chan);
  		if (ret == NUM_HOSTAPD_MODES) {
  			wpa_printf(MSG_ERROR,
-@@ -2823,7 +2823,20 @@ static int hostapd_ctrl_iface_chan_switc
+@@ -2823,7 +2824,20 @@ static int hostapd_ctrl_iface_chan_switc
  		}
  	}
  
@@ -67,7 +68,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	{ "color_change", hostapd_cli_cmd_color_change, NULL,
 --- a/src/ap/ctrl_iface_ap.c
 +++ b/src/ap/ctrl_iface_ap.c
-@@ -1572,6 +1572,8 @@ int hostapd_parse_csa_settings(struct ho
+@@ -1592,6 +1592,8 @@ int hostapd_parse_csa_settings(struct ho
  		return ret;
  	}
  

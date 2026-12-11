@@ -31,7 +31,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/src/ap/dfs.c
 +++ b/src/ap/dfs.c
-@@ -72,15 +72,22 @@ static int dfs_get_used_n_chans(struct h
+@@ -73,15 +73,22 @@ static int dfs_get_used_n_chans(struct h
  static int dfs_channel_available(struct hostapd_channel_data *chan,
  				 enum dfs_channel_type type)
  {
@@ -58,7 +58,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  
  	/*
-@@ -89,16 +96,14 @@ static int dfs_channel_available(struct
+@@ -90,16 +97,14 @@ static int dfs_channel_available(struct
  	 * channel for CSA, unless they are available for immediate use.
  	 */
  	if (type == DFS_AVAILABLE && (chan->flag & HOSTAPD_CHAN_RADAR) &&
@@ -81,7 +81,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	return 1;
  }
  
-@@ -170,7 +175,7 @@ static int dfs_chan_range_available(stru
+@@ -171,7 +176,7 @@ static int dfs_chan_range_available(stru
  				    enum dfs_channel_type type)
  {
  	struct hostapd_channel_data *first_chan, *chan;
@@ -90,7 +90,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	u32 bw = num_chan_to_bw(num_chans);
  
  	if (first_chan_idx + num_chans > mode->num_channels) {
-@@ -206,14 +211,17 @@ static int dfs_chan_range_available(stru
+@@ -207,14 +212,17 @@ static int dfs_chan_range_available(stru
  			return 0;
  		}
  
@@ -110,7 +110,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
  
  
-@@ -841,6 +849,42 @@ static unsigned int dfs_get_cac_time(str
+@@ -842,6 +850,42 @@ static unsigned int dfs_get_cac_time(str
  
  
  /*
@@ -153,7 +153,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
   * Main DFS handler
   * 1 - continue channel/ap setup
   * 0 - channel/ap setup will be continued after CAC
-@@ -848,8 +892,12 @@ static unsigned int dfs_get_cac_time(str
+@@ -849,8 +893,12 @@ static unsigned int dfs_get_cac_time(str
   */
  int hostapd_handle_dfs(struct hostapd_iface *iface)
  {
@@ -167,7 +167,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	if (is_6ghz_freq(iface->freq))
  		return 1;
-@@ -941,7 +989,7 @@ int hostapd_handle_dfs(struct hostapd_if
+@@ -942,7 +990,7 @@ int hostapd_handle_dfs(struct hostapd_if
  	/* Finally start CAC */
  	hostapd_set_state(iface, HAPD_IFACE_DFS);
  	wpa_printf(MSG_DEBUG, "DFS start CAC on %d MHz%s", iface->freq,
@@ -176,7 +176,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	wpa_msg(iface->bss[0]->msg_ctx, MSG_INFO, DFS_EVENT_CAC_START
  		"freq=%d chan=%d sec_chan=%d, width=%d, seg0=%d, seg1=%d, cac_time=%ds",
  		iface->freq,
-@@ -951,6 +999,16 @@ int hostapd_handle_dfs(struct hostapd_if
+@@ -952,6 +1000,16 @@ int hostapd_handle_dfs(struct hostapd_if
  		hostapd_get_oper_centr_freq_seg1_idx(iface->conf),
  		iface->dfs_cac_ms / 1000);
  
@@ -193,7 +193,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	res = hostapd_start_dfs_cac(
  		iface, iface->conf->hw_mode, iface->freq, iface->conf->channel,
  		iface->conf->ieee80211n, iface->conf->ieee80211ac,
-@@ -959,14 +1017,14 @@ int hostapd_handle_dfs(struct hostapd_if
+@@ -960,14 +1018,14 @@ int hostapd_handle_dfs(struct hostapd_if
  		hostapd_get_oper_chwidth(iface->conf),
  		hostapd_get_oper_centr_freq_seg0_idx(iface->conf),
  		hostapd_get_oper_centr_freq_seg1_idx(iface->conf),
@@ -210,7 +210,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		/* Cache background radar parameters. */
  		iface->radar_background.channel = iface->conf->channel;
  		iface->radar_background.secondary_channel =
-@@ -987,6 +1045,36 @@ int hostapd_handle_dfs(struct hostapd_if
+@@ -988,6 +1046,36 @@ int hostapd_handle_dfs(struct hostapd_if
  
  		iface->radar_background.temp_ch = 1;
  		return 1;
@@ -247,7 +247,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  
  	return 0;
-@@ -1389,6 +1477,15 @@ int hostapd_dfs_complete_cac(struct host
+@@ -1451,6 +1539,15 @@ int hostapd_dfs_complete_cac(struct host
  				hostapd_setup_interface_complete(iface, 0);
  				iface->cac_started = 0;
  			}

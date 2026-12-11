@@ -37,7 +37,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
 --- a/src/ap/ieee802_11.c
 +++ b/src/ap/ieee802_11.c
-@@ -8809,6 +8809,31 @@ bool hostapd_is_multiple_link_mld(struct
+@@ -8800,6 +8800,31 @@ bool hostapd_is_multiple_link_mld(struct
  #endif /* CONFIG_IEEE80211BE */
  
  
@@ -69,7 +69,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int hostapd_process_assoc_ml_info(struct hostapd_data *hapd,
  				  struct sta_info *sta,
  				  const u8 *ies, size_t ies_len,
-@@ -8857,6 +8882,7 @@ int hostapd_process_assoc_ml_info(struct
+@@ -8848,6 +8873,7 @@ int hostapd_process_assoc_ml_info(struct
  				ieee80211_ml_build_assoc_resp(hapd, link, sta,
  							      false);
  		} else {
@@ -77,7 +77,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			if (ieee80211_ml_process_link(
  				    bss, sta, link, ies, ies_len,
  				    reassoc ? LINK_PARSE_REASSOC :
-@@ -8894,6 +8920,32 @@ static void send_deauth(struct hostapd_d
+@@ -8885,6 +8911,32 @@ static void send_deauth(struct hostapd_d
  }
  
  
@@ -110,7 +110,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static int add_associated_sta(struct hostapd_data *hapd,
  			      struct sta_info *sta, int reassoc)
  {
-@@ -8904,7 +8956,7 @@ static int add_associated_sta(struct hos
+@@ -8895,7 +8947,7 @@ static int add_associated_sta(struct hos
  	struct ieee80211_uhr_capabilities uhr_cap;
  	int set = 1;
  	const u8 *mld_link_addr = NULL;
@@ -119,7 +119,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	u16 eml_cap = 0;
  
  #ifdef CONFIG_ENC_ASSOC
-@@ -8967,6 +9019,7 @@ static int add_associated_sta(struct hos
+@@ -8958,6 +9010,7 @@ static int add_associated_sta(struct hos
  		hostapd_drv_sta_remove(hapd, sta->addr);
  		wpa_auth_sm_event(sta->wpa_sm, WPA_DRV_STA_REMOVED);
  		set = 0;
@@ -127,7 +127,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		/*
  		 * The new driver entry has no key until the 4-way handshake or
  		 * the FT key installation. Clear the flag without an event,
-@@ -9055,6 +9108,11 @@ static int add_associated_sta(struct hos
+@@ -9046,6 +9099,11 @@ static int add_associated_sta(struct hos
  
  	sta->added_unassoc = 0;
  

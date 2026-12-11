@@ -1,25 +1,32 @@
 From 01eaefcaf5cd7ce715fd8759b3b4bc23b0d2d2f9 Mon Sep 17 00:00:00 2001
 From: StanleyYP Wang <StanleyYP.Wang@mediatek.com>
 Date: Wed, 15 Nov 2023 15:06:00 +0800
-Subject: [PATCH 096/149] mtk: hostapd: add support for DFS channel switching
- with csa sent
+Subject: [PATCH 096/149] mtk: hostapd: use the background chain for a DFS
+ channel switch
 
-Upstream hostapd handles a chan_switch control command to a DFS
-channel with a restart of the interface and a CAC, and every client
-disconnects. This patch announces the switch with a CSA instead, and
-the kernel runs the CAC after the countdown. During that CAC the AP
-stays enabled, but it ignores beacon updates and management frames.
+A chan_switch control command to a DFS channel that needs a CAC
+restarts the interface, unless the driver runs the CAC after the
+switch. In both cases the AP sends no frame during the CAC. With the
+background chain, the AP switches to an available temporary channel
+instead, and the chain runs the CAC of the target. When that CAC
+ends, the AP switches to the target, so it stays on the air. A
+switch to an available target moves the chain when the target
+overlaps it or the width changes. A channel switch for a config
+change, from the ucode interface, uses a free chain in the same way
+but keeps the AP on its own channel during the chain CAC, so that the
+AP moves once. A chain that runs its CAC on the target block serves
+that switch, and a later switch replaces the pending move. A target
+that overlaps the AP channel does not take the chain, because the
+chain would then run on a channel that the AP uses.
 
 A target in non-occupancy fails the command, and so does a width
-that the HT, VHT and HE flags do not carry. With the background
-chain, the AP waits on an available temporary channel while the chain
-runs the CAC of the target. hostapd drops its record of the chain
-when an accepted CSA overlaps an idle chain, and after a failed chain
-start other than -EBUSY. A failed chain start fails the command only
-when the AP waits on a temporary channel. During a CAC on the
-operating channel, the command restarts the interface on the
-requested channel, also on an ACS radio. If no BSS accepts the CSA,
-no chain CAC starts, as in
+that the HT, VHT and HE flags do not allow. hostapd drops its record
+of the chain after a failed chain start other than -EBUSY, and the
+end of the switch arms the chain again. A failed chain start fails
+the command only when the AP waits on a temporary channel. During a
+CAC on the operating channel, the command restarts the interface on
+the requested channel, also on an ACS radio. If no BSS accepts the
+CSA, no chain CAC starts, as in
 mtk-openwrt-feeds 6e4012670571 ("[openwrt-24][MAC80211][WiFi7]
 [kernel 6.6][Prepare for Filogic 880/860/850 20250905 MP4.2
 Release]").
@@ -28,14 +35,13 @@ Signed-off-by: StanleyYP Wang <StanleyYP.Wang@mediatek.com>
 Co-developed-by: Chad Monroe <chad@monroe.io>
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- hostapd/ctrl_iface.c   | 162 ++++++++++++++++++++++---------
- src/ap/beacon.c        |   5 +
+ hostapd/ctrl_iface.c   | 129 ++++++++++++++-----
  src/ap/ctrl_iface_ap.c |   8 ++
- src/ap/dfs.c           | 210 ++++++++++++++++++++++++++++++++++++-----
- src/ap/dfs.h           |  12 ++-
- src/ap/hostapd.c       |   2 +
- src/ap/ieee802_11.c    |   5 +
- 7 files changed, 333 insertions(+), 71 deletions(-)
+ src/ap/dfs.c           | 330 ++++++++++++++++++++++++++++++++++++++++++++++++---
+ src/ap/dfs.h           |  16 +++-
+ src/ap/hostapd.c       |   2 ++
+ src/ap/hostapd.h       |   3 +++
+ 6 files changed, 429 insertions(+), 59 deletions(-)
 
 --- a/hostapd/ctrl_iface.c
 +++ b/hostapd/ctrl_iface.c
@@ -57,7 +63,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	unsigned int num_err = 0;
  	int err = 0;
  
-@@ -2745,63 +2746,72 @@ static int hostapd_ctrl_iface_chan_switc
+@@ -2745,52 +2746,102 @@ static int hostapd_ctrl_iface_chan_switc
  		settings.link_id = iface->bss[0]->mld_link_id;
  #endif /* CONFIG_IEEE80211BE */
  
@@ -129,8 +135,17 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 -	if (settings.freq_params.center_freq2)
 -		dfs_range += hostapd_is_dfs_overlap(
 -			iface, bandwidth, settings.freq_params.center_freq2);
--
--	if (dfs_range && !settings.freq_params.radar_background) {
++	bw_changed = oper_chwidth != hostapd_get_oper_chwidth(iface->conf);
++	state = hostapd_dfs_get_target_state(iface, bandwidth, freq,
++					     settings.freq_params.center_freq2);
++	if (state == HOSTAPD_CHAN_DFS_UNAVAILABLE) {
++		wpa_printf(MSG_INFO,
++			   "chanswitch: target channel is UNAVAILABLE, so stop switching");
++		return -1;
++	}
+ 
+-	if (dfs_range && !settings.freq_params.radar_background &&
+-	    !hostapd_dfs_csa_cac_ms(iface, &settings.freq_params)) {
 -		ret = ieee80211_freq_to_chan(settings.freq_params.freq, &chan);
 -		if (ret == NUM_HOSTAPD_MODES) {
 -			wpa_printf(MSG_ERROR,
@@ -140,35 +155,13 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 -				   settings.freq_params.bandwidth);
 -			return -1;
 -		}
--
++	if (iface->cac_started && !iface->csa_cac) {
++		wpa_printf(MSG_DEBUG,
++			   "CAC is in progress - switching channel without CSA");
++		return hostapd_force_channel_switch(iface, &settings);
++	}
+ 
 -		settings.freq_params.channel = chan;
--
--		wpa_printf(MSG_DEBUG,
--			   "DFS/CAC to (channel=%u, freq=%d, sec_channel_offset=%d, bw=%d, center_freq1=%d)",
--			   settings.freq_params.channel,
--			   settings.freq_params.freq,
--			   settings.freq_params.sec_channel_offset,
--			   settings.freq_params.bandwidth,
--			   settings.freq_params.center_freq1);
--
--		/* Perform CAC and switch channel */
--		iface->is_ch_switch_dfs = true;
--		hostapd_switch_channel_fallback(iface, &settings.freq_params);
--		return 0;
-+	bw_changed = oper_chwidth != hostapd_get_oper_chwidth(iface->conf);
-+	state = hostapd_dfs_get_target_state(iface, bandwidth, freq,
-+					     settings.freq_params.center_freq2);
-+	if (state == HOSTAPD_CHAN_DFS_UNAVAILABLE) {
-+		wpa_printf(MSG_INFO,
-+			   "chanswitch: target channel is UNAVAILABLE, so stop switching");
-+		return -1;
- 	}
- 
- 	if (iface->cac_started) {
-@@ -2810,6 +2820,23 @@ static int hostapd_ctrl_iface_chan_switc
- 		return hostapd_force_channel_switch(iface, &settings);
- 	}
- 
 +	/* an accepted switch replaces a pending move to the chain */
 +	temp_ch = iface->radar_background.temp_ch;
 +	iface->radar_background.temp_ch = 0;
@@ -185,11 +178,29 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	default:
 +		break;
 +	}
-+
+ 
++	/* A driver without a CAC after a switch takes a target that needs a
++	 * CAC only by a restart. A switch to a temporary channel needs no
++	 * CAC, because the chain runs it on the target. */
++	if (cac_required && !iface->radar_background.temp_ch &&
++	    !hostapd_dfs_csa_cac_ms(iface, &settings.freq_params)) {
+ 		wpa_printf(MSG_DEBUG,
+ 			   "DFS/CAC to (channel=%u, freq=%d, sec_channel_offset=%d, bw=%d, center_freq1=%d)",
+ 			   settings.freq_params.channel,
+@@ -2805,12 +2856,6 @@ static int hostapd_ctrl_iface_chan_switc
+ 		return 0;
+ 	}
+ 
+-	if (iface->cac_started && !iface->csa_cac) {
+-		wpa_printf(MSG_DEBUG,
+-			   "CAC is in progress - switching channel without CSA");
+-		return hostapd_force_channel_switch(iface, &settings);
+-	}
+-
  	for (i = 0; i < iface->num_bss; i++) {
  
  		/* Save CHAN_SWITCH VHT, HE, and EHT config */
-@@ -2823,8 +2850,13 @@ static int hostapd_ctrl_iface_chan_switc
+@@ -2824,8 +2869,13 @@ static int hostapd_ctrl_iface_chan_switc
  		}
  	}
  
@@ -200,64 +211,29 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		return ret;
 +	}
 +
-+	hostapd_dfs_csa_started(iface, &settings.freq_params);
++	iface->radar_background.config_move = 0;
  
  	/* The kernel skips the CAC only for a switch that it accepts */
  	if (settings.freq_params.radar_background)
-@@ -2836,6 +2868,52 @@ static int hostapd_ctrl_iface_chan_switc
+@@ -2837,6 +2887,17 @@ static int hostapd_ctrl_iface_chan_switc
  			settings.freq_params.center_freq2,
  			HOSTAPD_CHAN_DFS_AVAILABLE);
  
-+	if (background_radar) {
-+		u8 seg0 = 0, seg1 = 0;
-+		int cac_ret;
-+
-+		ieee80211_freq_to_chan(background_settings.freq_params.center_freq1, &seg0);
-+		ieee80211_freq_to_chan(background_settings.freq_params.center_freq2, &seg1);
-+		cac_ret = hostapd_start_dfs_cac(iface, iface->conf->hw_mode,
-+						background_settings.freq_params.freq,
-+						background_settings.freq_params.channel,
-+						background_settings.freq_params.ht_enabled,
-+						background_settings.freq_params.vht_enabled,
-+						background_settings.freq_params.he_enabled,
-+						background_settings.freq_params.eht_enabled,
-+						background_settings.freq_params.sec_channel_offset,
-+						oper_chwidth, seg0, seg1, true);
-+		/* on -EBUSY the kernel keeps the chain that it holds; any
-+		 * other error drops it
-+		 */
-+		if (cac_ret == -EBUSY) {
-+			wpa_printf(MSG_INFO,
-+				   "DFS: the chain CAC is still pending, the record stays");
-+		} else if (cac_ret) {
-+			wpa_printf(MSG_ERROR, "Background radar start dfs cac failed, %d",
-+				   cac_ret);
-+			iface->radar_background.channel = -1;
-+			iface->radar_background.cac_started = 0;
-+		}
-+
-+		/* Without the CAC the AP stays on the temporary channel, so the
-+		 * requested channel is not reached.
-+		 */
-+		if (cac_ret) {
-+			ret = iface->radar_background.temp_ch ? -1 : 0;
-+			iface->radar_background.temp_ch = 0;
-+			return ret;
-+		}
-+
-+		/* Cache background radar parameters. */
-+		iface->radar_background.channel = background_settings.freq_params.channel;
-+		iface->radar_background.secondary_channel =
-+			background_settings.freq_params.sec_channel_offset;
-+		iface->radar_background.freq = background_settings.freq_params.freq;
-+		iface->radar_background.centr_freq_seg0_idx = seg0;
-+		iface->radar_background.centr_freq_seg1_idx = seg1;
++	/* Without the CAC the AP stays on the temporary channel, so the
++	 * requested channel is not reached.
++	 */
++	if (background_radar &&
++	    hostapd_dfs_chain_cac_start(iface, &background_settings.freq_params,
++					oper_chwidth)) {
++		ret = iface->radar_background.temp_ch ? -1 : 0;
++		iface->radar_background.temp_ch = 0;
++		return ret;
 +	}
 +
  	return 0;
  #else /* NEED_AP_MLME */
  	return -1;
-@@ -4697,9 +4775,9 @@ hostapd_ctrl_iface_set_offchan_ctrl(stru
+@@ -4689,9 +4750,9 @@ hostapd_ctrl_iface_set_offchan_ctrl(stru
  	else
  		return -1;
  
@@ -269,23 +245,9 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		if (chan->chan == channel) {
  			chan_found = true;
  			break;
---- a/src/ap/beacon.c
-+++ b/src/ap/beacon.c
-@@ -3335,6 +3335,11 @@ static int __ieee802_11_set_beacon(struc
- 	first = !hapd->beacon_set_done;
- #endif /* CONFIG_IEEE80211AX */
- 
-+	if (iface->cac_started) {
-+		wpa_printf(MSG_DEBUG, "Ignore set beacons during CAC period");
-+		return 0;
-+	}
-+
- 	hapd->beacon_set_done = 1;
- 	hapd->beacon_started = 1;
- 
 --- a/src/ap/ctrl_iface_ap.c
 +++ b/src/ap/ctrl_iface_ap.c
-@@ -1555,6 +1555,7 @@ int hostapd_parse_csa_settings(struct ho
+@@ -1575,6 +1575,7 @@ int hostapd_parse_csa_settings(struct ho
  	struct hostapd_hw_modes *target_mode;
  	char *end;
  	int ret;
@@ -293,7 +255,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	os_memset(settings, 0, sizeof(*settings));
  	settings->cs_count = strtol(pos, &end, 10);
-@@ -1574,6 +1575,13 @@ int hostapd_parse_csa_settings(struct ho
+@@ -1594,6 +1595,13 @@ int hostapd_parse_csa_settings(struct ho
  
  	settings->freq_params.radar_background = !!os_strstr(pos, " skip_cac");
  
@@ -309,7 +271,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		wpa_printf(MSG_DEBUG,
 --- a/src/ap/dfs.c
 +++ b/src/ap/dfs.c
-@@ -244,14 +244,15 @@ static int is_in_chanlist(struct hostapd
+@@ -245,14 +245,15 @@ static int is_in_chanlist(struct hostapd
   */
  int dfs_find_channel(struct hostapd_iface *iface,
  		     struct hostapd_channel_data **ret_chan,
@@ -328,7 +290,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	wpa_printf(MSG_DEBUG, "DFS new chan checking %d channels", n_chans);
  	for (i = 0; i < mode->num_channels; i++) {
-@@ -265,8 +266,7 @@ int dfs_find_channel(struct hostapd_ifac
+@@ -266,8 +267,7 @@ int dfs_find_channel(struct hostapd_ifac
  		}
  
  		/* Skip HT40/VHT incompatible channels */
@@ -338,7 +300,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		    (!dfs_is_chan_allowed(chan, n_chans) ||
  		     !(chan->allowed_bw & HOSTAPD_CHAN_WIDTH_40P))) {
  			wpa_printf(MSG_DEBUG,
-@@ -559,7 +559,7 @@ dfs_get_valid_channel(struct hostapd_ifa
+@@ -560,7 +560,7 @@ dfs_get_valid_channel(struct hostapd_ifa
  		return NULL;
  
  	/* Get the count first */
@@ -347,7 +309,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	wpa_printf(MSG_DEBUG, "DFS: num_available_chandefs=%d",
  		   num_available_chandefs);
  	if (num_available_chandefs == 0)
-@@ -582,7 +582,7 @@ dfs_get_valid_channel(struct hostapd_ifa
+@@ -583,7 +583,7 @@ dfs_get_valid_channel(struct hostapd_ifa
  	chan_idx = _rand % num_available_chandefs;
  	wpa_printf(MSG_DEBUG, "DFS: Picked random entry from the list: %d/%d",
  		   chan_idx, num_available_chandefs);
@@ -356,7 +318,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (!chan) {
  		wpa_printf(MSG_DEBUG, "DFS: no random channel found");
  		return NULL;
-@@ -612,7 +612,7 @@ dfs_get_valid_channel(struct hostapd_ifa
+@@ -613,7 +613,7 @@ dfs_get_valid_channel(struct hostapd_ifa
  		for (i = 0; i < num_available_chandefs - 1; i++) {
  			/* start from chan_idx + 1, end when chan_idx - 1 */
  			chan_idx2 = (chan_idx + 1 + i) % num_available_chandefs;
@@ -365,35 +327,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			if (chan2 && abs(chan2->chan - chan->chan) > 12) {
  				/* two channels are not adjacent */
  				sec_chan_idx_80p80 = chan2->chan;
-@@ -1500,10 +1500,10 @@ int hostapd_dfs_complete_cac(struct host
- 			 * another radio.
- 			 */
- 			if (iface->state != HAPD_IFACE_ENABLED &&
--			    hostapd_is_dfs_chan_available(iface)) {
-+			    hostapd_is_dfs_chan_available(iface))
- 				hostapd_setup_interface_complete(iface, 0);
--				iface->cac_started = 0;
--			}
-+
-+			iface->cac_started = 0;
- 
- 			/*
- 			 * When background radar is enabled but the CAC completion
-@@ -1517,6 +1517,13 @@ int hostapd_dfs_complete_cac(struct host
- 	} else if (hostapd_dfs_is_background_event(iface, freq)) {
- 		iface->radar_background.cac_started = 0;
- 		hostapd_dfs_update_background_chain(iface);
-+	} else if (iface->state == HAPD_IFACE_ENABLED) {
-+		int i;
-+
-+		iface->cac_started = 0;
-+		/* Clear all the CSA params if the switch to DFS channel fails */
-+		for (i = 0; i < iface->num_bss; i++)
-+			hostapd_cleanup_cs_params(iface->bss[i]);
- 	}
- 
- 	iface->radar_detected = false;
-@@ -1562,6 +1569,9 @@ int hostapd_dfs_pre_cac_expired(struct h
+@@ -1630,6 +1630,9 @@ int hostapd_dfs_pre_cac_expired(struct h
  		return 0;
  	}
  
@@ -403,17 +337,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	return 0;
  }
  
-@@ -2210,7 +2220,8 @@ int hostapd_dfs_start_cac(struct hostapd
- 		/* This is called when the driver indicates that an offloaded
- 		 * DFS has started CAC. radar_detected might be set for previous
- 		 * DFS channel. Clear it for this new CAC process. */
--		hostapd_set_state(iface, HAPD_IFACE_DFS);
-+		if (iface->drv_flags & WPA_DRIVER_FLAGS_DFS_OFFLOAD)
-+			hostapd_set_state(iface, HAPD_IFACE_DFS);
- 		iface->cac_started = 1;
- 
- 		/* Clear radar_detected in case it is for the previous
-@@ -2278,14 +2289,15 @@ int hostapd_handle_dfs_offload(struct ho
+@@ -2492,14 +2495,15 @@ int hostapd_handle_dfs_offload(struct ho
  }
  
  
@@ -433,7 +357,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	if (!iface->conf->ieee80211h || !mode ||
  	    mode->mode != HOSTAPD_MODE_IEEE80211A)
-@@ -2318,18 +2330,164 @@ int hostapd_is_dfs_overlap(struct hostap
+@@ -2532,18 +2536,300 @@ int hostapd_is_dfs_overlap(struct hostap
  		if (!(chan->flag & HOSTAPD_CHAN_RADAR))
  			continue;
  
@@ -530,20 +454,6 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +}
 +
 +
-+/* The kernel stops a chain without a running CAC that overlaps the target
-+ * of an accepted CSA, and it sends no event for that chain.
-+ */
-+void hostapd_dfs_csa_started(struct hostapd_iface *iface,
-+			     const struct hostapd_freq_params *target)
-+{
-+	if (iface->radar_background.cac_started ||
-+	    !dfs_csa_overlaps_chain(iface, target))
-+		return;
-+
-+	iface->radar_background.channel = -1;
-+}
-+
-+
 +/*
 + * DFS handler for CSA
 + * 1  - update background radar with the filled setting
@@ -564,7 +474,6 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	if (!dfs_use_radar_background(iface)) {
 +		if (settings->cs_count < 5)
 +			settings->cs_count = 5;
-+		settings->block_tx = cac_required;
 +		return 0;
 +	}
 +
@@ -607,10 +516,161 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	freq_params->center_freq2 = 0;
 +
 +	return 1;
++}
++
++
++/* On -EBUSY the kernel keeps the chain that it holds; any other error drops
++ * it, and the switch that the command sends arms the chain at its end. A
++ * started chain needs no arm at the end of a switch. */
++int hostapd_dfs_chain_cac_start(struct hostapd_iface *iface,
++				const struct hostapd_freq_params *chain,
++				int oper_chwidth)
++{
++	u8 seg0 = 0, seg1 = 0;
++	int ret;
++
++	ieee80211_freq_to_chan(chain->center_freq1, &seg0);
++	ieee80211_freq_to_chan(chain->center_freq2, &seg1);
++	ret = hostapd_start_dfs_cac(iface, iface->conf->hw_mode, chain->freq,
++				    chain->channel, chain->ht_enabled,
++				    chain->vht_enabled, chain->he_enabled,
++				    chain->eht_enabled, chain->sec_channel_offset,
++				    oper_chwidth, seg0, seg1, true);
++	if (ret == -EBUSY) {
++		wpa_printf(MSG_INFO,
++			   "DFS: the chain CAC is still pending, the record stays");
++		return ret;
++	}
++	if (ret) {
++		wpa_printf(MSG_ERROR, "Background radar start dfs cac failed, %d",
++			   ret);
++		iface->radar_background.channel = -1;
++		iface->radar_background.cac_started = 0;
++		iface->radar_background.update_after_csa = 1;
++		return ret;
++	}
++
++	iface->radar_background.channel = chain->channel;
++	iface->radar_background.secondary_channel = chain->sec_channel_offset;
++	iface->radar_background.freq = chain->freq;
++	iface->radar_background.centr_freq_seg0_idx = seg0;
++	iface->radar_background.centr_freq_seg1_idx = seg1;
++	iface->radar_background.update_after_csa = 0;
++
++	return 0;
++}
++
++
++/* Aligned blocks overlap where the primary channel of one lies in the
++ * other. */
++static bool dfs_csa_overlaps_ap(struct hostapd_iface *iface,
++				const struct hostapd_freq_params *target)
++{
++	int half = (target->bandwidth > 20 ? target->bandwidth : 20) / 2;
++	int center = target->center_freq1 ? target->center_freq1 : target->freq;
++
++	return abs(iface->freq - center) < half ||
++		(target->center_freq2 &&
++		 abs(iface->freq - target->center_freq2) < half) ||
++		dfs_are_channels_overlapped(iface, target->freq, CHAN_WIDTH_20,
++					    0, 0);
++}
++
++
++/* The CAC of the chain covers its whole block, so the move can take the
++ * primary channel of the target. */
++static bool dfs_chain_adopt_target(struct hostapd_iface *iface,
++				   struct hostapd_freq_params *target)
++{
++	u8 seg0 = 0, seg1 = 0;
++
++	ieee80211_freq_to_chan(target->center_freq1, &seg0);
++	ieee80211_freq_to_chan(target->center_freq2, &seg1);
++	if (iface->radar_background.channel == -1 ||
++	    iface->radar_background.chwidth !=
++	    (int) hostapd_chan_width_from_freq_params(target) ||
++	    iface->radar_background.centr_freq_seg0_idx != seg0 ||
++	    iface->radar_background.centr_freq_seg1_idx != seg1)
++		return false;
++
++	iface->radar_background.channel = target->channel;
++	iface->radar_background.secondary_channel = target->sec_channel_offset;
++	iface->radar_background.freq = target->freq;
++
++	return true;
++}
++
++
++/*
++ * A switch to a target that needs a CAC: the chain runs that CAC while the
++ * BSSs stay on their channel, and the end of the CAC moves them, as after a
++ * radar. 1 where the chain takes the switch. A later request replaces a
++ * pending move.
++ */
++int hostapd_dfs_csa_chain_cac(struct hostapd_iface *iface,
++			      const struct hostapd_freq_params *target)
++{
++	struct hostapd_freq_params chain = *target;
++	u8 chan;
++
++	iface->radar_background.temp_ch = 0;
++	iface->radar_background.config_move = 0;
++
++	if (!dfs_use_radar_background(iface) ||
++	    hostapd_csa_in_progress(iface) ||
++	    !hostapd_dfs_csa_cac_ms(iface, target) ||
++	    dfs_csa_overlaps_ap(iface, target) ||
++	    ieee80211_freq_to_chan(target->freq, &chan) == NUM_HOSTAPD_MODES)
++		return 0;
++
++	chain.channel = chan;
++	if (iface->radar_background.cac_started) {
++		if (!dfs_chain_adopt_target(iface, &chain))
++			return 0;
++	} else if (hostapd_dfs_chain_cac_start(
++			   iface, &chain,
++			   hostapd_chan_width_from_freq_params(&chain))) {
++		return 0;
++	}
++
++	iface->radar_background.temp_ch = 1;
++	iface->radar_background.config_move = 1;
++
++	return 1;
++}
++
++
++/* The time in ms that the chain CAC of a pending config move has left, or
++ * -1 without such a move. The AP runs no CAC of its own during the move, so
++ * dfs_cac_start holds the start of the chain CAC. */
++int hostapd_dfs_chain_move_left_ms(struct hostapd_iface *iface)
++{
++	struct hostapd_hw_modes *mode = iface->current_mode;
++	struct os_reltime age;
++	int cac_ms = 0, i;
++
++	if (!iface->radar_background.temp_ch ||
++	    !iface->radar_background.config_move)
++		return -1;
++	if (!iface->radar_background.cac_started || !mode)
++		return 0;
++
++	for (i = 0; i < mode->num_channels; i++) {
++		struct hostapd_channel_data *chan = &mode->channels[i];
++
++		if ((chan->flag & HOSTAPD_CHAN_RADAR) &&
++		    dfs_background_chandef_contains(iface, chan->freq))
++			cac_ms = MAX(cac_ms, (int) chan->dfs_cac_ms);
++	}
++
++	os_reltime_age(&iface->dfs_cac_start, &age);
++
++	return MAX((cac_ms ? cac_ms : 60000) -
++		   (int) (age.sec * 1000 + age.usec / 1000), 0);
  }
 --- a/src/ap/dfs.h
 +++ b/src/ap/dfs.h
-@@ -44,17 +44,23 @@ int hostapd_dfs_start_cac(struct hostapd
+@@ -44,8 +44,8 @@ int hostapd_dfs_start_cac(struct hostapd
  			  int ht_enabled, int chan_offset, int chan_width,
  			  int cf1, int cf2);
  int hostapd_handle_dfs_offload(struct hostapd_iface *iface);
@@ -618,6 +678,10 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 -			   int center_freq);
 +int hostapd_dfs_get_target_state(struct hostapd_iface *iface, enum chan_width width,
 +				 int center_freq, int center_freq2);
+ int hostapd_dfs_csa_cac_ms(struct hostapd_iface *iface,
+ 			   const struct hostapd_freq_params *freq);
+ int hostapd_dfs_csa_cac_left_ms(struct hostapd_iface *iface,
+@@ -53,12 +53,22 @@ int hostapd_dfs_csa_cac_left_ms(struct h
  bool dfs_use_radar_background(struct hostapd_iface *iface);
  int dfs_find_channel(struct hostapd_iface *iface,
  		     struct hostapd_channel_data **ret_chan,
@@ -633,27 +697,17 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +			   struct csa_settings *settings,
 +			   struct csa_settings *background_settings,
 +			   bool cac_required, bool bw_changed);
-+void hostapd_dfs_csa_started(struct hostapd_iface *iface,
-+			     const struct hostapd_freq_params *target);
++int hostapd_dfs_chain_cac_start(struct hostapd_iface *iface,
++				const struct hostapd_freq_params *chain,
++				int oper_chwidth);
++int hostapd_dfs_csa_chain_cac(struct hostapd_iface *iface,
++			      const struct hostapd_freq_params *target);
++int hostapd_dfs_chain_move_left_ms(struct hostapd_iface *iface);
  
  #endif /* DFS_H */
---- a/src/ap/ieee802_11.c
-+++ b/src/ap/ieee802_11.c
-@@ -11374,6 +11374,11 @@ int ieee802_11_mgmt(struct hostapd_data
- 	}
- #endif /* CONFIG_IEEE80211BE */
- 
-+	if (hapd->iface->cac_started) {
-+		wpa_printf(MSG_DEBUG, "MGMT: Ignore management frame during CAC");
-+		return 1;
-+	}
-+
- 	if (stype == WLAN_FC_STYPE_PROBE_REQ) {
- 		handle_probe_req(hapd, mgmt, len, fi, no_sta);
- 		return 1;
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
-@@ -7568,6 +7568,8 @@ int hostapd_force_channel_switch(struct
+@@ -7681,6 +7681,8 @@ int hostapd_force_channel_switch(struct
  		return ret;
  	}
  
@@ -662,3 +716,15 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	ret = hostapd_enable_iface(iface);
  	if (ret)
  		wpa_printf(MSG_DEBUG, "Failed to enable the interface");
+--- a/src/ap/hostapd.h
++++ b/src/ap/hostapd.h
+@@ -858,6 +858,9 @@ struct hostapd_iface {
+ 		 * CAC detection on radar offchain.
+ 		 */
+ 		unsigned int temp_ch:1;
++		/* The pending move serves a config switch; the AP stays when
++		 * the chain leaves its block */
++		unsigned int config_move:1;
+ 		/* CAC started on radar offchain */
+ 		unsigned int cac_started:1;
+ 		/* Chain move deferred until the running CSA ends */

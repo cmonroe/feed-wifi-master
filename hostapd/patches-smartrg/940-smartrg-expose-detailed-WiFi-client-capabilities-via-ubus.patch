@@ -42,7 +42,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/src/ap/ieee802_11.c
 +++ b/src/ap/ieee802_11.c
-@@ -8146,6 +8146,14 @@ skip_wpa_ies:
+@@ -8137,6 +8137,14 @@ skip_wpa_ies:
  		hostapd_wfa_capab(hapd, sta, elems->wfa_capab,
  				  elems->wfa_capab + elems->wfa_capab_len);
  
@@ -59,7 +59,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		struct wpa_state_machine *sm = sta->wpa_sm;
 --- a/src/ap/sta_info.c
 +++ b/src/ap/sta_info.c
-@@ -647,6 +647,8 @@ void ap_free_sta(struct hostapd_data *ha
+@@ -650,6 +650,8 @@ void ap_free_sta(struct hostapd_data *ha
  	os_free(sta->t_c_url);
  	wpabuf_free(sta->hs20_deauth_req);
  	os_free(sta->hs20_session_info_url);
@@ -70,7 +70,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	sae_clear_data(sta->sae);
 --- a/src/ap/sta_info.h
 +++ b/src/ap/sta_info.h
-@@ -415,6 +415,9 @@ struct sta_info {
+@@ -429,6 +429,9 @@ struct sta_info {
  	/* Last received auth/assoc frame from driver had no_sta flag */
  	bool no_sta;
  
@@ -252,13 +252,13 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +			continue;
 +		blobmsg_add_u8(&b, flags[i].name, val);
 +	}
-+
+ 
+-	supported_mcs = blobmsg_open_table(&b, "mcs_map");
 +	for (int i = 0; i < ARRAY_SIZE(values); i++) {
 +		uint16_t val = (cap_info & values[i].mask) >> values[i].shift;
 +		blobmsg_add_u32(&b, values[i].name, val);
 +	}
- 
--	supported_mcs = blobmsg_open_table(&b, "mcs_map");
++
 +	mcs_table = blobmsg_open_table(&b, "mcs_map");
  
 -	/* RX map */
@@ -293,12 +293,14 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +		}
 +	}
 +	return value;
-+}
-+
-+static void
+ }
+ 
+ static void
+-hostapd_parse_capab_blobmsg(struct sta_info *sta)
 +capab_table_add(const char *table_name, const bitfield_descriptor *capas,
 +		uint8_t capas_len, uint8_t *data, bool filter_false)
-+{
+ {
+-	void *r, *v;
 +	void *table = table_name ? blobmsg_open_table(&b, table_name) : NULL;
 +
 +	for (int i = 0; i < capas_len; i++) {
@@ -311,7 +313,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +		uint8_t byte_idx = capas[i].bitstart / 8;
 +		uint8_t bit_mask = 1 << (capas[i].bitstart % 8);
 +		uint8_t bit_val = !!(data[byte_idx] & bit_mask);
-+
+ 
+-	v = blobmsg_open_table(&b, "capabilities");
 +		if (filter_false && !bit_val)
 +			continue;
 +
@@ -320,13 +323,11 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +
 +	if (table_name)
 +		blobmsg_close_table(&b, table);
- }
- 
- static void
--hostapd_parse_capab_blobmsg(struct sta_info *sta)
++}
++
++static void
 +ht_mcs_map_add(uint8_t *mcs_bitmask, uint8_t nss, bool ueqm)
- {
--	void *r, *v;
++{
 +	static const ht_mcs_t ht_mcs[] = {
 +		{ "1ss",  0,  7 },
 +		{ "2ss",  8, 15 },
@@ -357,8 +358,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +				byte_idx--;
 +			}
 +		}
- 
--	v = blobmsg_open_table(&b, "capabilities");
++
 +		if (i == 0 && (mcs_bitmask[4] & 0x01))
 +			value = HT_MCS_32;
 +
@@ -900,11 +900,13 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +		eht_capab_add(&eht_tmp, elems->eht_capabilities_len, &he_tmp,
 +			      freq, filter_false);
 +		blobmsg_close_table(&b, table);
-+	}
-+
+ 	}
+ 
+-	/* ToDo: Add HT / HE capability parsing */
 +	blobmsg_close_table(&b, capab);
 +}
-+
+ 
+-	blobmsg_close_table(&b, v);
 +static void
 +sta_vendors_add(struct sta_info *sta)
 +{
@@ -929,9 +931,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +		for (int i = 0; i < data_len; i++, out += 2)
 +			sprintf(out, "%02x", ie_data[i]);
 +		blobmsg_add_string_buffer(&b);
- 	}
- 
--	/* ToDo: Add HT / HE capability parsing */
++	}
++
 +out:
 +	blobmsg_close_table(&b, table);
 +}
@@ -958,14 +959,13 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	for (i = 0; i < len; i++)
 +		blobmsg_add_u32(&b, "", rates[i] >> 1);
 +	os_free(rates);
- 
--	blobmsg_close_table(&b, v);
++
 +out:
 +	blobmsg_close_array(&b, r);
  }
  
  static void
-@@ -425,7 +1144,8 @@ hostapd_ubus_sta_security_add(struct sta
+@@ -463,7 +1182,8 @@ hostapd_ubus_sta_security_add(struct sta
  
  /* A non-AP MLD is listed once, with the station of its association link. */
  static void
@@ -975,7 +975,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  {
  	struct hostap_sta_driver_data sta_driver_data;
  	struct sta_info *sta;
-@@ -440,42 +1160,67 @@ hostapd_bss_clients_add(struct hostapd_d
+@@ -478,42 +1198,67 @@ hostapd_bss_clients_add(struct hostapd_d
  		{ "authorized", WLAN_STA_AUTHORIZED },
  		{ "preauth", WLAN_STA_PREAUTH },
  		{ "wds", WLAN_STA_WDS },
@@ -1046,7 +1046,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		}
  		blobmsg_close_array(&b, r);
  
-@@ -486,8 +1231,8 @@ hostapd_bss_clients_add(struct hostapd_d
+@@ -524,8 +1269,8 @@ hostapd_bss_clients_add(struct hostapd_d
  			blobmsg_add_string_buffer(&b);
  #endif
  
@@ -1057,7 +1057,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			r = blobmsg_open_table(&b, "bytes");
  			blobmsg_add_u64(&b, "rx", sta_driver_data.rx_bytes);
  			blobmsg_add_u64(&b, "tx", sta_driver_data.tx_bytes);
-@@ -501,7 +1246,6 @@ hostapd_bss_clients_add(struct hostapd_d
+@@ -539,7 +1284,6 @@ hostapd_bss_clients_add(struct hostapd_d
  			blobmsg_add_u32(&b, "tx", sta_driver_data.tx_packets);
  			blobmsg_close_table(&b, r);
  			r = blobmsg_open_table(&b, "rate");
@@ -1065,7 +1065,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			blobmsg_add_u32(&b, "rx", sta_driver_data.current_rx_rate * 100);
  			blobmsg_add_u32(&b, "tx", sta_driver_data.current_tx_rate * 100);
  			blobmsg_close_table(&b, r);
-@@ -509,7 +1253,8 @@ hostapd_bss_clients_add(struct hostapd_d
+@@ -547,7 +1291,8 @@ hostapd_bss_clients_add(struct hostapd_d
  		}
  
  		hostapd_ubus_sta_security_add(sta);
@@ -1075,7 +1075,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		hostapd_ubus_sta_mld_add(hapd, sta);
  
  		blobmsg_close_table(&b, c);
-@@ -517,25 +1262,28 @@ hostapd_bss_clients_add(struct hostapd_d
+@@ -555,25 +1300,28 @@ hostapd_bss_clients_add(struct hostapd_d
  }
  
  static int
@@ -1109,7 +1109,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	blobmsg_close_array(&b, list);
  	ubus_send_reply(ctx, req, b.head);
  
-@@ -543,6 +1291,22 @@ hostapd_bss_get_clients(struct ubus_cont
+@@ -581,6 +1329,22 @@ hostapd_bss_get_clients(struct ubus_cont
  }
  
  static int
@@ -1132,7 +1132,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  hostapd_bss_get_features(struct ubus_context *ctx, struct ubus_object *obj,
  			struct ubus_request_data *req, const char *method,
  			struct blob_attr *msg)
-@@ -3332,6 +4096,7 @@ hostapd_bss_btwt_list(struct ubus_contex
+@@ -3479,6 +4243,7 @@ hostapd_bss_btwt_list(struct ubus_contex
  static const struct ubus_method bss_methods[] = {
  	UBUS_METHOD_NOARG("reload", hostapd_bss_reload),
  	UBUS_METHOD_NOARG("get_clients", hostapd_bss_get_clients),

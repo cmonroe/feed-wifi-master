@@ -12,7 +12,7 @@ Signed-off-by: Michael-CY Lee <michael-cy.lee@mediatek.com>
 
 --- a/src/drivers/driver_nl80211_event.c
 +++ b/src/drivers/driver_nl80211_event.c
-@@ -1485,7 +1485,7 @@ static bool find_send_frame_cookie(struc
+@@ -1486,7 +1486,7 @@ static bool find_send_frame_cookie(struc
  
  static void mlme_event_mgmt_tx_status(struct i802_bss *bss,
  				      struct nlattr *cookie, const u8 *frame,
@@ -21,7 +21,7 @@ Signed-off-by: Michael-CY Lee <michael-cy.lee@mediatek.com>
  {
  	union wpa_event_data event;
  	const struct ieee80211_hdr *hdr = (const struct ieee80211_hdr *) frame;
-@@ -1497,11 +1497,11 @@ static void mlme_event_mgmt_tx_status(st
+@@ -1498,11 +1498,11 @@ static void mlme_event_mgmt_tx_status(st
  		cookie_val = nla_get_u64(cookie);
  	wpa_printf(MSG_DEBUG,
  		   "nl80211: Frame TX status event A1=" MACSTR
@@ -35,7 +35,7 @@ Signed-off-by: Michael-CY Lee <michael-cy.lee@mediatek.com>
  
  	if (cookie_val && cookie_val == drv->eapol_tx_cookie &&
  	    len >= ETH_HLEN &&
-@@ -1569,8 +1569,12 @@ static void mlme_event_mgmt_tx_status(st
+@@ -1570,8 +1570,12 @@ static void mlme_event_mgmt_tx_status(st
  	event.tx_status.data = frame;
  	event.tx_status.data_len = len;
  	event.tx_status.ack = ack != NULL;
@@ -50,7 +50,7 @@ Signed-off-by: Michael-CY Lee <michael-cy.lee@mediatek.com>
  	wpa_supplicant_event(bss->ctx, EVENT_TX_STATUS, &event);
  }
  
-@@ -1968,7 +1972,7 @@ static void mlme_event(struct i802_bss *
+@@ -1969,7 +1973,7 @@ static void mlme_event(struct i802_bss *
  		break;
  	case NL80211_CMD_FRAME_TX_STATUS:
  		mlme_event_mgmt_tx_status(bss, cookie, nla_data(frame),

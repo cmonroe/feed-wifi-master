@@ -1,0 +1,43 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Thu, 8 Oct 2026 07:36:00 -0700
+Subject: [PATCH] hostapd: keep the beacon state after the restart of a failed switch
+
+When the kernel stops a BSS during its channel switch, hostapd
+restarts the interface on the target channel inside the handler of
+the stop event. The restart sets the new beacon of each BSS and marks
+it set. Clear the beacon state of the stopped BSS before the restart,
+so that the restart leaves it set and later beacon updates still
+reach the BSS.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ src/ap/drv_callbacks.c |   11 +++++------
+ 1 file changed, 5 insertions(+), 6 deletions(-)
+
+--- a/src/ap/drv_callbacks.c
++++ b/src/ap/drv_callbacks.c
+@@ -2460,6 +2460,11 @@ static void hostapd_event_iface_unavaila
+ 	wpa_printf(MSG_DEBUG, "Interface %s is unavailable -- stopped",
+ 		   hapd->conf->iface);
+ 
++	/* Clear beacon_set_done so that the RNR and other beacon parameters
++	 * are properly updated. Clear it before a restart below, which sets
++	 * the new beacon. */
++	hapd->beacon_set_done = 0;
++
+ 	if (hapd->csa_in_progress) {
+ 		wpa_printf(MSG_INFO, "CSA failed (%s was stopped)",
+ 			   hapd->conf->iface);
+@@ -2473,12 +2478,6 @@ static void hostapd_event_iface_unavaila
+ 			   hapd->conf->iface);
+ 		hostapd_cca_abort(hapd);
+ 	}
+-#endif /* CONFIG_IEEE80211AX */
+-
+-	/* Clear beacon_set_done so that the RNR and other beacon parameters
+-	 * are properly updated. */
+-	hapd->beacon_set_done = 0;
+-#ifdef CONFIG_IEEE80211AX
+ 	hostapd_btwt_beacon_stop(hapd);
+ #endif /* CONFIG_IEEE80211AX */
+ 

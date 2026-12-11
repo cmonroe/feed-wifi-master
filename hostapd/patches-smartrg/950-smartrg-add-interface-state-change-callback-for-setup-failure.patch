@@ -32,7 +32,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  
  static int hostapd_flush_old_stations(struct hostapd_data *hapd, u16 reason);
-@@ -6555,10 +6556,13 @@ const char * hostapd_state_text(enum hos
+@@ -6722,10 +6723,13 @@ const char * hostapd_state_text(enum hos
  
  void hostapd_set_state(struct hostapd_iface *iface, enum hostapd_iface_state s)
  {
@@ -49,7 +49,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
 --- a/src/ap/ucode.c
 +++ b/src/ap/ucode.c
-@@ -1736,3 +1736,16 @@ void hostapd_ucode_apup_newpeer(struct h
+@@ -1792,3 +1792,16 @@ void hostapd_ucode_apup_newpeer(struct h
  	ucv_put(val);
  }
  #endif // def CONFIG_APUP
@@ -130,7 +130,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  	iface_macaddr_sync(phydev, config);
  
-@@ -1285,7 +1297,10 @@ function iface_start_failed(name)
+@@ -1293,7 +1305,10 @@ function iface_start_failed(name)
  // beacons of a stopped interface; a disabled one needs a restart.
  function iface_resume(name, iface)
  {
@@ -142,7 +142,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		return false;
  
  	delete hostapd.data.apsta_stopped[name];
-@@ -1959,7 +1974,7 @@ function iface_link_reload_timed(phy, na
+@@ -1969,7 +1984,7 @@ function iface_link_reload_timed(phy, na
  		reload.timer.set(wait_ms);
  }
  
@@ -151,7 +151,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  {
  	let old_config = hostapd.data.config[name];
  	let reload = hostapd.data.link_reload[name];
-@@ -2011,8 +2026,20 @@ function iface_set_config(name, config)
+@@ -2021,8 +2036,20 @@ function iface_set_config(name, config)
  		return 0;
  
  	hostapd.printf(`Restart interface for phy ${name}`);
@@ -173,7 +173,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	return ret;
  }
  
-@@ -2618,14 +2645,19 @@ let main_obj = {
+@@ -2628,14 +2655,19 @@ let main_obj = {
  			if (!req.args.up) {
  				delete hostapd.data.apsta_freq[phy];
  				hostapd.data.apsta_stopped[phy] = true;
@@ -194,7 +194,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  				return 0;
  			};
  
-@@ -2690,7 +2722,15 @@ let main_obj = {
+@@ -2700,7 +2732,15 @@ let main_obj = {
  			if (!freq_info)
  				return 0;
  
@@ -211,7 +211,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  				return fail();
  
  			delete hostapd.data.apsta_stopped[phy];
-@@ -2756,6 +2796,7 @@ let main_obj = {
+@@ -2766,6 +2806,7 @@ let main_obj = {
  			radio: 0,
  			config: "",
  			prev_config: "",
@@ -219,7 +219,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		},
  		call: function(req) {
  			let phy = req.args.phy;
-@@ -2763,22 +2804,29 @@ let main_obj = {
+@@ -2773,22 +2814,29 @@ let main_obj = {
  			let name = phy_name(phy, radio);
  			let file = req.args.config;
  			let prev_file = req.args.prev_config;
@@ -251,7 +251,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  			if (hostapd.data.auth_obj)
  				hostapd.data.auth_obj.notify("reload", { phy, radio });
-@@ -3087,4 +3135,26 @@ return {
+@@ -3097,4 +3145,26 @@ return {
  			return null;
  		return response;
  	},
