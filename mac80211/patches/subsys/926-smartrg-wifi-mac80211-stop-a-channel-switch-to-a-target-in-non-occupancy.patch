@@ -1,0 +1,78 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Thu, 10 Dec 2026 15:02:25 -0800
+Subject: [PATCH] wifi: mac80211: stop a channel switch to a target in non-occupancy
+
+nl80211 checks the DFS state of the target when it accepts the channel
+switch of an AP. A radar report from another radio or from the
+background chain can put the target into its non-occupancy period
+during the countdown. The link then switches all the same. With
+NL80211_EXT_FEATURE_DFS_CAC_AFTER_CSA it runs a CAC on the target, and
+the end of that CAC marks the channel available, which ends the
+non-occupancy period early. Without the feature, the link sends its
+beacon on the target at once.
+
+Check the target again at the switch point, and once more before the
+link sends its beacon or starts its CAC there, because a link can wait
+for the other links of its channel context between the two. The
+switch fails, and the link stops, if the AP cannot send a beacon on
+the target and cannot run its CAC there. A link that already switched
+with its channel context is stopped on the target, before its first
+beacon. A driver without the feature cannot run that CAC,
+so its link also stops on a target whose availability expired during
+the countdown.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+--- a/net/mac80211/cfg.c
++++ b/net/mac80211/cfg.c
+@@ -4975,6 +4975,26 @@ static bool ieee80211_csa_cac_needed(str
+ 	return !cfg80211_reg_can_beacon_relax(wiphy, chandef, sdata->vif.type);
+ }
+ 
++/* a radar report during the countdown can take the target away */
++static bool ieee80211_csa_target_lost(struct ieee80211_link_data *link_data,
++				      struct cfg80211_chan_def *chandef,
++				      bool radar_required)
++{
++	struct ieee80211_sub_if_data *sdata = link_data->sdata;
++	struct wiphy *wiphy = sdata->local->hw.wiphy;
++
++	if (sdata->vif.type != NL80211_IFTYPE_AP || !radar_required ||
++	    wiphy_ext_feature_isset(wiphy, NL80211_EXT_FEATURE_DFS_OFFLOAD))
++		return false;
++
++	if (cfg80211_reg_can_beacon_relax(wiphy, chandef, sdata->vif.type))
++		return false;
++
++	return !wiphy_ext_feature_isset(wiphy,
++					NL80211_EXT_FEATURE_DFS_CAC_AFTER_CSA) ||
++	       !cfg80211_chandef_dfs_usable(wiphy, chandef);
++}
++
+ static int ieee80211_csa_complete(struct ieee80211_link_data *link_data)
+ {
+ 	int err;
+@@ -5037,6 +5057,11 @@ static int __ieee80211_csa_finalize(stru
+ 		if (link_data->reserved_ready)
+ 			return 0;
+ 
++		if (ieee80211_csa_target_lost(link_data,
++					      &link_data->csa.chanreq.oper,
++					      link_data->reserved_radar_required))
++			return -EINVAL;
++
+ 		/* the beacon must not go on the new channel before its CAC */
+ 		if (ieee80211_csa_cac_needed(link_data,
+ 					     &link_data->csa.chanreq.oper,
+@@ -5056,6 +5081,11 @@ static int __ieee80211_csa_finalize(stru
+ 					&link_data->csa.chanreq.oper))
+ 		return -EINVAL;
+ 
++	/* the report can also come while the reservation waits */
++	if (ieee80211_csa_target_lost(link_data, &link_conf->chanreq.oper,
++				      link_data->radar_required))
++		return -EINVAL;
++
+ 	link_conf->csa_active = false;
+ 
+ 	err = ieee80211_set_after_csa_beacon(link_data, &changed);
