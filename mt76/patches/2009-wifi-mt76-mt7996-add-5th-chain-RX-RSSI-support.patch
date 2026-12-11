@@ -19,17 +19,17 @@ Based on work by Benjamin Lin, StanleyYP Wang, and Shayne Chen
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
  mt76.h           |    2 
- mt7996/debugfs.c |  234 +++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ mt7996/debugfs.c |  235 +++++++++++++++++++++++++++++++++++++++++++++++++++++++
  mt7996/mac.c     |   26 +++++-
- mt7996/main.c    |    1 
- 4 files changed, 260 insertions(+), 3 deletions(-)
+ mt7996/main.c    |    1
+ 4 files changed, 261 insertions(+), 3 deletions(-)
 
 --- a/mt76.h
 +++ b/mt76.h
-@@ -403,6 +403,8 @@ enum mt76_wcid_flags {
- 	MT_WCID_FLAG_4ADDR,
+@@ -404,6 +404,8 @@ enum mt76_wcid_flags {
  	MT_WCID_FLAG_HDR_TRANS,
  	MT_WCID_FLAG_TDLS_PEER,
+ 	MT_WCID_FLAG_TX_HOLD,
 +
 +	NUM_MT76_WCID_FLAGS,
  };
@@ -37,7 +37,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #define MT76_N_WCIDS 1088
 --- a/mt7996/debugfs.c
 +++ b/mt7996/debugfs.c
-@@ -1748,11 +1748,245 @@ static int mt7996_link_sta_epcs_show(str
+@@ -1748,11 +1748,246 @@ static int mt7996_link_sta_epcs_show(str
  
  DEFINE_SHOW_ATTRIBUTE(mt7996_link_sta_epcs);
  
@@ -48,6 +48,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	FLAG(4ADDR),
 +	FLAG(HDR_TRANS),
 +	FLAG(TDLS_PEER),
++	FLAG(TX_HOLD),
 +#undef FLAG
 +};
 +
@@ -280,9 +281,9 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	debugfs_create_file("fixed_rate", 0600, dir, link_sta, &fops_fixed_rate);
 +	debugfs_create_file("link_sta_info", 0400, dir, link_sta,
 +			    &mt7996_link_sta_info_fops);
- 	if (mt7996_has_epcs(mt7996_hw_dev(hw)))
- 		debugfs_create_file("epcs", 0400, dir, link_sta,
- 				    &mt7996_link_sta_epcs_fops);
+ 	debugfs_create_file("epcs", 0400, dir, link_sta,
+ 			    &mt7996_link_sta_epcs_fops);
+ }
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
 @@ -372,6 +372,7 @@ mt7996_mac_fill_rx(struct mt7996_dev *de
@@ -339,7 +340,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			rxd += 24;
 --- a/mt7996/main.c
 +++ b/mt7996/main.c
-@@ -1799,6 +1799,7 @@ mt7996_mac_sta_init_link(struct mt7996_d
+@@ -1949,6 +1949,7 @@ mt7996_mac_sta_init_link(struct mt7996_d
  	for (i = 0; i < IEEE80211_MAX_CHAINS; ++i)
  		ewma_avg_signal_init(msta_link->chain_signal_avg + i);
  	ewma_avg_signal_init(&msta_link->signal_avg);

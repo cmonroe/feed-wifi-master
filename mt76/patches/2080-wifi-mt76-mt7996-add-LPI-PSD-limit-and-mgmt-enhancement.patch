@@ -74,7 +74,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #define MT_CT_INFO_MGMT_FRAME		BIT(2)
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -1105,8 +1105,13 @@ void mt7996_mac_write_txwi(struct mt7996
+@@ -1115,8 +1115,13 @@ void mt7996_mac_write_txwi(struct mt7996
  		}
  
  		val = FIELD_PREP(MT_TXD6_TX_RATE, idx) | MT_TXD6_FIXED_BW;
@@ -99,7 +99,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	link->crit_update_id = 0;
  	link->crit_update_time = 0;
  	link->crit_update_active = false;
-@@ -1302,6 +1304,7 @@ static u8
+@@ -1396,6 +1398,7 @@ static u8
  mt7996_get_rates_table(struct mt7996_phy *phy, struct ieee80211_bss_conf *conf,
  		       bool beacon, bool mcast)
  {
@@ -107,7 +107,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	struct mt7996_dev *dev = phy->dev;
  	struct mt76_vif_link *mvif = mt76_vif_conf_link(&dev->mt76, conf->vif, conf);
  	u16 rate;
-@@ -1310,6 +1313,9 @@ mt7996_get_rates_table(struct mt7996_phy
+@@ -1404,6 +1407,9 @@ mt7996_get_rates_table(struct mt7996_phy
  	rate = mt76_connac2_mac_tx_rate_val(phy->mt76, conf, beacon, mcast);
  
  	if (beacon) {
@@ -117,7 +117,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		/* odd index for driver, even index for firmware */
  		idx = MT7996_BEACON_RATES_TBL + 2 * phy->mt76->band_idx;
  		if (phy->beacon_rate != rate)
-@@ -1461,6 +1467,62 @@ mt7996_link_beacon_update(struct ieee802
+@@ -1555,6 +1561,62 @@ mt7996_link_beacon_update(struct ieee802
  	mt7996_mcu_add_beacon(hw, vif, link_conf, true);
  }
  
@@ -180,7 +180,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static void
  mt7996_link_info_changed(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
  			 struct ieee80211_bss_conf *info, u64 changed)
-@@ -1532,6 +1594,8 @@ mt7996_link_info_changed(struct ieee8021
+@@ -1627,6 +1689,8 @@ mt7996_link_info_changed(struct ieee8021
  			mt7996_get_rates_table(phy, info, true, false);
  
  		mt7996_link_beacon_update(hw, vif, info, link, phy);
@@ -189,7 +189,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  
  	if (changed & (BSS_CHANGED_UNSOL_BCAST_PROBE_RESP |
-@@ -1544,7 +1608,7 @@ mt7996_link_info_changed(struct ieee8021
+@@ -1639,7 +1703,7 @@ mt7996_link_info_changed(struct ieee8021
  	if (changed & BSS_CHANGED_TXPOWER &&
  	    info->txpower != phy->txpower) {
  		phy->txpower = info->txpower;
@@ -197,10 +197,10 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +		mt7996_mcu_set_txpower_sku(phy, info->txpower);
  	}
  
- out:
+ 	if (changed & BSS_CHANGED_TX_BLOCKED) {
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
-@@ -7742,6 +7742,103 @@ mt7996_mcu_beacon_cont(struct mt7996_dev
+@@ -7952,6 +7952,103 @@ mt7996_mcu_beacon_cont(struct mt7996_dev
  	memcpy(buf + MT_TXD_SIZE, skb->data, skb->len);
  }
  
@@ -304,7 +304,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static int
  mt7996_mcu_beacon_upload(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
  			 struct ieee80211_bss_conf *link_conf,
-@@ -7766,6 +7863,7 @@ mt7996_mcu_beacon_upload(struct ieee8021
+@@ -7976,6 +8073,7 @@ mt7996_mcu_beacon_upload(struct ieee8021
  	unsigned int reconf_len;
  	u16 started = 0;
  	u32 phase, bi_us;
@@ -312,7 +312,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	memset(cu, 0, sizeof(*cu));
  	cu->n = 1;
-@@ -7893,6 +7991,9 @@ mt7996_mcu_beacon_upload(struct ieee8021
+@@ -8103,6 +8201,9 @@ mt7996_mcu_beacon_upload(struct ieee8021
  		if (again)
  			skb_trim(again, reconf_len);
  	}
@@ -320,9 +320,9 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	txd_bw = FIELD_GET(MT_TXD6_BW,
 +			   get_unaligned_le32((__le32 *)(bcn + 1) + 6));
  out:
- 	dev_kfree_skb(skb);
- 	/* the templates of the partner links must reach the firmware before
-@@ -7922,6 +8023,11 @@ out:
+ 	/* stored offsets move with the TIM length of the next template */
+ 	if (enabled)
+@@ -8136,6 +8237,11 @@ out:
  	if (!enabled)
  		mt7996_mcu_beacon_crit_update_stop(dev, link_conf, link);
  	link->csa_bcn_uploaded = !ret && enabled && link_conf->csa_active;
@@ -334,7 +334,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (!ret)
  		link->bcn_cntdwn = cntdwn;
  	if (!ret && enabled != link->bcn_enabled) {
-@@ -7940,14 +8046,23 @@ out:
+@@ -8154,14 +8260,23 @@ out:
  	if (!ret && !enabled)
  		mt7996_mcu_beacon_reconf_stop(dev, vif, link_conf->link_id,
  					      false);
@@ -361,7 +361,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
  
  static int
-@@ -7957,15 +8072,16 @@ __mt7996_mcu_add_beacon(struct ieee80211
+@@ -8171,15 +8286,16 @@ __mt7996_mcu_add_beacon(struct ieee80211
  			u16 strip_links)
  {
  	struct mt7996_bcn_crit_update *cu;
@@ -384,7 +384,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	return ret;
  }
-@@ -10830,7 +10946,7 @@ int mt7996_mcu_set_fixed_rate_table(stru
+@@ -11044,7 +11160,7 @@ int mt7996_mcu_set_fixed_rate_table(stru
  
  	if (beacon) {
  		req.spe_idx_sel = SPE_IXD_SELECT_TXD;
@@ -393,7 +393,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		phy->beacon_rate = rate_idx;
  	} else {
  		req.spe_idx_sel = SPE_IXD_SELECT_BMC_WTBL;
-@@ -11324,6 +11440,22 @@ mt7996_update_max_txpower_cur(struct mt7
+@@ -11538,6 +11654,22 @@ mt7996_update_max_txpower_cur(struct mt7
  		mphy->txpower_cur = e2p_power_limit;
  }
  
@@ -416,7 +416,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static s8 mt7996_get_power_bound(struct mt7996_phy *phy, s8 txpower)
  {
         struct mt76_phy *mphy = phy->mt76;
-@@ -11335,7 +11467,8 @@ static s8 mt7996_get_power_bound(struct
+@@ -11549,7 +11681,8 @@ static s8 mt7996_get_power_bound(struct
         return txpower;
  }
  
@@ -426,7 +426,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  {
  #define TX_POWER_LIMIT_TABLE_RATE	0
  #define TX_POWER_LIMIT_TABLE_PATH	1
-@@ -11360,10 +11493,9 @@ int mt7996_mcu_set_txpower_sku(struct mt
+@@ -11574,10 +11707,9 @@ int mt7996_mcu_set_txpower_sku(struct mt
  	struct sk_buff *skb;
  	int i, ret, txpower_limit;
  
@@ -440,7 +440,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	if (phy->sku_limit_en) {
  		la = kzalloc(sizeof(*la), GFP_KERNEL);
-@@ -11386,7 +11518,37 @@ int mt7996_mcu_set_txpower_sku(struct mt
+@@ -11600,7 +11732,37 @@ int mt7996_mcu_set_txpower_sku(struct mt
  	}
  
  	skb_put_data(skb, &req, sizeof(req));
@@ -479,7 +479,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	skb_put_data(skb, &la->mcs[0], 8); /* HT20 */
  	skb_put_data(skb, &la->mcs[1], 9); /* HT40 */
  
-@@ -11425,8 +11587,41 @@ int mt7996_mcu_set_txpower_sku(struct mt
+@@ -11639,8 +11801,41 @@ int mt7996_mcu_set_txpower_sku(struct mt
  
  	skb_put_data(skb, &req, sizeof(req));
  	skb_put_data(skb, &la->path.cck, 5);
@@ -523,7 +523,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	for (i = 0; i < 32; i++) {
  		bool bf = i % 2;
-@@ -11443,6 +11638,31 @@ out:
+@@ -11657,6 +11852,31 @@ out:
  	return ret;
  }
  
@@ -592,7 +592,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	/* BSS of each partner CSA entry that the last command named; the
  	 * firmware keeps a count and a Max Channel Switch Time per entry
-@@ -1277,6 +1288,7 @@ int mt7996_mcu_add_rate_ctrl(struct mt79
+@@ -1295,6 +1306,7 @@ int mt7996_mcu_add_rate_ctrl(struct mt79
  			     struct ieee80211_vif *vif, u8 link_id,
  			     u32 changed);
  int mt7996_set_channel(struct mt76_phy *mphy);
@@ -600,7 +600,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int mt7996_mcu_set_chan_info(struct mt7996_phy *phy, u16 tag);
  int mt7996_mcu_set_punct(struct mt7996_phy *phy);
  int mt7996_mcu_set_tx(struct mt7996_dev *dev, struct ieee80211_vif *vif,
-@@ -1323,7 +1335,8 @@ int mt7996_mcu_get_temperature(struct mt
+@@ -1341,7 +1353,8 @@ int mt7996_mcu_get_temperature(struct mt
  int mt7996_mcu_set_thermal_throttling(struct mt7996_phy *phy, u8 state);
  int mt7996_mcu_set_thermal_protect(struct mt7996_phy *phy, bool enable);
  int mt7996_mcu_set_thermal_info_query(struct mt7996_phy *phy);

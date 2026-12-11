@@ -208,7 +208,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	hdr.len = *(__le16 *)data;
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -831,6 +831,7 @@ struct mt7996_dev {
+@@ -843,6 +843,7 @@ struct mt7996_dev {
  	u8 fw_debug_level;
  	u16 fw_debug_seq;
  	u32 fw_debug_module;
@@ -216,7 +216,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	u32 token_debug_idx;
  
-@@ -861,6 +862,15 @@ struct mt7996_dev {
+@@ -873,6 +874,15 @@ struct mt7996_dev {
  		u8 fem:4;
  	} var;
  
@@ -232,7 +232,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	bool vow_atf_en;
  };
  
-@@ -1520,6 +1530,12 @@ int mt7996_mmio_wed_init(struct mt7996_d
+@@ -1533,6 +1543,12 @@ int mt7996_mmio_wed_init(struct mt7996_d
  			 bool hif2, int *irq);
  u32 mt7996_wed_init_buf(void *ptr, dma_addr_t phys, int token_id);
  
@@ -5635,7 +5635,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  enum {
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
-@@ -8620,10 +8620,35 @@ int mt7996_mcu_fw_debug_set(struct mt799
+@@ -8834,10 +8834,35 @@ int mt7996_mcu_fw_debug_set(struct mt799
  		DEBUG_SPL,
  		DEBUG_RPT_RX,
  		DEBUG_RPT_RA = 68,
@@ -5672,7 +5672,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	if (type == MCU_FW_LOG_WA) {
  		ret = mt7996_mcu_fw_log_2_host(dev, MCU_FW_LOG_WA,
-@@ -8649,20 +8674,23 @@ int mt7996_mcu_fw_debug_set(struct mt799
+@@ -8863,20 +8888,23 @@ int mt7996_mcu_fw_debug_set(struct mt799
  	if (ret || (load && !en))
  		return ret;
  

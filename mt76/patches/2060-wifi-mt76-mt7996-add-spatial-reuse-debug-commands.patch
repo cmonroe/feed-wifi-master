@@ -59,7 +59,7 @@ environment can SR Tx or not.
  
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
-@@ -2467,6 +2467,11 @@ mt7996_mcu_uni_rx_unsolicited_event(stru
+@@ -2500,6 +2500,11 @@ mt7996_mcu_uni_rx_unsolicited_event(stru
  		mt7996_mcu_rx_thermal_notify(dev, skb);
  		mt7996_mcu_rx_thermal_info_query(dev, skb);
  		break;
@@ -73,7 +73,7 @@ environment can SR Tx or not.
  	}
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -740,6 +740,11 @@ struct mt7996_phy {
+@@ -752,6 +752,11 @@ struct mt7996_phy {
  	bool sku_limit_en;
  	bool sku_path_en;
  
@@ -85,7 +85,7 @@ environment can SR Tx or not.
  	u8 user_edcca_threshold[EDCCA_MAX_BW_NUM];
  
  	struct mt7996_scs_ctrl scs_ctrl;
-@@ -1599,6 +1604,8 @@ int mt7996_mcu_edcca_threshold_ctrl(stru
+@@ -1612,6 +1617,8 @@ int mt7996_mcu_edcca_threshold_ctrl(stru
  #ifdef CONFIG_MTK_DEBUG
  int mt7996_mtk_init_debugfs(struct mt7996_dev *dev, struct dentry *dir);
  int mt7996_mcu_muru_dbg_info(struct mt7996_dev *dev, u16 item, u8 val);

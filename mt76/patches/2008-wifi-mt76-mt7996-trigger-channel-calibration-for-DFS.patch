@@ -43,7 +43,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	mutex_lock(&dev->mt76.mutex);
  
-@@ -5055,6 +5062,44 @@ out:
+@@ -5217,6 +5224,44 @@ out:
  	return ret;
  }
  
@@ -88,10 +88,10 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  const struct ieee80211_ops mt7996_ops = {
  	.add_chanctx = mt76_add_chanctx,
  	.remove_chanctx = mt76_remove_chanctx,
-@@ -5086,6 +5131,7 @@ const struct ieee80211_ops mt7996_ops =
- 	.release_buffered_frames = mt76_release_buffered_frames,
- 	.get_txpower = mt7996_get_txpower,
+@@ -5251,6 +5296,7 @@ const struct ieee80211_ops mt7996_ops =
  	.post_channel_switch = mt7996_post_channel_switch,
+ 	.abort_channel_switch = mt7996_abort_channel_switch,
+ 	.channel_switch_rx_beacon = mt7996_channel_switch_rx_beacon,
 +	.event_callback = mt7996_event_callback,
  	.get_stats = mt7996_get_stats,
  	.get_et_sset_count = mt7996_get_et_sset_count,

@@ -103,7 +103,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  {
 --- a/mt76.h
 +++ b/mt76.h
-@@ -1362,6 +1362,11 @@ struct mt76_power_limits {
+@@ -1363,6 +1363,11 @@ struct mt76_power_limits {
  	} path;
  };
  
@@ -115,7 +115,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  struct mt76_ethtool_worker_info {
  	u64 *data;
  	int idx;
-@@ -2385,6 +2390,9 @@ s8 mt76_get_rate_power_limits(struct mt7
+@@ -2388,6 +2393,9 @@ s8 mt76_get_rate_power_limits(struct mt7
  			      struct ieee80211_channel *chan,
  			      struct mt76_power_limits *dest,
  			      s8 target_power);
@@ -262,7 +262,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		phy->mt76->sband_2g.sband.ht_cap.cap |=
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -2786,8 +2786,10 @@ __mt7996_mac_restart_hw(struct mt7996_de
+@@ -2799,8 +2799,10 @@ __mt7996_mac_restart_hw(struct mt7996_de
  		return ret;
  
  	mt7996_mac_init(dev);
@@ -301,7 +301,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	mutex_unlock(&dev->mt76.mutex);
  }
-@@ -1089,13 +1090,8 @@ int mt7996_set_channel(struct mt76_phy *
+@@ -1183,13 +1184,8 @@ int mt7996_set_channel(struct mt76_phy *
  	mt7996_mac_cca_stats_reset(phy);
  
  	mt7996_mac_reset_counters(phy);
@@ -319,7 +319,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	 */
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -759,6 +759,8 @@ struct mt7996_phy {
+@@ -771,6 +771,8 @@ struct mt7996_phy {
  #endif
  
  	u8 user_edcca_threshold[EDCCA_MAX_BW_NUM];
@@ -328,7 +328,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	struct mt7996_scs_ctrl scs_ctrl;
  };
-@@ -1205,6 +1207,9 @@ void mt7996_dma_start(struct mt7996_dev
+@@ -1223,6 +1225,9 @@ void mt7996_dma_start(struct mt7996_dev
  int mt7996_init_tx_queues(struct mt7996_phy *phy, int idx,
  			  int n_desc, int ring_base, struct mtk_wed_device *wed);
  void mt7996_init_txpower(struct mt7996_phy *phy);
@@ -338,7 +338,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  void mt7996_led_apply(struct mt7996_phy *phy);
  int mt7996_txbf_init(struct mt7996_dev *dev);
  void mt7996_reset(struct mt7996_dev *dev);
-@@ -1617,6 +1622,7 @@ void mt7996_vendor_register(struct mt799
+@@ -1630,6 +1635,7 @@ void mt7996_vendor_register(struct mt799
  #endif
  
  int mt7996_mcu_edcca_enable(struct mt7996_phy *phy, bool enable);

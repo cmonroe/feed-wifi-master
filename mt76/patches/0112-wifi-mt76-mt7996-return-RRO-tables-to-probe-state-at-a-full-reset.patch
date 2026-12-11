@@ -131,7 +131,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	return mt7996_dma_rro_init(dev);
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -2579,6 +2579,7 @@ mt7996_mac_restart(struct mt7996_dev *de
+@@ -2592,6 +2592,7 @@ mt7996_mac_restart(struct mt7996_dev *de
  		u32 wed_irq_mask = dev->mt76.mmio.irqmask |
  				   MT_INT_TX_DONE_BAND2;
  
@@ -141,7 +141,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			if (mt76_queue_is_wed_rro_ind(&dev->mt76.q_rx[i]) ||
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -1054,6 +1054,7 @@ extern struct pci_driver mt7996_hif_driv
+@@ -1072,6 +1072,7 @@ extern struct pci_driver mt7996_hif_driv
  
  struct mt7996_dev *mt7996_mmio_probe(struct device *pdev,
  				     void __iomem *mem_base, u32 device_id);

@@ -29,7 +29,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
-@@ -4269,6 +4269,11 @@ int mt7996_mcu_set_vow_drr_ctrl(struct m
+@@ -4383,6 +4383,11 @@ int mt7996_mcu_set_vow_drr_ctrl(struct m
  		.omac_idx = mvif ? mvif->omac_idx : 0,
  	};
  
@@ -41,7 +41,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	switch (id) {
  	case VOW_DRR_CTRL_STA_ALL:
  		val |= FIELD_PREP(VOW_DRR_STA_BSS_GRP_MASK,
-@@ -4306,10 +4311,10 @@ int mt7996_mcu_set_vow_drr_ctrl(struct m
+@@ -4420,10 +4425,10 @@ int mt7996_mcu_set_vow_drr_ctrl(struct m
  				 sizeof(req), true);
  }
  
@@ -101,7 +101,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -1193,7 +1193,7 @@ int mt7996_mcu_set_vow_drr_ctrl(struct m
+@@ -1211,7 +1211,7 @@ int mt7996_mcu_set_vow_drr_ctrl(struct m
  				enum vow_drr_ctrl_id id, u16 weight);
  int mt7996_mcu_sta_init_vow(struct mt7996_dev *dev, struct mt76_vif_link *mvif,
  			    struct mt76_wcid *wcid, u16 weight);

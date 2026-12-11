@@ -42,7 +42,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
  
  static u16
-@@ -2693,6 +2693,10 @@ mt7996_mac_reset_sta_iter(void *data, st
+@@ -2706,6 +2706,10 @@ mt7996_mac_reset_sta_iter(void *data, st
  	}
  	msta->epcs_resync = false;
  
@@ -55,7 +55,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
 --- a/mt7996/main.c
 +++ b/mt7996/main.c
-@@ -1716,7 +1716,8 @@ void mt7996_sta_tx_links_release(struct
+@@ -1866,7 +1866,8 @@ void mt7996_sta_tx_links_release(struct
  static int
  mt7996_mac_sta_init_link(struct mt7996_dev *dev,
  			 struct ieee80211_link_sta *link_sta,
@@ -65,7 +65,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  {
  	struct ieee80211_sta *sta = link_sta->sta;
  	struct mt7996_sta *msta = (struct mt7996_sta *)sta->drv_priv;
-@@ -1727,14 +1728,19 @@ mt7996_mac_sta_init_link(struct mt7996_d
+@@ -1877,14 +1878,19 @@ mt7996_mac_sta_init_link(struct mt7996_d
  	if (!phy)
  		return -EINVAL;
  
@@ -87,7 +87,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			return -ENOMEM;
  		}
  	} else {
-@@ -1766,10 +1772,16 @@ mt7996_mac_sta_init_link(struct mt7996_d
+@@ -1916,10 +1922,16 @@ mt7996_mac_sta_init_link(struct mt7996_d
  	msta_link->airtime_tx = 0;
  	msta_link->airtime_rx = 0;
  
@@ -105,7 +105,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mt7996_mac_sta_ps_update(dev, msta);
  
  	return 0;
-@@ -1974,7 +1986,12 @@ void mt7996_mac_sta_remove_link(struct m
+@@ -2124,7 +2136,12 @@ void mt7996_mac_sta_remove_link(struct m
  		if (phy)
  			phy->mt76->num_sta--;
  
@@ -119,7 +119,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			dev_warn(dev->mt76.dev,
  				 "wcid %d kept: its STA_REC was not torn down\n",
  				 msta_link->wcid.idx);
-@@ -2027,12 +2044,32 @@ mt7996_mac_sta_remove_links(struct mt799
+@@ -2177,12 +2194,32 @@ mt7996_mac_sta_remove_links(struct mt799
  		mt7996_mac_sta_remove_link(dev, sta, link_id, flush);
  }
  
@@ -153,7 +153,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	unsigned int link_id;
  	int err = 0;
  
-@@ -2040,6 +2077,7 @@ mt7996_mac_sta_add_links(struct mt7996_d
+@@ -2190,6 +2227,7 @@ mt7996_mac_sta_add_links(struct mt7996_d
  		struct ieee80211_link_sta *link_sta;
  		struct mt7996_sta_link *msta_link;
  		struct mt7996_vif_link *link;
@@ -161,7 +161,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		struct mt76_phy *mphy;
  
  		msta_link = mt76_dereference(msta->link[link_id], &dev->mt76);
-@@ -2076,17 +2114,27 @@ mt7996_mac_sta_add_links(struct mt7996_d
+@@ -2226,17 +2264,27 @@ mt7996_mac_sta_add_links(struct mt7996_d
  			goto error_unlink;
  		}
  
@@ -190,7 +190,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mt7996_mac_sta_remove_links(dev, vif, sta, created, true);
  	mt7996_mac_sta_remove_links(dev, vif, sta, returned, false);
  
-@@ -2314,7 +2362,7 @@ mt7996_mac_sta_link_connect(struct mt799
+@@ -2464,7 +2512,7 @@ mt7996_mac_sta_link_connect(struct mt799
  	if (err != -EREMOTEIO)
  		return err;
  
@@ -199,7 +199,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (!err) {
  		msta_link->sta_rec_active = true;
  		dev_warn(dev->mt76.dev,
-@@ -2362,7 +2410,7 @@ mt7996_mac_sta_rec_finish(struct mt7996_
+@@ -2512,7 +2560,7 @@ mt7996_mac_sta_rec_finish(struct mt7996_
  	if (sta->mlo) {
  		struct mt7996_vif_link *off_link = link;
  
@@ -208,7 +208,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		if (err)
  			return err == -ENOENT ? 0 : err;
  
-@@ -2375,7 +2423,7 @@ mt7996_mac_sta_rec_finish(struct mt7996_
+@@ -2525,7 +2573,7 @@ mt7996_mac_sta_rec_finish(struct mt7996_
  		if (err)
  			return err;
  
@@ -217,7 +217,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		if (err)
  			return err == -ENOENT ? 0 : err;
  	}
-@@ -2389,6 +2437,81 @@ mt7996_mac_sta_rec_finish(struct mt7996_
+@@ -2539,6 +2587,81 @@ mt7996_mac_sta_rec_finish(struct mt7996_
  				  CONN_STATE_DISCONNECT, false);
  }
  
@@ -299,7 +299,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static void
  mt7996_mac_sta_rec_teardown(struct mt7996_dev *dev, struct ieee80211_vif *vif,
  			    struct ieee80211_sta *sta)
-@@ -2418,8 +2541,10 @@ mt7996_mac_sta_rec_teardown(struct mt799
+@@ -2568,8 +2691,10 @@ mt7996_mac_sta_rec_teardown(struct mt799
  		rec_vif_link = link;
  	}
  
@@ -311,7 +311,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	/* the disconnect and the MLD_OFF keep the BF state of the firmware,
  	 * and a release after them can hit the profile of the next owner
-@@ -2449,6 +2574,8 @@ mt7996_mac_sta_rec_teardown(struct mt799
+@@ -2599,6 +2724,8 @@ mt7996_mac_sta_rec_teardown(struct mt799
  
  		msta_link->sta_rec_active = false;
  	}
@@ -320,7 +320,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
  
  static int
-@@ -2567,18 +2694,89 @@ mt7996_mac_sta_clear_connected(struct mt
+@@ -2717,18 +2844,89 @@ mt7996_mac_sta_clear_connected(struct mt
  }
  
  static int
@@ -411,7 +411,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (!mt7996_mcu_cmd_answered(err))
  		return err;
  
-@@ -2635,6 +2833,7 @@ mt7996_mac_sta_event(struct mt7996_dev *
+@@ -2787,6 +2985,7 @@ mt7996_mac_sta_event(struct mt7996_dev *
  	case MT76_STA_EVENT_DISASSOC:
  		msta->conn_state = CONN_STATE_DISCONNECT;
  		msta->peer_mld_links = 0;
@@ -421,7 +421,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		break;
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
-@@ -4923,11 +4923,15 @@ mt7996_mcu_sta_mld_setup_tlv(struct mt79
+@@ -5044,11 +5044,15 @@ mt7996_mcu_sta_mld_setup_tlv(struct mt79
  		seclink_id = msta->fw_sec_link_id;
  	else if (!(links & BIT(seclink_id)))
  		seclink_id = msta->deflink_id;
@@ -440,7 +440,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		mld_setup->extra_info = EXTRA_INFO_MLD_SKIP;
  
  	mld_setup_link = (struct mld_setup_link *)mld_setup->link_info;
-@@ -5002,16 +5006,17 @@ int mt7996_mcu_peer_mld_ttlm_req(struct
+@@ -5130,16 +5134,17 @@ int mt7996_mcu_peer_mld_ttlm_req(struct
  }
  
  int mt7996_mcu_set_peer_mld(struct mt7996_dev *dev, struct ieee80211_vif *vif,
@@ -460,7 +460,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	u16 max_amsdu_len = U16_MAX;
  	struct peer_mld_info *info;
  	struct peer_mld_cap *cap;
-@@ -5042,10 +5047,19 @@ int mt7996_mcu_set_peer_mld(struct mt799
+@@ -5170,10 +5175,19 @@ int mt7996_mcu_set_peer_mld(struct mt799
  	info->primary_id = cpu_to_le16(msta_link->wcid.idx);
  	info->setup_wcid = cpu_to_le16(msta_link->wcid.idx);
  
@@ -483,7 +483,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	link_info = info->link_info;
  	for_each_set_bit(link_id, &links, IEEE80211_MLD_MAX_NUM_LINKS) {
-@@ -5066,6 +5080,25 @@ int mt7996_mcu_set_peer_mld(struct mt799
+@@ -5194,6 +5208,25 @@ int mt7996_mcu_set_peer_mld(struct mt799
  		link_info++;
  	}
  
@@ -509,7 +509,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	tlv = mt7996_mcu_add_uni_tlv(skb, UNI_CMD_PEER_MLD_CAP,
  				     sizeof(*cap) + 2 * sizeof(*cap_entry));
  	cap = (struct peer_mld_cap *)tlv;
-@@ -5081,6 +5114,7 @@ int mt7996_mcu_set_peer_mld(struct mt799
+@@ -5209,6 +5242,7 @@ int mt7996_mcu_set_peer_mld(struct mt799
  				    MCU_WMWA_UNI_CMD(PEER_MLD), true);
  	if (!ret) {
  		msta->peer_mld_links = links;
@@ -517,7 +517,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		msta->fw_mld_idx = fw_mld_idx;
  		msta->fw_mld_link_id = msta->deflink_id;
  		msta->fw_sec_link_id = seclink_id;
-@@ -5240,13 +5274,12 @@ int mt7996_mcu_teardown_mld_sta(struct m
+@@ -5353,13 +5387,12 @@ int mt7996_mcu_teardown_mld_sta(struct m
  
  int mt7996_mcu_sta_rec_check(struct mt7996_dev *dev,
  			     struct mt7996_vif_link *link,
@@ -563,8 +563,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	unsigned long flags;
  	unsigned long wcid_flags;
-@@ -1020,6 +1031,19 @@ mt7996_sta_link_protected(struct mt7996_
- 	return mt76_dereference(msta->link[link_id], &dev->mt76);
+@@ -1038,6 +1049,19 @@ static inline bool mt7996_sta_ttlm_activ
+ 	return msta->neg_ttlm.valid || msta->vif->quiet_links;
  }
  
 +static inline struct mt7996_sta_rsv_wcid *
@@ -583,7 +583,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #define mt7996_for_each_phy(dev, phy)					\
  	for (int __i = 0; __i < ARRAY_SIZE((dev)->radio_phy); __i++)	\
  		if (((phy) = (dev)->radio_phy[__i]) != NULL)
-@@ -1093,13 +1117,13 @@ int mt7996_mcu_peer_mld_ttlm_req(struct
+@@ -1111,13 +1135,13 @@ int mt7996_mcu_peer_mld_ttlm_req(struct
  				 struct ieee80211_sta *sta,
  				 const struct ieee80211_neg_ttlm *ttlm);
  int mt7996_mcu_set_peer_mld(struct mt7996_dev *dev, struct ieee80211_vif *vif,

@@ -7,50 +7,50 @@ Fix the case that control channel is not first chan during first
 interface setup.
 Refactor ifem adie logic (if/else to switch, use sku_type & fem_type)
 
+A channel switch of the band of the background chain to a channel
+other than that of the chain clears the pending expansion. The clear
+runs at the start of the switch, and on a station also at each later
+Beacon that still announces the switch.
+
 Signed-off-by: StanleyYP Wang <StanleyYP.Wang@mediatek.com>
+Co-developed-by: Chad Monroe <chad@monroe.io>
+Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- mt7996/main.c   |  121 +++++++++++++++++++++++++++++++++++++++++++++++++++-----
+ mt7996/main.c   |  121 +++++++++++++++++++++++++++++++++++++++++++++++++-------
  mt7996/mcu.c    |    1
  mt7996/mt7996.h |    2
- mt7996/main.c   |  129 ++++++++++++++++++++++++++++++++++++++++++++++++++++----
- mt7996/mcu.c    |    1 
- mt7996/mt7996.h |    2 
- 3 files changed, 123 insertions(+), 9 deletions(-)
+ 3 files changed, 110 insertions(+), 14 deletions(-)
 
 --- a/mt7996/main.c
 +++ b/mt7996/main.c
-@@ -1552,6 +1552,30 @@ out:
- }
- 
- static int
-+mt7996_pre_channel_switch(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
-+			  struct ieee80211_channel_switch *ch_switch)
-+{
-+	struct mt7996_dev *dev = mt7996_hw_dev(hw);
-+	struct cfg80211_chan_def *c = &ch_switch->chandef, *rdd2_chandef;
+@@ -1707,14 +1707,21 @@ mt7996_pre_channel_switch(struct ieee802
+ 			  struct ieee80211_channel_switch *ch_switch)
+ {
+ 	struct mt7996_dev *dev = mt7996_hw_dev(hw);
++	struct cfg80211_chan_def *c = &ch_switch->chandef;
 +	struct mt7996_phy *phy = mt7996_band_phy(dev, c->chan->band);
 +
 +	mutex_lock(&dev->mt76.mutex);
 +
-+	if (phy != dev->rdd2_phy)
-+		goto out;
-+
-+	rdd2_chandef = &dev->rdd2_chandef;
-+	if (rdd2_chandef->width != c->width ||
-+	    rdd2_chandef->center_freq1 != c->center_freq1)
++	if (phy == dev->rdd2_phy &&
++	    (dev->rdd2_chandef.width != c->width ||
++	     dev->rdd2_chandef.center_freq1 != c->center_freq1))
 +		dev->bg_nxt_freq = 0;
-+
-+out:
-+	mutex_unlock(&dev->mt76.mutex);
-+
-+	return 0;
-+}
-+
-+static int
- mt7996_post_channel_switch(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
- 			   struct ieee80211_bss_conf *link_conf)
- {
-@@ -4544,21 +4568,104 @@ out:
+ 
+ 	/* mac80211 ends the switch of an inactive link with no driver call */
+-	if (!ieee80211_vif_link_active(vif, ch_switch->link_id))
+-		return 0;
++	if (ieee80211_vif_link_active(vif, ch_switch->link_id))
++		mt7996_vif_csa_quiet_set(dev, vif, ch_switch->link_id,
++					 ch_switch->block_tx);
+ 
+-	mutex_lock(&dev->mt76.mutex);
+-	mt7996_vif_csa_quiet_set(dev, vif, ch_switch->link_id,
+-				 ch_switch->block_tx);
+ 	mutex_unlock(&dev->mt76.mutex);
+ 
+ 	return 0;
+@@ -4706,21 +4713,104 @@ out:
  	mutex_unlock(&dev->mt76.mutex);
  }
  
@@ -161,7 +161,7 @@ Signed-off-by: StanleyYP Wang <StanleyYP.Wang@mediatek.com>
  
  	mutex_lock(&dev->mt76.mutex);
  
-@@ -4584,13 +4691,14 @@ mt7996_set_radar_background(struct ieee8
+@@ -4746,13 +4836,14 @@ mt7996_set_radar_background(struct ieee8
  		goto out;
  	}
  
@@ -178,7 +178,7 @@ Signed-off-by: StanleyYP Wang <StanleyYP.Wang@mediatek.com>
  		ret = mt7996_mcu_rdd_background_enable(phy, NULL);
  		if (ret)
  			goto out;
-@@ -4599,7 +4707,9 @@ mt7996_set_radar_background(struct ieee8
+@@ -4761,7 +4852,9 @@ mt7996_set_radar_background(struct ieee8
  			goto update_phy;
  	}
  
@@ -189,14 +189,6 @@ Signed-off-by: StanleyYP Wang <StanleyYP.Wang@mediatek.com>
  	if (ret)
  		goto out;
  
-@@ -5176,6 +5286,7 @@ const struct ieee80211_ops mt7996_ops =
- 	.cancel_remain_on_channel = mt76_cancel_remain_on_channel,
- 	.release_buffered_frames = mt76_release_buffered_frames,
- 	.get_txpower = mt7996_get_txpower,
-+	.pre_channel_switch = mt7996_pre_channel_switch,
- 	.post_channel_switch = mt7996_post_channel_switch,
- 	.event_callback = mt7996_event_callback,
- 	.get_stats = mt7996_get_stats,
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
 @@ -714,6 +714,7 @@ mt7996_mcu_rx_radar_detected(struct mt79
@@ -209,7 +201,7 @@ Signed-off-by: StanleyYP Wang <StanleyYP.Wang@mediatek.com>
  						GFP_ATOMIC);
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -871,6 +871,8 @@ struct mt7996_dev {
+@@ -883,6 +883,8 @@ struct mt7996_dev {
  
  	dma_addr_t npu_txd_addr[2 * MT7996_NPU_TXD_SIZE];
  

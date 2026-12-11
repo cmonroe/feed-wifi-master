@@ -72,7 +72,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #define MT76_WED_WDS_MIN	256
  #define MT76_WED_WDS_MAX	272
  
-@@ -507,6 +513,7 @@ struct mt76_txwi_cache {
+@@ -508,6 +514,7 @@ struct mt76_txwi_cache {
  	/* station band for the per-band reserve; phy_idx is the queue band */
  	u8 token_phy_idx;
  	u16 wcid;
@@ -80,7 +80,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	unsigned long jiffies;
  };
  
-@@ -1099,6 +1106,10 @@ struct mt76_dev {
+@@ -1100,6 +1107,10 @@ struct mt76_dev {
  	u16 token_start;
  	u16 token_size;
  	u16 token_reserve;
@@ -91,7 +91,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	spinlock_t rx_token_lock;
  	struct idr rx_token;
-@@ -2286,6 +2297,9 @@ struct mt76_txwi_cache *
+@@ -2289,6 +2300,9 @@ struct mt76_txwi_cache *
  mt76_token_release(struct mt76_dev *dev, int token, bool *wake);
  int mt76_token_consume(struct mt76_dev *dev, struct mt76_txwi_cache **ptxwi,
  		       u8 phy_idx);
@@ -168,7 +168,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #include "mt76.h"
  
  #define MT_TX_PS_GONE_TIMEOUT	HZ
-@@ -1242,6 +1243,220 @@ mt76_token_release(struct mt76_dev *dev,
+@@ -1259,6 +1260,220 @@ mt76_token_release(struct mt76_dev *dev,
  }
  EXPORT_SYMBOL_GPL(mt76_token_release);
  

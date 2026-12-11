@@ -9,23 +9,26 @@ set sends a beacon for every AP interface before its BSS exists. On
 MT7992 the 5 GHz band then sends no beacons, and later beacon updates
 do not start them.
 
-The full reset now clears that channel context, so no BSS command
-reaches the firmware until mac80211 assigns the context again, the
-same order as at the first start. A channel switch that completes
-before that reports success without firmware commands, because an
-error stops the AP; the restart adds the BSS on the new channel.
+The full reset clears that channel context, so no BSS command reaches
+the firmware until mac80211 assigns the context again, the same order
+as at the first start. A channel switch that completes before that
+reports success without firmware commands, because an error stops
+the AP; the restart adds the BSS on the new channel. That switch
+still ends the quiet of its link, because the reset keeps the quiet
+state of the interface. The clear runs as a teardown, so it sends no
+TID-to-link mapping to the firmware.
 
 Fixes: 31f1fdb7cdbf ("wifi: mt76: mt7996: clear stale link state on full reset")
 
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
  mt7996/mac.c  |    6 ++++++
- mt7996/main.c |    8 ++++++++
- 2 files changed, 14 insertions(+)
+ mt7996/main.c |   10 ++++++++++
+ 2 files changed, 16 insertions(+)
 
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -2773,6 +2773,12 @@ mt7996_mac_reset_vif_iter(void *data, u8
+@@ -2786,6 +2786,12 @@ mt7996_mac_reset_vif_iter(void *data, u8
  	/* the reloaded firmware has no mapping, and the restart can fail */
  	mt7996_mcu_mld_adv_ttlm_end(dev, vif, GFP_ATOMIC);
  
@@ -40,14 +43,16 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
 --- a/mt7996/main.c
 +++ b/mt7996/main.c
-@@ -1497,6 +1497,14 @@ mt7996_post_channel_switch(struct ieee80
+@@ -1601,6 +1601,16 @@ mt7996_post_channel_switch(struct ieee80
  	if (!link)
  		goto out;
  
 +	/* after a full reset the firmware has no BSS for this link, and the
-+	 * restart adds it on the new channel; an error here would stop the AP
++	 * restart adds it on the new channel; an error here would stop the AP.
++	 * The switch still ends, so the link must not stay quiet.
 +	 */
 +	if (!mt7996_vif_link_phy(link)) {
++		mt7996_vif_quiet_link_clear(dev, vif, link_conf->link_id);
 +		mutex_unlock(&dev->mt76.mutex);
 +		return 0;
 +	}

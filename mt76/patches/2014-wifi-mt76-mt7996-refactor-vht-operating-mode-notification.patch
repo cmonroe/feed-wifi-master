@@ -35,7 +35,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -3977,6 +3977,32 @@ static void mt7996_mac_token_check(struc
+@@ -3990,6 +3990,32 @@ static void mt7996_mac_token_check(struc
  			band, ret);
  }
  
@@ -68,7 +68,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  void mt7996_mac_sta_rc_work(struct work_struct *work)
  {
  	struct mt7996_dev *dev = container_of(work, struct mt7996_dev, rc_work);
-@@ -4008,9 +4034,13 @@ void mt7996_mac_sta_rc_work(struct work_
+@@ -4021,9 +4047,13 @@ void mt7996_mac_sta_rc_work(struct work_
  
  		spin_unlock_bh(&dev->mt76.sta_poll_lock);
  
@@ -87,7 +87,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  						 changed);
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
-@@ -4026,7 +4026,9 @@ int mt7996_mcu_set_fixed_field(struct mt
+@@ -4140,7 +4140,9 @@ int mt7996_mcu_set_fixed_field(struct mt
  	struct mt7996_sta_link *msta_link;
  	struct sta_rec_ra_fixed_uni *ra;
  	struct sta_phy_uni *phy = data;
@@ -97,7 +97,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	struct sk_buff *skb;
  	int err = -ENODEV;
  	struct tlv *tlv;
-@@ -4041,6 +4043,11 @@ int mt7996_mcu_set_fixed_field(struct mt
+@@ -4155,6 +4157,11 @@ int mt7996_mcu_set_fixed_field(struct mt
  	if (!msta_link)
  		goto error_unlock;
  
@@ -109,7 +109,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	skb = __mt76_connac_mcu_alloc_sta_req(&dev->mt76, mlink,
  					      &msta_link->wcid,
  					      MT7996_STA_UPDATE_MAX_SIZE);
-@@ -4062,19 +4069,35 @@ int mt7996_mcu_set_fixed_field(struct mt
+@@ -4176,19 +4183,35 @@ int mt7996_mcu_set_fixed_field(struct mt
  		if (phy)
  			ra->phy = *phy;
  		break;
@@ -154,7 +154,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	default:
  		break;
  	}
-@@ -4207,9 +4230,11 @@ mt7996_mcu_sta_rate_ctrl_tlv(struct sk_b
+@@ -4321,9 +4344,11 @@ mt7996_mcu_sta_rate_ctrl_tlv(struct sk_b
  			     struct mt7996_vif_link *link)
  {
  #define INIT_RCPI 180
@@ -166,7 +166,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	struct cfg80211_chan_def *chandef;
  	struct sta_rec_ra_uni *ra;
  	enum nl80211_band band;
-@@ -4222,7 +4247,7 @@ mt7996_mcu_sta_rate_ctrl_tlv(struct sk_b
+@@ -4336,7 +4361,7 @@ mt7996_mcu_sta_rate_ctrl_tlv(struct sk_b
  	tlv = mt76_connac_mcu_add_tlv(skb, STA_REC_RA, sizeof(*ra));
  	ra = (struct sta_rec_ra_uni *)tlv;
  
@@ -175,7 +175,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	band = chandef->chan->band;
  	supp_rate = link_sta->supp_rates[band];
  
-@@ -4230,10 +4255,15 @@ mt7996_mcu_sta_rate_ctrl_tlv(struct sk_b
+@@ -4344,10 +4369,15 @@ mt7996_mcu_sta_rate_ctrl_tlv(struct sk_b
  	ra->auto_rate = true;
  	ra->phy_mode = mt76_connac_get_phy_mode(mphy, vif, band, link_sta);
  	ra->channel = chandef->chan->hw_value;
