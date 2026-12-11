@@ -1,0 +1,56 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Thu, 10 Dec 2026 14:00:00 -0800
+Subject: [PATCH] BSS Load: Skip the update during a channel switch
+
+The BSS Load timer reads the survey and sets the beacon of its BSS
+once per update period. The beacon setter refuses while a channel
+switch runs and logs "Cannot set beacons during CSA period" as an
+error. The CAC after a channel switch keeps the switch state for the
+whole CAC, 60 s or 10 min on a weather channel, so each update
+period in that CAC logs the error.
+
+While the switch runs, the timer skips the survey read, the beacon
+update and the sample of the utilization average, which would repeat
+the last survey value, and stays armed. Outside a switch nothing
+changes.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ src/ap/bss_load.c |   12 +++++++++---
+ 1 file changed, 9 insertions(+), 3 deletions(-)
+
+--- a/src/ap/bss_load.c
++++ b/src/ap/bss_load.c
+@@ -49,6 +49,14 @@ static void update_channel_utilization(v
+ 	if (!(hapd->beacon_set_done && hapd->started))
+ 		return;
+ 
++	if (get_bss_load_update_timeout(hapd, &sec, &usec) < 0)
++		return;
++
++	/* The beacon cannot change during a channel switch, and the switch
++	 * lasts through the CAC after it. */
++	if (hapd->csa_in_progress)
++		goto out;
++
+ 	err = hostapd_drv_get_survey(hapd, hapd->iface->freq);
+ 	if (err) {
+ 		wpa_printf(MSG_ERROR, "BSS Load: Failed to get survey data");
+@@ -57,9 +65,6 @@ static void update_channel_utilization(v
+ 
+ 	ieee802_11_set_beacon_per_bss_only(hapd);
+ 
+-	if (get_bss_load_update_timeout(hapd, &sec, &usec) < 0)
+-		return;
+-
+ 	if (hapd->conf->chan_util_avg_period) {
+ 		iface->chan_util_samples_sum += iface->channel_utilization;
+ 		iface->chan_util_num_sample_periods +=
+@@ -75,6 +80,7 @@ static void update_channel_utilization(v
+ 		}
+ 	}
+ 
++out:
+ 	eloop_register_timeout(sec, usec, update_channel_utilization, hapd,
+ 			       NULL);
+ }
