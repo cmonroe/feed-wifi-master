@@ -1,0 +1,31 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Fri, 11 Dec 2026 10:00:00 -0800
+Subject: [PATCH] BSS Load: Keep the update timer after a failed survey read
+
+The BSS Load timer reads the survey of the operating channel once
+per update period and arms itself again at the end of the period. A
+failed read leaves the timer unarmed, so one failure ends the updates
+of the BSS until the BSS starts again. The BSS Load element then
+keeps the last channel utilization.
+
+After a failed read, the timer stays armed. It skips the beacon
+update and the sample of the utilization average, which would repeat
+the last value. A failed read leaves the counters of the last good
+read in place.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ src/ap/bss_load.c |    2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+--- a/src/ap/bss_load.c
++++ b/src/ap/bss_load.c
+@@ -60,7 +60,7 @@ static void update_channel_utilization(v
+ 	err = hostapd_drv_get_survey(hapd, hapd->iface->freq);
+ 	if (err) {
+ 		wpa_printf(MSG_ERROR, "BSS Load: Failed to get survey data");
+-		return;
++		goto out;
+ 	}
+ 
+ 	ieee802_11_set_beacon_per_bss_only(hapd);
