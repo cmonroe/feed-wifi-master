@@ -36,11 +36,11 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  mt7996/mcu.h         |    2 
  mt7996/mt7996.h      |   16 
  mt7996/mtk_debug.h   | 2286 ++++++++++++++++++++++++++++++++++++++++++
- mt7996/mtk_debugfs.c | 2744 +++++++++++++++++++++++++++++++++++++++++++++++++++
+ mt7996/mtk_debugfs.c | 2746 +++++++++++++++++++++++++++++++++++++++++++++++++++
  mt7996/mtk_mcu.c     |   63 +
  mt7996/mtk_mcu.h     |  111 ++
  mt7996/regs.h        |   27 
- 13 files changed, 5443 insertions(+), 25 deletions(-)
+ 13 files changed, 5445 insertions(+), 25 deletions(-)
 
 --- a/mt7996/Makefile
 +++ b/mt7996/Makefile
@@ -2536,11 +2536,12 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +#endif
 --- /dev/null
 +++ b/mt7996/mtk_debugfs.c
-@@ -0,0 +1,2744 @@
+@@ -0,0 +1,2746 @@
 +// SPDX-License-Identifier: ISC
 +/*
 + * Copyright (C) 2023 MediaTek Inc.
 + */
++#include <linux/of.h>
 +#include "mt7996.h"
 +#include "../mt76.h"
 +#include "mcu.h"
@@ -4927,6 +4928,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	len += scnprintf(buf + len, size - len,
 +			 "    RegDB:  %s\n",
 +			 !np ? "enable" : "disable");
++	of_node_put(np);
 +	ret = simple_read_from_buffer(user_buf, count, ppos, buf, len);
 +
 +out:

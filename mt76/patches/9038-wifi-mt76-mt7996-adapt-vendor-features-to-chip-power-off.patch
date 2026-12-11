@@ -15,8 +15,8 @@ blocked register reads.
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
  mt7996/mac.c         |    8 ++++++++
- mt7996/mtk_debugfs.c |   16 ++++++++++++++++
- 2 files changed, 24 insertions(+)
+ mt7996/mtk_debugfs.c |   34 ++++++++++++++++++++++------------
+ 2 files changed, 30 insertions(+), 12 deletions(-)
 
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
@@ -44,7 +44,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
 --- a/mt7996/mtk_debugfs.c
 +++ b/mt7996/mtk_debugfs.c
-@@ -22,6 +22,9 @@ mt7996_agginfo_read_per_band(struct seq_
+@@ -23,6 +23,9 @@ mt7996_agginfo_read_per_band(struct seq_
  	u32 value, idx, row_idx, col_idx, start_range, agg_rang_sel[16], burst_cnt[16], band_offset = 0;
  	u8 partial_str[16] = {}, full_str[64] = {};
  
@@ -54,7 +54,31 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	switch (band_idx) {
  	case 0:
  		band_offset = 0;
-@@ -232,6 +235,9 @@ static int mt7996_amsdu_result_read(stru
+@@ -208,20 +211,17 @@ mt7996_agginfo_read_per_band(struct seq_
+ 
+ static int mt7996_agginfo_read_band0(struct seq_file *s, void *data)
+ {
+-	mt7996_agginfo_read_per_band(s, MT_BAND0);
+-	return 0;
++	return mt7996_agginfo_read_per_band(s, MT_BAND0);
+ }
+ 
+ static int mt7996_agginfo_read_band1(struct seq_file *s, void *data)
+ {
+-	mt7996_agginfo_read_per_band(s, MT_BAND1);
+-	return 0;
++	return mt7996_agginfo_read_per_band(s, MT_BAND1);
+ }
+ 
+ static int mt7996_agginfo_read_band2(struct seq_file *s, void *data)
+ {
+-	mt7996_agginfo_read_per_band(s, MT_BAND2);
+-	return 0;
++	return mt7996_agginfo_read_per_band(s, MT_BAND2);
+ }
+ 
+ /* AMSDU INFO */
+@@ -233,6 +233,9 @@ static int mt7996_amsdu_result_read(stru
  	u32 ple_stat[HW_MSDU_NUM_MAX] = {0}, total_amsdu = 0;
  	u8 i;
  
@@ -64,7 +88,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	for (i = 0; i < HW_MSDU_NUM_MAX; i++)
  		ple_stat[i] = mt76_rr(dev, HW_MSDU_CNT_ADDR + i * 0x04);
  
-@@ -578,6 +584,10 @@ mt7996_show_dma_info(struct seq_file *s,
+@@ -579,6 +582,10 @@ mt7996_show_dma_info(struct seq_file *s,
  static int mt7996_trinfo_read(struct seq_file *s, void *data)
  {
  	struct mt7996_dev *dev = dev_get_drvdata(s->private);
@@ -75,7 +99,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mt7996_show_dma_info(s, dev);
  	return 0;
  }
-@@ -601,6 +611,9 @@ static int mt7996_mibinfo_read_per_band(
+@@ -602,6 +609,9 @@ static int mt7996_mibinfo_read_per_band(
  	u32 ampdu_cnt[3];
  	u64 per;
  
@@ -85,7 +109,31 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	switch (band_idx) {
  	case 0:
  		band_offset = 0;
-@@ -2209,6 +2222,9 @@ static int mt7996_wtbl_read(struct seq_f
+@@ -803,20 +813,17 @@ static int mt7996_mibinfo_read_per_band(
+ 
+ static int mt7996_mibinfo_band0(struct seq_file *s, void *data)
+ {
+-	mt7996_mibinfo_read_per_band(s, MT_BAND0);
+-	return 0;
++	return mt7996_mibinfo_read_per_band(s, MT_BAND0);
+ }
+ 
+ static int mt7996_mibinfo_band1(struct seq_file *s, void *data)
+ {
+-	mt7996_mibinfo_read_per_band(s, MT_BAND1);
+-	return 0;
++	return mt7996_mibinfo_read_per_band(s, MT_BAND1);
+ }
+ 
+ static int mt7996_mibinfo_band2(struct seq_file *s, void *data)
+ {
+-	mt7996_mibinfo_read_per_band(s, MT_BAND2);
+-	return 0;
++	return mt7996_mibinfo_read_per_band(s, MT_BAND2);
+ }
+ 
+ /* WTBL INFO */
+@@ -2210,6 +2217,9 @@ static int mt7996_wtbl_read(struct seq_f
  	u8 uwtbl[UWTBL_LEN_IN_DW * 4] = {0};
  	int x;
  

@@ -86,7 +86,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  							    UNI_ALL_STA_TXRX_MSDU_COUNT);
 --- a/mt7996/main.c
 +++ b/mt7996/main.c
-@@ -1893,7 +1893,7 @@ mt7996_mac_sta_init_link(struct mt7996_d
+@@ -1896,7 +1896,7 @@ mt7996_mac_sta_init_link(struct mt7996_d
  	struct mt7996_sta *msta = (struct mt7996_sta *)sta->drv_priv;
  	struct mt7996_phy *phy = mt7996_vif_link_phy(link);
  	struct mt7996_sta_link *msta_link;
@@ -95,7 +95,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	if (!phy)
  		return -EINVAL;
-@@ -1939,6 +1939,9 @@ mt7996_mac_sta_init_link(struct mt7996_d
+@@ -1942,6 +1942,9 @@ mt7996_mac_sta_init_link(struct mt7996_d
  
  	ewma_avg_signal_init(&msta_link->avg_ack_signal);
  	ewma_signal_init(&msta_link->wcid.rssi);
@@ -105,7 +105,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	msta_link->airtime_tx = 0;
  	msta_link->airtime_rx = 0;
  
-@@ -3299,8 +3302,11 @@ mt7996_mac_sta_links_stats_reset(struct
+@@ -3302,8 +3305,11 @@ mt7996_mac_sta_links_stats_reset(struct
  		struct mt7996_sta_link *msta_link;
  
  		msta_link = mt7996_sta_link_protected(dev, msta, link_id);
@@ -119,7 +119,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  }
  
-@@ -3993,7 +3999,10 @@ static void mt7996_link_sta_statistics(s
+@@ -3996,7 +4002,10 @@ static void mt7996_link_sta_statistics(s
  				       struct link_station_info *link_sinfo)
  {
  	struct mt7996_sta *msta = (struct mt7996_sta *)link_sta->sta->drv_priv;
@@ -130,7 +130,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	rcu_read_lock();
  
-@@ -4001,14 +4010,45 @@ static void mt7996_link_sta_statistics(s
+@@ -4004,14 +4013,45 @@ static void mt7996_link_sta_statistics(s
  	if (!msta_link)
  		goto out;
  

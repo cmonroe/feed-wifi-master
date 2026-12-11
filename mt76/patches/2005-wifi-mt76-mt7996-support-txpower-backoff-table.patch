@@ -8,10 +8,10 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  mt76.h          |    8 +--
  mt7915/init.c   |   11 +++--
  mt7915/mcu.c    |   98 +++++++++++++++++++++++++-------------------
- mt7996/init.c   |   23 ++++++++--
+ mt7996/init.c   |   24 ++++++++--
  mt7996/mcu.c    |  126 ++++++++++++++++++++++++++++++++++++++++++++------------
  mt7996/mt7996.h |    3 +
- 7 files changed, 196 insertions(+), 79 deletions(-)
+ 7 files changed, 197 insertions(+), 79 deletions(-)
 
 --- a/eeprom.c
 +++ b/eeprom.c
@@ -77,10 +77,10 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  			phy->sku_path_en = false;
  
  		target_power += path_delta;
-@@ -368,6 +372,7 @@ static void __mt7915_init_txpower(struct
- 			chan->max_power = target_power;
+@@ -369,6 +373,7 @@ static void __mt7915_init_txpower(struct
  		chan->orig_mpwr = target_power;
  	}
+ 	of_node_put(np);
 +	kfree(limits);
  }
  
@@ -278,7 +278,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
  int mt7915_mcu_get_txpower_sku(struct mt7915_phy *phy, s8 *txpower, int len,
 --- a/mt7996/init.c
 +++ b/mt7996/init.c
-@@ -399,22 +399,37 @@ static void __mt7996_init_txpower(struct
+@@ -399,22 +399,38 @@ static void __mt7996_init_txpower(struct
  	int i, n_chains = hweight16(phy->mt76->chainmask);
  	int path_delta = mt76_tx_power_path_delta(n_chains);
  	int pwr_delta = mt7996_eeprom_get_power_delta(dev, sband->band);
@@ -316,6 +316,7 @@ Signed-off-by: Shayne Chen <shayne.chen@mediatek.com>
 +			chan->max_power = target_power;
  		chan->orig_mpwr = target_power;
  	}
++	of_node_put(np);
 +	kfree(limits);
  }
  

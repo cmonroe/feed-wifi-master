@@ -55,7 +55,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
 --- a/mt7996/main.c
 +++ b/mt7996/main.c
-@@ -1866,7 +1866,8 @@ void mt7996_sta_tx_links_release(struct
+@@ -1869,7 +1869,8 @@ void mt7996_sta_tx_links_release(struct
  static int
  mt7996_mac_sta_init_link(struct mt7996_dev *dev,
  			 struct ieee80211_link_sta *link_sta,
@@ -65,7 +65,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  {
  	struct ieee80211_sta *sta = link_sta->sta;
  	struct mt7996_sta *msta = (struct mt7996_sta *)sta->drv_priv;
-@@ -1877,14 +1878,19 @@ mt7996_mac_sta_init_link(struct mt7996_d
+@@ -1880,14 +1881,19 @@ mt7996_mac_sta_init_link(struct mt7996_d
  	if (!phy)
  		return -EINVAL;
  
@@ -87,7 +87,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			return -ENOMEM;
  		}
  	} else {
-@@ -1916,10 +1922,16 @@ mt7996_mac_sta_init_link(struct mt7996_d
+@@ -1919,10 +1925,16 @@ mt7996_mac_sta_init_link(struct mt7996_d
  	msta_link->airtime_tx = 0;
  	msta_link->airtime_rx = 0;
  
@@ -105,7 +105,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mt7996_mac_sta_ps_update(dev, msta);
  
  	return 0;
-@@ -2124,7 +2136,12 @@ void mt7996_mac_sta_remove_link(struct m
+@@ -2127,7 +2139,12 @@ void mt7996_mac_sta_remove_link(struct m
  		if (phy)
  			phy->mt76->num_sta--;
  
@@ -119,7 +119,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			dev_warn(dev->mt76.dev,
  				 "wcid %d kept: its STA_REC was not torn down\n",
  				 msta_link->wcid.idx);
-@@ -2177,12 +2194,32 @@ mt7996_mac_sta_remove_links(struct mt799
+@@ -2180,12 +2197,32 @@ mt7996_mac_sta_remove_links(struct mt799
  		mt7996_mac_sta_remove_link(dev, sta, link_id, flush);
  }
  
@@ -153,7 +153,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	unsigned int link_id;
  	int err = 0;
  
-@@ -2190,6 +2227,7 @@ mt7996_mac_sta_add_links(struct mt7996_d
+@@ -2193,6 +2230,7 @@ mt7996_mac_sta_add_links(struct mt7996_d
  		struct ieee80211_link_sta *link_sta;
  		struct mt7996_sta_link *msta_link;
  		struct mt7996_vif_link *link;
@@ -161,7 +161,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		struct mt76_phy *mphy;
  
  		msta_link = mt76_dereference(msta->link[link_id], &dev->mt76);
-@@ -2226,17 +2264,27 @@ mt7996_mac_sta_add_links(struct mt7996_d
+@@ -2229,17 +2267,27 @@ mt7996_mac_sta_add_links(struct mt7996_d
  			goto error_unlink;
  		}
  
@@ -190,7 +190,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mt7996_mac_sta_remove_links(dev, vif, sta, created, true);
  	mt7996_mac_sta_remove_links(dev, vif, sta, returned, false);
  
-@@ -2464,7 +2512,7 @@ mt7996_mac_sta_link_connect(struct mt799
+@@ -2467,7 +2515,7 @@ mt7996_mac_sta_link_connect(struct mt799
  	if (err != -EREMOTEIO)
  		return err;
  
@@ -199,7 +199,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (!err) {
  		msta_link->sta_rec_active = true;
  		dev_warn(dev->mt76.dev,
-@@ -2512,7 +2560,7 @@ mt7996_mac_sta_rec_finish(struct mt7996_
+@@ -2515,7 +2563,7 @@ mt7996_mac_sta_rec_finish(struct mt7996_
  	if (sta->mlo) {
  		struct mt7996_vif_link *off_link = link;
  
@@ -208,7 +208,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		if (err)
  			return err == -ENOENT ? 0 : err;
  
-@@ -2525,7 +2573,7 @@ mt7996_mac_sta_rec_finish(struct mt7996_
+@@ -2528,7 +2576,7 @@ mt7996_mac_sta_rec_finish(struct mt7996_
  		if (err)
  			return err;
  
@@ -217,7 +217,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		if (err)
  			return err == -ENOENT ? 0 : err;
  	}
-@@ -2539,6 +2587,81 @@ mt7996_mac_sta_rec_finish(struct mt7996_
+@@ -2542,6 +2590,81 @@ mt7996_mac_sta_rec_finish(struct mt7996_
  				  CONN_STATE_DISCONNECT, false);
  }
  
@@ -299,7 +299,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static void
  mt7996_mac_sta_rec_teardown(struct mt7996_dev *dev, struct ieee80211_vif *vif,
  			    struct ieee80211_sta *sta)
-@@ -2568,8 +2691,10 @@ mt7996_mac_sta_rec_teardown(struct mt799
+@@ -2571,8 +2694,10 @@ mt7996_mac_sta_rec_teardown(struct mt799
  		rec_vif_link = link;
  	}
  
@@ -311,7 +311,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	/* the disconnect and the MLD_OFF keep the BF state of the firmware,
  	 * and a release after them can hit the profile of the next owner
-@@ -2599,6 +2724,8 @@ mt7996_mac_sta_rec_teardown(struct mt799
+@@ -2602,6 +2727,8 @@ mt7996_mac_sta_rec_teardown(struct mt799
  
  		msta_link->sta_rec_active = false;
  	}
@@ -320,7 +320,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
  
  static int
-@@ -2717,18 +2844,89 @@ mt7996_mac_sta_clear_connected(struct mt
+@@ -2720,18 +2847,89 @@ mt7996_mac_sta_clear_connected(struct mt
  }
  
  static int
@@ -411,7 +411,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (!mt7996_mcu_cmd_answered(err))
  		return err;
  
-@@ -2787,6 +2985,7 @@ mt7996_mac_sta_event(struct mt7996_dev *
+@@ -2790,6 +2988,7 @@ mt7996_mac_sta_event(struct mt7996_dev *
  	case MT76_STA_EVENT_DISASSOC:
  		msta->conn_state = CONN_STATE_DISCONNECT;
  		msta->peer_mld_links = 0;

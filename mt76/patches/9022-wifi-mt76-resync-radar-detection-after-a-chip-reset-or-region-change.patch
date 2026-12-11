@@ -29,7 +29,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7915/init.c
 +++ b/mt7915/init.c
-@@ -418,6 +418,7 @@ mt7915_regd_notifier(struct wiphy *wiphy
+@@ -419,6 +419,7 @@ mt7915_regd_notifier(struct wiphy *wiphy
  	struct mt76_phy *mphy = hw->priv;
  	struct mt7915_phy *phy = mphy->priv;
  	bool update_txpower;
@@ -37,7 +37,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	update_txpower = memcmp(phy->regd_alpha2, request->alpha2,
  				sizeof(phy->regd_alpha2)) ||
-@@ -427,9 +428,20 @@ mt7915_regd_notifier(struct wiphy *wiphy
+@@ -428,9 +429,20 @@ mt7915_regd_notifier(struct wiphy *wiphy
  
  	mutex_lock(&dev->mt76.mutex);
  
@@ -71,7 +71,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (dev->rdd2_phy && dev->rdd2_phy != phy) {
 --- a/mt7996/init.c
 +++ b/mt7996/init.c
-@@ -571,10 +571,19 @@ mt7996_regd_notifier(struct wiphy *wiphy
+@@ -572,10 +572,19 @@ mt7996_regd_notifier(struct wiphy *wiphy
  	struct ieee80211_hw *hw = wiphy_to_ieee80211_hw(wiphy);
  	struct mt7996_dev *dev = mt7996_hw_dev(hw);
  	struct mt7996_phy *phy;
@@ -108,7 +108,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
 --- a/mt7996/main.c
 +++ b/mt7996/main.c
-@@ -4949,7 +4949,7 @@ mt7996_set_radar_background(struct ieee8
+@@ -4952,7 +4952,7 @@ mt7996_set_radar_background(struct ieee8
  		goto update_phy;
  	}
  

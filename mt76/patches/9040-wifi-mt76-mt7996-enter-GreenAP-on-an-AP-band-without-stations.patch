@@ -342,7 +342,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	ieee80211_queue_delayed_work(mphy->hw, &mphy->mac_work,
  				     MT7996_WATCHDOG_TIME);
  
-@@ -2500,6 +2685,10 @@ mt7996_mac_sta_add_links(struct mt7996_d
+@@ -2503,6 +2688,10 @@ mt7996_mac_sta_add_links(struct mt7996_d
  		created |= BIT(link_id);
  		if (rsv_wcid)
  			taken |= BIT(link_id);
@@ -353,7 +353,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  
  	return 0;
-@@ -2508,6 +2697,7 @@ error_unlink:
+@@ -2511,6 +2700,7 @@ error_unlink:
  	mt7996_mac_sta_rsv_wcid_return(dev, msta, taken);
  	mt7996_mac_sta_remove_links(dev, vif, sta, created, true);
  	mt7996_mac_sta_remove_links(dev, vif, sta, returned, false);
@@ -361,7 +361,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	return err;
  }
-@@ -3570,6 +3760,7 @@ mt7996_mac_sta_remove(struct mt7996_dev
+@@ -3573,6 +3763,7 @@ mt7996_mac_sta_remove(struct mt7996_dev
  	for (i = 0; i < ARRAY_SIZE(msta->link); i++)
  		mt7996_mac_sta_remove_link(dev, sta, i, true);
  	mt7996_sta_scs_free(dev, msta);
@@ -369,7 +369,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mutex_unlock(&dev->mt76.mutex);
  }
  
-@@ -4998,6 +5189,9 @@ mt7996_set_radar_background(struct ieee8
+@@ -5001,6 +5192,9 @@ mt7996_set_radar_background(struct ieee8
  			goto update_phy;
  	}
  
@@ -379,7 +379,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	ret = mt7996_mcu_rdd_background_enable(phy,
  					       ifem_chandef.chan ?
  					       &ifem_chandef : chandef);
-@@ -5011,6 +5205,7 @@ update_phy:
+@@ -5014,6 +5208,7 @@ update_phy:
  	WRITE_ONCE(dev->rdd2_radar_required,
  		   chandef && cfg80211_chandef_dfs_required(hw->wiphy, chandef,
  							    NL80211_IFTYPE_AP) > 0);
@@ -387,7 +387,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  out:
  	mutex_unlock(&dev->mt76.mutex);
  
-@@ -5395,6 +5590,11 @@ mt7996_reconfig_complete(struct ieee8021
+@@ -5398,6 +5593,11 @@ mt7996_reconfig_complete(struct ieee8021
  
  	queue_work(system_highpri_wq, &dev->reconf_work);
  	mt7996_ap_links_he_restore(hw);
@@ -399,7 +399,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
  
  static int
-@@ -5553,6 +5753,24 @@ mt7996_event_callback(struct ieee80211_h
+@@ -5556,6 +5756,24 @@ mt7996_event_callback(struct ieee80211_h
  	}
  }
  
@@ -424,7 +424,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  const struct ieee80211_ops mt7996_ops = {
  	.add_chanctx = mt76_add_chanctx,
  	.remove_chanctx = mt76_remove_chanctx,
-@@ -5577,7 +5795,7 @@ const struct ieee80211_ops mt7996_ops =
+@@ -5580,7 +5798,7 @@ const struct ieee80211_ops mt7996_ops =
  	.ampdu_action = mt7996_ampdu_action,
  	.set_rts_threshold = mt7996_set_rts_threshold,
  	.wake_tx_queue = mt76_wake_tx_queue,
@@ -552,7 +552,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	return min(MT7996_MAX_INTERFACES * (1 + mt7996_band_valid(dev, MT_BAND1) +
 --- a/mt7996/mtk_debugfs.c
 +++ b/mt7996/mtk_debugfs.c
-@@ -2799,6 +2799,47 @@ mt7996_sr_scene_cond_show(struct seq_fil
+@@ -2795,6 +2795,47 @@ mt7996_sr_scene_cond_show(struct seq_fil
  }
  DEFINE_SHOW_ATTRIBUTE(mt7996_sr_scene_cond);
  
@@ -600,7 +600,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int mt7996_mtk_init_debugfs(struct mt7996_dev *dev, struct dentry *dir)
  {
  	struct ieee80211_hw *hw = mt76_hw(dev);
-@@ -2895,6 +2936,12 @@ int mt7996_mtk_init_debugfs(struct mt799
+@@ -2891,6 +2932,12 @@ int mt7996_mtk_init_debugfs(struct mt799
  
  		snprintf(buf, sizeof(buf), "sr_scene_cond%d", i);
  		debugfs_create_file(buf, 0400, dir, phy, &mt7996_sr_scene_cond_fops);

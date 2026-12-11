@@ -43,6 +43,10 @@ driver should report it and decline the operation instead of taking the
 box down; the WARN backtrace names the mac80211 path responsible, which a
 panic in the middle of a reboot does not.
 
+mt7996 wraps mt76_change_chanctx() and reads ctx->phy before the call.
+The wrapper takes the phy only after the call, and it returns when
+ctx->phy is not set.
+
 This is deliberately only hardening: it does not paper over a known
 producer of such contexts. The one identified so far, a multi-context
 ->switch_vif_chanctx() leaving every vifs[i>0].new_ctx with a NULL ->phy,
@@ -53,6 +57,8 @@ twice upstream; this guard keeps the next regression from becoming a
 panic loop in the field.
 
 Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
+Co-developed-by: Chad Monroe <chad@monroe.io>
+Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
 --- a/channel.c
 +++ b/channel.c
@@ -107,3 +113,26 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  
  	if (dev->scan.vif == vif && mt76_phy_scanning(phy))
  		mt76_abort_scan(dev);
+--- a/mt7996/main.c
++++ b/mt7996/main.c
+@@ -1678,14 +1678,17 @@ mt7996_change_chanctx(struct ieee80211_h
+ 		      struct ieee80211_chanctx_conf *conf, u32 changed)
+ {
+ 	struct mt76_chanctx *ctx = (struct mt76_chanctx *)conf->drv_priv;
+-	struct mt7996_phy *phy = ctx->phy->priv;
+-	struct mt7996_dev *dev = phy->dev;
++	struct mt7996_phy *phy;
++	struct mt7996_dev *dev;
+ 
+ 	mt76_change_chanctx(hw, conf, changed);
+ 
+-	if (!(changed & IEEE80211_CHANCTX_CHANGE_WIDTH))
++	if (!ctx->phy || !(changed & IEEE80211_CHANCTX_CHANGE_WIDTH))
+ 		return;
+ 
++	phy = ctx->phy->priv;
++	dev = phy->dev;
++
+ 	mutex_lock(&dev->mt76.mutex);
+ 	ieee80211_iterate_active_interfaces_mtx(hw, IEEE80211_IFACE_ITER_NORMAL,
+ 						mt7996_bss_rfch_update_iter,

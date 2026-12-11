@@ -33,7 +33,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  	MCU_UNI_CMD_TXPOWER = 0x2b,
 --- a/mt7996/init.c
 +++ b/mt7996/init.c
-@@ -1985,6 +1985,7 @@ int mt7996_register_device(struct mt7996
+@@ -1986,6 +1986,7 @@ int mt7996_register_device(struct mt7996
  	dev->mt76.phy.priv = &dev->phy;
  	INIT_WORK(&dev->rc_work, mt7996_mac_sta_rc_work);
  	INIT_DELAYED_WORK(&dev->mphy.mac_work, mt7996_mac_work);
@@ -81,7 +81,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  	wiphy_delayed_work_cancel(phy->mt76->hw->wiphy,
  				  &phy->mt76->assoc_chan_work);
  
-@@ -5116,6 +5123,8 @@ mt7996_reconfig_complete(struct ieee8021
+@@ -5119,6 +5126,8 @@ mt7996_reconfig_complete(struct ieee8021
  		ieee80211_queue_delayed_work(hw, &phy->mt76->mac_work,
  					     MT7996_WATCHDOG_TIME);
  
@@ -277,7 +277,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  void mt7996_dma_rro_start(struct mt7996_dev *dev);
 --- a/mt7996/mtk_debugfs.c
 +++ b/mt7996/mtk_debugfs.c
-@@ -2302,6 +2302,16 @@ static int mt7996_sta_info(struct seq_fi
+@@ -2303,6 +2303,16 @@ static int mt7996_sta_info(struct seq_fi
  }
  
  static int
@@ -294,7 +294,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  mt7996_txpower_level_set(void *data, u64 val)
  {
  	struct mt7996_phy *phy = data;
-@@ -2725,6 +2735,9 @@ int mt7996_mtk_init_debugfs(struct mt799
+@@ -2727,6 +2737,9 @@ int mt7996_mtk_init_debugfs(struct mt799
  		char buf[32];
  		struct mt7996_phy *phy = dev->radio_phy[i];
  

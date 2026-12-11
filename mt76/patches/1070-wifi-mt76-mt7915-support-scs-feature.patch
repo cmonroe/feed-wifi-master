@@ -52,7 +52,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  	MCU_EXT_CMD_OFFCH_SCAN_CTRL = 0x9a,
 --- a/mt7915/init.c
 +++ b/mt7915/init.c
-@@ -1298,6 +1298,7 @@ int mt7915_register_device(struct mt7915
+@@ -1299,6 +1299,7 @@ int mt7915_register_device(struct mt7915
  	spin_lock_init(&dev->phy.stats_lock);
  	INIT_WORK(&dev->rc_work, mt7915_mac_sta_rc_work);
  	INIT_DELAYED_WORK(&dev->mphy.mac_work, mt7915_mac_work);
@@ -60,7 +60,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  	INIT_LIST_HEAD(&dev->sta_rc_list);
  	INIT_LIST_HEAD(&dev->twt_list);
  
-@@ -1394,6 +1395,7 @@ void mt7915_unregister_device(struct mt7
+@@ -1395,6 +1396,7 @@ void mt7915_unregister_device(struct mt7
  	cancel_delayed_work_sync(&dev->mphy.mac_work);
  	if (mphy_ext)
  		cancel_delayed_work_sync(&mphy_ext->mac_work);
