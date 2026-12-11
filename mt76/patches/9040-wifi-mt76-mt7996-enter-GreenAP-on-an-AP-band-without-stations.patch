@@ -369,7 +369,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mutex_unlock(&dev->mt76.mutex);
  }
  
-@@ -4992,6 +5183,9 @@ mt7996_set_radar_background(struct ieee8
+@@ -4998,6 +5189,9 @@ mt7996_set_radar_background(struct ieee8
  			goto update_phy;
  	}
  
@@ -379,7 +379,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	ret = mt7996_mcu_rdd_background_enable(phy,
  					       ifem_chandef.chan ?
  					       &ifem_chandef : chandef);
-@@ -5005,6 +5199,7 @@ update_phy:
+@@ -5011,6 +5205,7 @@ update_phy:
  	WRITE_ONCE(dev->rdd2_radar_required,
  		   chandef && cfg80211_chandef_dfs_required(hw->wiphy, chandef,
  							    NL80211_IFTYPE_AP) > 0);
@@ -387,7 +387,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  out:
  	mutex_unlock(&dev->mt76.mutex);
  
-@@ -5389,6 +5584,11 @@ mt7996_reconfig_complete(struct ieee8021
+@@ -5395,6 +5590,11 @@ mt7996_reconfig_complete(struct ieee8021
  
  	queue_work(system_highpri_wq, &dev->reconf_work);
  	mt7996_ap_links_he_restore(hw);
@@ -399,7 +399,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
  
  static int
-@@ -5547,6 +5747,24 @@ mt7996_event_callback(struct ieee80211_h
+@@ -5553,6 +5753,24 @@ mt7996_event_callback(struct ieee80211_h
  	}
  }
  
@@ -424,7 +424,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  const struct ieee80211_ops mt7996_ops = {
  	.add_chanctx = mt76_add_chanctx,
  	.remove_chanctx = mt76_remove_chanctx,
-@@ -5571,7 +5789,7 @@ const struct ieee80211_ops mt7996_ops =
+@@ -5577,7 +5795,7 @@ const struct ieee80211_ops mt7996_ops =
  	.ampdu_action = mt7996_ampdu_action,
  	.set_rts_threshold = mt7996_set_rts_threshold,
  	.wake_tx_queue = mt76_wake_tx_queue,
