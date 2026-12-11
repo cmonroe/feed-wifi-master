@@ -1,0 +1,92 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Fri, 11 Dec 2026 11:22:09 -0800
+Subject: [PATCH] MLD STA: associate on the current frequency of a switched link
+
+A station MLD that follows the channel switch of a link updates the
+frequency of the link and of its BSS entry. The channel switch does
+not change the Multi-Link information of the BSS entries. A scan
+changes it only when the elements of an entry change. The next
+association takes the link frequencies from that information. The
+kernel finds no BSS of the link on the old channel and refuses the
+association. The station then comes back late or with one link less.
+
+Set the new frequency in the Multi-Link information of each BSS entry
+of the AP MLD that lists the link with the same BSSID. An association
+through the switched link or through another link of the station then
+names the frequency that the station followed. An association through
+another link no longer takes the switched link as missing, so it
+starts no probe for it.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ wpa_supplicant/bss.c    |   33 +++++++++++++++++++++++++++++++++
+ wpa_supplicant/bss.h    |    2 ++
+ wpa_supplicant/events.c |    4 ++++
+ 3 files changed, 39 insertions(+)
+
+--- a/wpa_supplicant/bss.c
++++ b/wpa_supplicant/bss.c
+@@ -2415,6 +2415,39 @@ out:
+ }
+ 
+ 
++/**
++ * wpa_bss_update_link_freq - Set the frequency of a link of an AP MLD
++ * @wpa_s: Pointer to wpa_supplicant data
++ * @mld_addr: AP MLD address
++ * @link_id: Link ID of the affiliated AP
++ * @bssid: BSSID of the affiliated AP
++ * @freq: Frequency of the link in MHz
++ *
++ * An association takes the link frequencies from the Multi-Link information
++ * of a BSS entry. A scan updates that information only when the elements of
++ * the entry change.
++ */
++void wpa_bss_update_link_freq(struct wpa_supplicant *wpa_s, const u8 *mld_addr,
++			      u8 link_id, const u8 *bssid, int freq)
++{
++	struct wpa_bss *bss;
++
++	dl_list_for_each(bss, &wpa_s->bss, struct wpa_bss, list) {
++		struct mld_link *l = &bss->mld_links[link_id];
++
++		if (!(bss->valid_links & BIT(link_id)) ||
++		    !ether_addr_equal(bss->mld_addr, mld_addr) ||
++		    !ether_addr_equal(l->bssid, bssid) || l->freq == freq)
++			continue;
++
++		wpa_dbg(wpa_s, MSG_DEBUG,
++			"MLD: Link %u frequency %d --> %d MHz in BSS " MACSTR,
++			link_id, l->freq, freq, MAC2STR(bss->bssid));
++		l->freq = freq;
++	}
++}
++
++
+ /*
+  * wpa_bss_parse_reconf_ml_element - Parse the Reconfiguration ML element
+  * @wpa_s: Pointer to wpa_supplicant data
+--- a/wpa_supplicant/bss.h
++++ b/wpa_supplicant/bss.h
+@@ -234,6 +234,8 @@ const u8 * wpa_bss_assoc_mld_addr(struct
+ 				  struct wpa_bss *bss, struct wpa_ssid *ssid);
+ void wpa_bss_parse_basic_ml_element(struct wpa_supplicant *wpa_s,
+ 				    struct wpa_bss *bss);
++void wpa_bss_update_link_freq(struct wpa_supplicant *wpa_s, const u8 *mld_addr,
++			      u8 link_id, const u8 *bssid, int freq);
+ u16 wpa_bss_parse_reconf_ml_element(struct wpa_supplicant *wpa_s,
+ 				    struct wpa_bss *bss);
+ bool wpa_bss_assoc_link_disabled(struct wpa_supplicant *wpa_s,
+--- a/wpa_supplicant/events.c
++++ b/wpa_supplicant/events.c
+@@ -8036,6 +8036,10 @@ void supplicant_event(void *ctx, enum wp
+ 				wpa_s, WPA_BSS_FREQ_CHANGED_FLAG,
+ 				wpa_s->links[data->ch_switch.link_id].bss);
+ 		}
++		wpa_bss_update_link_freq(
++			wpa_s, wpa_s->ap_mld_addr, data->ch_switch.link_id,
++			wpa_s->links[data->ch_switch.link_id].bssid,
++			data->ch_switch.freq);
+ 
+ 		if (wpa_s->drv_flags & WPA_DRIVER_FLAGS_SME)
+ 			sme_event_link_ch_switch(wpa_s,
