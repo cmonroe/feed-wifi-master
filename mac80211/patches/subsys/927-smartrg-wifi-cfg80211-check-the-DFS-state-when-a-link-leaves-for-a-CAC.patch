@@ -1,0 +1,27 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Thu, 10 Dec 2026 15:02:48 -0800
+Subject: [PATCH] wifi: cfg80211: check the DFS state when a link leaves for a CAC
+
+An AP link that runs the CAC after a channel switch leaves its old
+channel at the switch point. cfg80211 stamps the old channel there,
+but it schedules the check of the DFS states only at the channel
+switch notification, which comes at the end of the CAC. Where an
+unused available channel must expire, the old channel stays available
+for the whole CAC of the new one, up to ten minutes, and another AP
+can start on it without a CAC.
+
+Schedule the check when the link leaves the old channel, so that the
+channel expires after its grace period.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+--- a/net/wireless/mlme.c
++++ b/net/wireless/mlme.c
+@@ -1266,6 +1266,7 @@ unsigned int cfg80211_cac_start_after_cs
+ 					       &wdev->links[link_id].ap.chandef,
+ 					       0);
+ 	wdev->links[link_id].ap.chandef = *chandef;
++	cfg80211_sched_dfs_chan_update(rdev);
+ 	wdev->links[link_id].cac_start_time = jiffies;
+ 	wdev->links[link_id].cac_time_ms = cac_time_ms;
+ 	wdev->links[link_id].cac_after_csa = true;
