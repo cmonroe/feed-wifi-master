@@ -1,0 +1,88 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Thu, 10 Dec 2026 17:43:01 -0800
+Subject: [PATCH] hostapd: restart when a radar switch in a CAC reaches only some BSSs
+
+In the CAC that follows a channel switch, the kernel completes a new
+switch of a BSS only after each other BSS of the radio that is silent
+in that CAC asked for it too. A radar in that CAC starts a new switch.
+If the request of one BSS fails, the radar has aborted the CAC of that
+BSS, so it stays silent until user space acts, and the BSSs that took
+the switch wait without end.
+
+So when the switch after such a radar reaches some BSSs but not all,
+restart the interface on the new channel in place of the switch, as
+the radar path does when no BSS takes it. A BSS counts only when the
+kernel runs an AP for it. The other switch paths keep their result,
+because there the end of the CAC of the silent BSS ends the wait.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ src/ap/dfs.c |   50 ++++++++++++++++++++++++++++++++++++++++++++++----
+ 1 file changed, 46 insertions(+), 4 deletions(-)
+
+--- a/src/ap/dfs.c
++++ b/src/ap/dfs.c
+@@ -1037,6 +1037,46 @@ static u8 dfs_csa_count(struct hostapd_i
+ }
+ 
+ 
++/* In the CAC after a channel switch, the kernel completes the next switch of a
++ * BSS only after each other BSS of the radio that is silent in that CAC asked
++ * for it too. A BSS that missed the switch after a radar stays silent, so the
++ * others wait without end, and a restart on the new channel takes the place of
++ * the switch. */
++static bool dfs_csa_cac_switch_partial(struct hostapd_iface *iface,
++				       const struct hostapd_freq_params *freq)
++{
++	bool taken = false, missed = false;
++	size_t i;
++
++	if (!iface->csa_cac)
++		return false;
++
++	for (i = 0; i < iface->num_bss; i++) {
++		struct hostapd_data *hapd = iface->bss[i];
++
++		/* the kernel waits only for a BSS that it runs as an AP */
++		if (!hapd->started || !hapd->beacon_set_done)
++			continue;
++
++		if (hapd->csa_in_progress &&
++		    hapd->cs_freq_params.freq == freq->freq &&
++		    hapd->cs_freq_params.bandwidth == freq->bandwidth &&
++		    hapd->cs_freq_params.center_freq1 == freq->center_freq1)
++			taken = true;
++		else
++			missed = true;
++	}
++
++	if (!taken || !missed)
++		return false;
++
++	wpa_printf(MSG_INFO,
++		   "%s: Only some BSSs took the channel switch in the CAC, restart on %d MHz",
++		   iface->bss[0]->conf->iface, freq->freq);
++	return true;
++}
++
++
+ static int hostapd_dfs_request_channel_switch(struct hostapd_iface *iface,
+ 					      int channel, int freq,
+ 					      int secondary_channel,
+@@ -1117,10 +1157,12 @@ static int hostapd_dfs_request_channel_s
+ 			num_err++;
+ 	}
+ 
+-	if (num_err == iface->num_bss) {
+-		wpa_printf(MSG_WARNING,
+-			   "DFS failed to schedule CSA (%d) - trying fallback",
+-			   err);
++	if (num_err == iface->num_bss ||
++	    dfs_csa_cac_switch_partial(iface, &csa_settings.freq_params)) {
++		if (num_err == iface->num_bss)
++			wpa_printf(MSG_WARNING,
++				   "DFS failed to schedule CSA (%d) - trying fallback",
++				   err);
+ 		iface->freq = freq;
+ 		iface->conf->channel = channel;
+ 		iface->conf->secondary_channel = secondary_channel;
