@@ -1,0 +1,161 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Thu, 10 Dec 2026 12:00:00 -0800
+Subject: [PATCH] hostapd: follow the kernel stop of an idle background chain
+
+The kernel stops the background chain when the CAC chandef of the AP
+holds the primary channel of the chain. It also stops the chain at
+the end of a channel switch when the new AP chandef holds the
+primary channel of the chain, or the chain chandef holds the primary
+channel of the AP. For a chain without a running CAC the stop sends
+no event, so hostapd keeps the record of a chain that no longer
+runs, and arms no new chain.
+
+hostapd applies the test of the kernel at the event that reports the
+AP side of each stop: the CAC start event of the AP, and the channel
+switch event of the last BSS. It drops the record of an idle chain
+that the kernel stopped, and the end of the switch arms the chain
+once. The rule holds for a switch from any source, because it reads
+events and not requests. A CAC start by command needs no test,
+because hostapd arms the chain right after the command. An abort of
+a chain CAC during a switch leaves the arm to the end of the switch,
+because the chain search must see the channel that the AP takes. While
+a switch that arms the chain at its end runs, an arm from another
+event waits for that end, so that the chain is armed once. An arm
+outside a switch replaces the pending arm.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ src/ap/dfs.c |   73 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++--
+ 1 file changed, 71 insertions(+), 2 deletions(-)
+
+--- a/src/ap/dfs.c
++++ b/src/ap/dfs.c
+@@ -33,6 +33,8 @@ dfs_downgrade_bandwidth(struct hostapd_i
+ 			enum dfs_channel_type *channel_type);
+ static void
+ hostapd_dfs_update_background_chain(struct hostapd_iface *iface);
++static bool dfs_background_chandef_contains(struct hostapd_iface *iface,
++					    int freq);
+ 
+ 
+ bool dfs_use_radar_background(struct hostapd_iface *iface)
+@@ -1451,6 +1453,13 @@ static void hostapd_dfs_update_backgroun
+ 		hostapd_get_oper_chwidth(iface->conf);
+ 	int chwidth = oper_chwidth;
+ 
++	/* the end of the switch arms the chain once */
++	if (iface->radar_background.update_after_csa) {
++		if (hostapd_csa_in_progress(iface))
++			return;
++		iface->radar_background.update_after_csa = 0;
++	}
++
+ 	ap_width = dfs_ap_segments_get(iface, ap);
+ 	while (ap_width) {
+ 		channel = dfs_chain_channel_get(iface, ap, ap_width, &sec,
+@@ -1505,14 +1514,64 @@ static void hostapd_dfs_update_backgroun
+ }
+ 
+ 
++/* The kernel sends no event when it stops a chain without a running CAC. */
++static bool dfs_chain_idle(struct hostapd_iface *iface)
++{
++	return dfs_use_radar_background(iface) &&
++		iface->radar_background.channel != -1 &&
++		!iface->radar_background.cac_started;
++}
++
++
++/* the test of nl80211_start_radar_detection() and
++ * cfg80211_cac_start_after_csa(): the CAC chandef of the AP holds the
++ * primary channel of the chain */
++static bool dfs_chain_stopped_by_cac(struct hostapd_iface *iface, int freq,
++				     enum chan_width chan_width, int cf1,
++				     int cf2)
++{
++	struct hostapd_channel_data *chan;
++
++	if (!dfs_chain_idle(iface))
++		return false;
++	if (iface->radar_background.freq == freq)
++		return true;
++
++	chan = hw_mode_get_channel(iface->current_mode,
++				   iface->radar_background.freq, NULL);
++
++	return chan && dfs_chandef_has_chan(chan,
++					    dfs_chandef_half_width(chan_width),
++					    cf1, cf2);
++}
++
++
++/* the test of cfg80211_ch_switch_notify(): the new AP chandef holds the
++ * primary channel of the chain, or the chain chandef holds the primary
++ * channel of the AP */
++static bool dfs_chain_stopped_by_switch(struct hostapd_iface *iface)
++{
++	return dfs_chain_idle(iface) &&
++		(dfs_are_channels_overlapped(iface,
++					     iface->radar_background.freq,
++					     CHAN_WIDTH_20, 0, 0) ||
++		 dfs_background_chandef_contains(iface, iface->freq));
++}
++
++
+ void hostapd_dfs_csa_finished(struct hostapd_iface *iface)
+ {
++	bool stopped;
++
+ 	/* each BSS reports the end of its own CSA */
+ 	if (hostapd_csa_in_progress(iface))
+ 		return;
+ 
+ 	iface->radar_background.watch_switch = 0;
+-	if (!iface->radar_background.update_after_csa)
++	stopped = dfs_chain_stopped_by_switch(iface);
++	if (stopped)
++		hostapd_dfs_chain_drop(iface);
++	if (!stopped && !iface->radar_background.update_after_csa)
+ 		return;
+ 
+ 	iface->radar_background.update_after_csa = 0;
+@@ -1876,6 +1935,9 @@ int hostapd_dfs_complete_cac(struct host
+ 		if (iface->radar_background.channel == -1 ||
+ 		    dfs_background_chandef_contains(iface, freq)) {
+ 			iface->radar_background.cac_started = 0;
++			/* a running switch arms the chain at its end */
++			if (hostapd_csa_in_progress(iface))
++				iface->radar_background.update_after_csa = 1;
+ 			hostapd_dfs_update_background_chain(iface);
+ 		} else {
+ 			wpa_printf(MSG_DEBUG,
+@@ -2722,7 +2784,7 @@ int hostapd_dfs_start_cac(struct hostapd
+ {
+ 	struct hostapd_iface *iface = hapd->iface;
+ 	int csa_cac_ms = 0;
+-	bool chain;
++	bool chain, stopped;
+ 
+ 	if (!hostapd_is_freq_in_current_hw_info(iface, freq)) {
+ 		wpa_msg(iface->bss[0]->msg_ctx, MSG_INFO, DFS_EVENT_CAC_START
+@@ -2733,6 +2795,10 @@ int hostapd_dfs_start_cac(struct hostapd
+ 
+ 	dfs_chain_half_adopt(iface, freq, chan_width, cf1);
+ 	chain = hostapd_dfs_is_background_event(iface, background);
++	stopped = !chain &&
++		dfs_chain_stopped_by_cac(iface, freq, chan_width, cf1, cf2);
++	if (stopped)
++		hostapd_dfs_chain_drop(iface);
+ 	if (chain) {
+ 		dfs_chain_adopt(iface, freq, chan_offset, chan_width, cf1, cf2);
+ 		iface->radar_background.cac_started = 1;
+@@ -2745,6 +2811,9 @@ int hostapd_dfs_start_cac(struct hostapd
+ 		csa_cac_ms = dfs_freq_params_cac_ms(
+ 			iface, &iface->bss[0]->cs_freq_params);
+ 		hostapd_dfs_csa_cac_sta_remove(iface);
++		/* the end of the switch arms the chain again */
++		if (stopped)
++			iface->radar_background.update_after_csa = 1;
+ 	} else {
+ 		/* This is called when the driver indicates that an offloaded
+ 		 * DFS has started CAC. radar_detected might be set for previous
