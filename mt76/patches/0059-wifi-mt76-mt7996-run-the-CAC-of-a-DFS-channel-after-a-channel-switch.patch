@@ -1,0 +1,37 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Thu, 10 Dec 2026 15:07:02 -0800
+Subject: [PATCH] wifi: mt76: mt7996: run the CAC of a DFS channel after a channel switch
+
+With NL80211_EXT_FEATURE_DFS_CAC_AFTER_CSA, an AP switches with a CSA
+to a DFS channel that is usable but not available. mac80211 turns off
+the beacon of the link and blocks its TX for the CAC after the
+switch, and it ends the switch in the driver when the CAC ends. The
+AP then stays silent on the new channel for the CAC, and it does not
+stop the BSS to run the CAC first.
+
+The driver can set the flag because it does not transmit on that
+link during the CAC. A link with blocked TX pauses its MLD peers on
+its band (3aad525f91c0 ("wifi: mt76: mt7996: pause the MLD peers of
+a link with blocked TX")), and mac80211 drops the frames of its other
+peers. The channel set at the switch starts the firmware CAC, which
+mutes the band, and the end of the switch ends that CAC (e99aead82195
+("wifi: mt76: mt7996: end the firmware CAC at the end of a channel
+switch")). A radar during the CAC makes the driver drop the host
+frames of the band (d149dba57e12 ("wifi: mt76: mt7996: drop the
+frames of a band after a radar detection")).
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ mt7996/init.c |    1 +
+ 1 file changed, 1 insertion(+)
+
+--- a/mt7996/init.c
++++ b/mt7996/init.c
+@@ -552,6 +552,7 @@ mt7996_init_wiphy(struct ieee80211_hw *h
+ 				      NL80211_EXT_FEATURE_STA_PROF_CNTDWN);
+ 	wiphy_ext_feature_set(wiphy, NL80211_EXT_FEATURE_AP_BCAST_TWT);
+ 	wiphy_ext_feature_set(wiphy, NL80211_EXT_FEATURE_AP_EPCS);
++	wiphy_ext_feature_set(wiphy, NL80211_EXT_FEATURE_DFS_CAC_AFTER_CSA);
+ 
+ 	if (mt7996_eeprom_has_background_radar(dev) &&
+ 	    (!mdev->dev->of_node ||
