@@ -7,7 +7,11 @@ its association link. hostapd refuses each other link with an
 unspecified failure, because ieee80211_ml_process_link() finds the
 link station of the old association on that link. With PMF,
 handle_auth() keeps the old entries on purpose, so that an unprotected
-Authentication frame cannot tear down the association.
+Authentication frame cannot tear down the association. handle_assoc()
+resets the old association first only for Open System and SAE
+authentication and FT over the DS, in a BSS with WPA on a driver with
+full AP client state. The link stations stay for FT over the air, a
+BSS without WPA and a driver without full AP client state.
 
 When the (re)association is accepted on the association link, remove a
 pure link station of the same MLD on the partner link before it is
@@ -37,18 +41,21 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
 --- a/src/ap/ieee802_11.c
 +++ b/src/ap/ieee802_11.c
-@@ -8800,6 +8800,31 @@ bool hostapd_is_multiple_link_mld(struct
+@@ -8800,6 +8800,34 @@ bool hostapd_is_multiple_link_mld(struct
  #endif /* CONFIG_IEEE80211BE */
  
  
 +#ifdef CONFIG_IEEE80211BE
 +/*
-+ * With PMF, handle_auth() keeps the entries of an associated MLD, so a
-+ * reassociation still finds the link stations of the old association, and
-+ * ieee80211_ml_process_link() refuses a link that has one. The entry of the
-+ * old association link owns the shared wpa_sm, so remove pure link stations
-+ * only. check_assoc_ies() already set the new ML info in that wpa_sm; detach
-+ * it, so that ap_free_sta() does not release the link of the new association.
++ * handle_assoc() resets an associated MLD only for Open System and SAE
++ * authentication and FT over the DS, with WPA and full AP client state. A
++ * reassociation with FT over the air, without WPA, or on a driver without
++ * full AP client state still finds the link stations of the old association,
++ * and ieee80211_ml_process_link() refuses a link that has one. The entry of
++ * the old association link owns the shared wpa_sm, so remove pure link
++ * stations only. check_assoc_ies() already set the new ML info in that
++ * wpa_sm; detach it, so that ap_free_sta() does not release the link of the
++ * new association.
 + */
 +static void hostapd_ml_remove_stale_link_sta(struct hostapd_data *bss,
 +					     struct sta_info *sta)
@@ -69,7 +76,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int hostapd_process_assoc_ml_info(struct hostapd_data *hapd,
  				  struct sta_info *sta,
  				  const u8 *ies, size_t ies_len,
-@@ -8848,6 +8873,7 @@ int hostapd_process_assoc_ml_info(struct
+@@ -8848,6 +8876,7 @@ int hostapd_process_assoc_ml_info(struct
  				ieee80211_ml_build_assoc_resp(hapd, link, sta,
  							      false);
  		} else {
@@ -77,7 +84,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			if (ieee80211_ml_process_link(
  				    bss, sta, link, ies, ies_len,
  				    reassoc ? LINK_PARSE_REASSOC :
-@@ -8885,6 +8911,32 @@ static void send_deauth(struct hostapd_d
+@@ -8885,6 +8914,32 @@ static void send_deauth(struct hostapd_d
  }
  
  
@@ -110,7 +117,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static int add_associated_sta(struct hostapd_data *hapd,
  			      struct sta_info *sta, int reassoc)
  {
-@@ -8895,7 +8947,7 @@ static int add_associated_sta(struct hos
+@@ -8895,7 +8950,7 @@ static int add_associated_sta(struct hos
  	struct ieee80211_uhr_capabilities uhr_cap;
  	int set = 1;
  	const u8 *mld_link_addr = NULL;
@@ -119,7 +126,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	u16 eml_cap = 0;
  
  #ifdef CONFIG_ENC_ASSOC
-@@ -8958,6 +9010,7 @@ static int add_associated_sta(struct hos
+@@ -8958,6 +9013,7 @@ static int add_associated_sta(struct hos
  		hostapd_drv_sta_remove(hapd, sta->addr);
  		wpa_auth_sm_event(sta->wpa_sm, WPA_DRV_STA_REMOVED);
  		set = 0;
@@ -127,7 +134,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		/*
  		 * The new driver entry has no key until the 4-way handshake or
  		 * the FT key installation. Clear the flag without an event,
-@@ -9046,6 +9099,11 @@ static int add_associated_sta(struct hos
+@@ -9046,6 +9102,11 @@ static int add_associated_sta(struct hos
  
  	sta->added_unassoc = 0;
  
@@ -139,7 +146,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	return 0;
  }
  
-@@ -11531,6 +11589,37 @@ static void hostapd_ml_handle_assoc_cb(s
+@@ -11530,6 +11591,37 @@ static void hostapd_ml_handle_assoc_cb(s
  }
  
  
@@ -177,7 +184,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static void handle_assoc_cb(struct hostapd_data *hapd,
  			    const struct ieee80211_mgmt *mgmt,
  			    size_t len, int reassoc, int ok)
-@@ -11594,6 +11683,14 @@ static void handle_assoc_cb(struct hosta
+@@ -11593,6 +11685,14 @@ static void handle_assoc_cb(struct hosta
  			       HOSTAPD_LEVEL_DEBUG,
  			       "did not acknowledge association response");
  		sta->flags &= ~WLAN_STA_ASSOC_REQ_OK;

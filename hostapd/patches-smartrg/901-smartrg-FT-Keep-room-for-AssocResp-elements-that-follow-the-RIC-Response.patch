@@ -21,13 +21,13 @@ message instead of one for each remaining element.
 
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- src/ap/ieee802_11.c  |  106 ++++++++++++++++++++++++++++++++++++++++++++++++---
+ src/ap/ieee802_11.c  |  105 ++++++++++++++++++++++++++++++++++++++++++++++++---
  src/ap/wpa_auth_ft.c |   12 +++--
- 2 files changed, 108 insertions(+), 10 deletions(-)
+ 2 files changed, 107 insertions(+), 10 deletions(-)
 
 --- a/src/ap/ieee802_11.c
 +++ b/src/ap/ieee802_11.c
-@@ -8867,6 +8867,102 @@ static int add_associated_sta(struct hos
+@@ -8867,6 +8867,101 @@ static int add_associated_sta(struct hos
  }
  
  
@@ -108,8 +108,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	 * room, so the RSNE writers after the FT elements need a reserve too.
 +	 */
 +#ifdef CONFIG_OWE
-+	if ((hapd->conf->wpa_key_mgmt | hapd->conf->rsn_override_key_mgmt |
-+	     hapd->conf->rsn_override_key_mgmt_2) & WPA_KEY_MGMT_OWE)
++	if (hostapd_config_all_key_mgmt(hapd->conf) & WPA_KEY_MGMT_OWE)
 +		len += MAX(2 + 255, MAX_OWN_IE_OVERRIDE);
 +	if (sta && sta->owe_ecdh)
 +		len += 5 + crypto_ecdh_prime_len(sta->owe_ecdh);
@@ -130,7 +129,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static u16 send_assoc_resp(struct hostapd_data *hapd, struct sta_info *sta,
  			   const u8 *addr, bool no_sta, u16 status_code,
  			   int reassoc, const u8 *ies, size_t ies_len, int rssi,
-@@ -8874,21 +8970,19 @@ static u16 send_assoc_resp(struct hostap
+@@ -8874,21 +8969,19 @@ static u16 send_assoc_resp(struct hostap
  {
  	int send_len;
  	u8 *buf, *end;
@@ -155,7 +154,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  #ifdef CONFIG_FILS
  	if (sta && sta->fils_hlp_resp)
-@@ -8971,7 +9065,7 @@ static u16 send_assoc_resp(struct hostap
+@@ -8971,7 +9064,7 @@ static u16 send_assoc_resp(struct hostap
  
  #ifdef CONFIG_IEEE80211R_AP
  	if (sta && status_code == WLAN_STATUS_SUCCESS) {

@@ -28,14 +28,14 @@ Based-on-work-by: Michael-CY Lee <michael-cy.lee@mediatek.com>
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
  openwrt/files/hostapd.uc        |   18 +++
- openwrt/files/wpa_supplicant.uc |    6 +
+ openwrt/files/wpa_supplicant.uc |   29 ++++-
  src/ap/ucode.c                  |   85 ++++++++++++++---
  src/drivers/driver.h            |   16 +++
  src/drivers/driver_nl80211.c    |   62 ++++++++++--
  src/utils/ucode.c               |   20 ++--
  wpa_supplicant/driver_i.h       |   10 ++
  wpa_supplicant/ucode.c          |  195 ++++++++++++++++++++++++++++++++++------
- 8 files changed, 348 insertions(+), 64 deletions(-)
+ 8 files changed, 365 insertions(+), 70 deletions(-)
 
 --- a/src/ap/ucode.c
 +++ b/src/ap/ucode.c
@@ -46,10 +46,10 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	wpa_printf(MSG_INFO, "%s: stop iface for %s in state %s\n",
 +			__func__, iface->phy, hostapd_state_text(iface->state));
 +
- 	if (iface->state != HAPD_IFACE_ENABLED)
- 		uc_hostapd_disable_iface(iface);
- 
-@@ -851,6 +854,18 @@ uc_hostapd_iface_start(uc_vm_t *vm, size
+ 	/* the stop of an enabled interface does not reach
+ 	 * hostapd_disable_iface() */
+ 	hostapd_ubus_csa_fallback_cancel(iface);
+@@ -855,6 +858,18 @@ uc_hostapd_iface_start(uc_vm_t *vm, size
  		return NULL;
  
  	conf = iface->conf;
@@ -68,7 +68,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	for (i = 0; i < iface->num_bss; i++)
  		iface->bss[i]->conf->start_disabled = 0;
  	iface->conf->channel_defer = 0;
-@@ -871,26 +886,40 @@ uc_hostapd_iface_start(uc_vm_t *vm, size
+@@ -875,26 +890,40 @@ uc_hostapd_iface_start(uc_vm_t *vm, size
  		}								\
  	} while(0)
  
@@ -120,7 +120,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	intval = ucv_int64_get(ucv_object_get(info, "frequency", NULL));
  	if (!errno)
-@@ -920,6 +949,15 @@ out:
+@@ -924,6 +953,15 @@ out:
  		return ucv_boolean_new(true);
  	}
  
@@ -136,7 +136,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	for (i = 0; i < iface->num_bss; i++) {
  		struct hostapd_data *hapd = iface->bss[i];
  
-@@ -966,10 +1004,14 @@ uc_hostapd_iface_switch_channel(uc_vm_t
+@@ -970,10 +1008,14 @@ uc_hostapd_iface_switch_channel(uc_vm_t
  		return ucv_boolean_new(false);
  	}
  
@@ -153,7 +153,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		csa.freq_params.sec_channel_offset = intval;
  
  	csa.freq_params.ht_enabled = conf->ieee80211n;
-@@ -998,13 +1040,24 @@ uc_hostapd_iface_switch_channel(uc_vm_t
+@@ -1002,13 +1044,24 @@ uc_hostapd_iface_switch_channel(uc_vm_t
  		break;
  	}
  
@@ -560,25 +560,55 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  					if (!iface.switch_channel(freq_info))
 --- a/openwrt/files/wpa_supplicant.uc
 +++ b/openwrt/files/wpa_supplicant.uc
-@@ -640,6 +640,8 @@ function iface_status_fill_radio_link(ml
+@@ -625,6 +625,20 @@ function config_clear()
+ 		set_config(name, phy.name, phy.radio, phy.num_global_macaddr, phy.macaddr_base, []);
+ }
  
- 	msg.frequency = link.frequency;
- 	msg.sec_chan_offset = link.sec_chan_offset;
-+	msg.ch_width = link.ch_width;
-+	msg.bw320_offset = link.bw320_offset;
++const channel_fields = [ "frequency", "sec_chan_offset", "ch_width", "bw320_offset" ];
++
++// hostapd refuses a null argument, and a field of an earlier link must not
++// stay beside the frequency of a later link
++function iface_status_fill_channel(msg, status)
++{
++	for (let key in channel_fields) {
++		if (status[key] == null)
++			delete msg[key];
++		else
++			msg[key] = status[key];
++	}
++}
++
+ function iface_status_fill_radio_link(mld, radio, msg, link)
+ {
+ 	let config = mld.phy_config[radio];
+@@ -638,8 +652,7 @@ function iface_status_fill_radio_link(ml
+ 	if (!link || index(freq_list, link.frequency) < 0)
+ 		return;
+ 
+-	msg.frequency = link.frequency;
+-	msg.sec_chan_offset = link.sec_chan_offset;
++	iface_status_fill_channel(msg, link);
  }
  
  function iface_status_fill_radio(mld, radio, msg, status)
-@@ -1167,6 +1169,8 @@ function iface_hostapd_notify(ifname, if
- 		if (!mld) {
- 			msg.frequency = status.frequency;
- 			msg.sec_chan_offset = status.sec_chan_offset;
-+			msg.ch_width = status.ch_width;
-+			msg.bw320_offset = status.bw320_offset;
- 		}
+@@ -1164,10 +1177,12 @@ function iface_hostapd_notify(ifname, if
+ 		break;
+ 	case "COMPLETED":
+ 		msg.up = true;
+-		if (!mld) {
+-			msg.frequency = status.frequency;
+-			msg.sec_chan_offset = status.sec_chan_offset;
+-		}
++		if (mld)
++			break;
++		// an update without a channel cancels a pending CSA retry in hostapd
++		if (!status.frequency)
++			return;
++		iface_status_fill_channel(msg, status);
  		break;
  	default:
-@@ -1221,6 +1225,8 @@ function iface_channel_switch(ifname, if
+ 		return;
+@@ -1221,6 +1236,8 @@ function iface_channel_switch(ifname, if
  		csa_count: info.csa_count ? info.csa_count - 1 : 0,
  		frequency: info.frequency,
  		sec_chan_offset: info.sec_chan_offset,

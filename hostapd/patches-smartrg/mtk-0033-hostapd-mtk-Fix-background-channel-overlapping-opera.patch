@@ -15,10 +15,8 @@ for a block that holds a channel of the chain. A test of the primary
 channels is not sufficient: a chain that the search narrowed can lie
 inside the new AP block with a primary channel of its own. Its record
 then stays, and the completion of its CAC moves the AP onto the narrow
-chain without a radar. After the background chain search narrows the
-width, it also refuses the primary channel of the AP and of the
-current chain. Other overlaps stay with the kernel, which stops a
-chain whose primary channel lies in a new CAC block.
+chain without a radar. Other overlaps stay with the kernel, which
+stops a chain whose primary channel lies in a new CAC block.
 
 Signed-off-by: StanleyYP Wang <StanleyYP.Wang@mediatek.com>
 Co-developed-by: Chad Monroe <chad@monroe.io>
@@ -26,21 +24,12 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 Co-developed-by: Piotr Kubik <piotr.kubik@adtran.com>
 Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
 ---
- src/ap/dfs.c | 37 +++++++++++++++++++++++++++++++++++++
- 1 file changed, 37 insertions(+)
+ src/ap/dfs.c | 35 +++++++++++++++++++++++++++++++++++
+ 1 file changed, 35 insertions(+)
 
 --- a/src/ap/dfs.c
 +++ b/src/ap/dfs.c
-@@ -1304,6 +1304,8 @@ static void hostapd_dfs_update_backgroun
- 						  &oper_centr_freq_seg1_idx,
- 						  &channel_type);
- 	if (!channel ||
-+	    channel->chan == iface->conf->channel ||
-+	    channel->chan == iface->radar_background.channel ||
- 	    hostapd_start_dfs_cac(iface, iface->conf->hw_mode,
- 				  channel->freq, channel->chan,
- 				  iface->conf->ieee80211n,
-@@ -1402,6 +1404,31 @@ static bool dfs_background_chandef_conta
+@@ -1402,6 +1402,31 @@ static bool dfs_background_chandef_conta
  }
  
  
@@ -72,7 +61,7 @@ Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
  static bool dfs_background_chandef_available(struct hostapd_iface *iface)
  {
  	struct hostapd_hw_modes *mode = iface->current_mode;
-@@ -1697,6 +1724,16 @@ static int hostapd_dfs_start_channel_swi
+@@ -1697,6 +1722,16 @@ static int hostapd_dfs_start_channel_swi
  	}
  	err = 0;
  

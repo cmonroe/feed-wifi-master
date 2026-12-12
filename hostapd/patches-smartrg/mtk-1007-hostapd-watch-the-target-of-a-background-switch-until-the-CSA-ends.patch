@@ -18,10 +18,15 @@ end of the CSA before hostapd reads the radar event, and its stop
 event of the AP then waits behind it. In the 100 ms hostapd reads
 that event, and the driver drops it, because the interface has no
 driver instance, or the link of an AP MLD is gone. A stop of the
-interface from outside cancels the restart.
+interface from outside cancels the restart. The SET_OFFCHAN_CTRL
+command fails while the chain watches the target, because a retune
+would leave the target without a chain.
 
 A CSA that the kernel refuses still restarts the AP on the target at
 once, and the chain is off during that restart.
+
+Co-developed-by: Chad Monroe <chad@monroe.io>
+Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
 --- a/src/ap/dfs.c
 +++ b/src/ap/dfs.c
@@ -120,7 +125,7 @@ once, and the chain is off during that restart.
  int hostapd_dfs_complete_cac(struct hostapd_iface *iface, int success, int freq,
  			     int ht_enabled, int chan_offset, int chan_width,
  			     int cf1, int cf2, bool background)
-@@ -2496,6 +2552,12 @@ int hostapd_dfs_radar_detected(struct ho
+@@ -2497,6 +2553,12 @@ int hostapd_dfs_radar_detected(struct ho
  		return hostapd_dfs_csa_cac_radar(iface);
  	}
  
@@ -176,7 +181,7 @@ once, and the chain is off during that restart.
  		return hapd_iface->disable_iface_cb(hapd_iface);
 --- a/src/ap/ucode.c
 +++ b/src/ap/ucode.c
-@@ -831,6 +831,13 @@ uc_hostapd_iface_stop(uc_vm_t *vm, size_
+@@ -835,6 +835,13 @@ uc_hostapd_iface_stop(uc_vm_t *vm, size_
  		hostapd_bss_stop_ap(iface->bss[i]);
  	}
  
@@ -190,3 +195,19 @@ once, and the chain is off during that restart.
  	/* TRIGGER_ACS reports a channel for a running AP only */
  	hostapd_manual_acs_end(iface);
  
+--- a/hostapd/ctrl_iface.c
++++ b/hostapd/ctrl_iface.c
+@@ -4738,8 +4738,11 @@ hostapd_ctrl_iface_set_offchan_ctrl(stru
+ 	    !dfs_use_radar_background(iface))
+ 		return -1;
+ 
+-	/* the kernel refuses a retune while the chain runs a CAC */
+-	if (iface->radar_background.cac_started)
++	/* the kernel refuses a retune while the chain runs a CAC, and a chain
++	 * that watches the target of a channel switch must stay on it
++	 */
++	if (iface->radar_background.cac_started ||
++	    iface->radar_background.watch_switch)
+ 		return -1;
+ 
+ 	param = os_strchr(cmd, ' ');

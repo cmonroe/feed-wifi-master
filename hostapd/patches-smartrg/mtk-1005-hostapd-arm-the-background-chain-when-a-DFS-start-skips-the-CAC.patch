@@ -30,8 +30,8 @@ segment only, and the search keeps one random draw at that width.
 
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- src/ap/dfs.c |  234 +++++++++++++++++++++++++++++++++++++++--------------------
- 1 file changed, 155 insertions(+), 79 deletions(-)
+ src/ap/dfs.c |  232 +++++++++++++++++++++++++++++++++++++++--------------------
+ 1 file changed, 155 insertions(+), 77 deletions(-)
 
 --- a/src/ap/dfs.c
 +++ b/src/ap/dfs.c
@@ -246,7 +246,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  
  	return 0;
-@@ -1307,53 +1371,62 @@ static int hostapd_dfs_request_channel_s
+@@ -1307,51 +1371,62 @@ static int hostapd_dfs_request_channel_s
  }
  
  
@@ -295,8 +295,6 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 -						  &oper_centr_freq_seg1_idx,
 -						  &channel_type);
 -	if (!channel ||
--	    channel->chan == iface->conf->channel ||
--	    channel->chan == iface->radar_background.channel ||
 -	    hostapd_start_dfs_cac(iface, iface->conf->hw_mode,
 -				  channel->freq, channel->chan,
 -				  iface->conf->ieee80211n,
@@ -341,7 +339,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	iface->radar_background.channel = channel->chan;
  	iface->radar_background.freq = channel->freq;
-@@ -1582,7 +1655,10 @@ hostapd_dfs_start_channel_switch_backgro
+@@ -1580,7 +1655,10 @@ hostapd_dfs_start_channel_switch_backgro
  		hostapd_set_oper_centr_freq_seg1_idx(iface->conf, seg1);
  	}
  

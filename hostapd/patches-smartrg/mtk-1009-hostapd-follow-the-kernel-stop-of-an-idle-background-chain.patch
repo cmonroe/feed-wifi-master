@@ -129,7 +129,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			hostapd_dfs_update_background_chain(iface);
  		} else {
  			wpa_printf(MSG_DEBUG,
-@@ -2722,7 +2784,7 @@ int hostapd_dfs_start_cac(struct hostapd
+@@ -2723,7 +2785,7 @@ int hostapd_dfs_start_cac(struct hostapd
  {
  	struct hostapd_iface *iface = hapd->iface;
  	int csa_cac_ms = 0;
@@ -138,7 +138,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	if (!hostapd_is_freq_in_current_hw_info(iface, freq)) {
  		wpa_msg(iface->bss[0]->msg_ctx, MSG_INFO, DFS_EVENT_CAC_START
-@@ -2733,6 +2795,10 @@ int hostapd_dfs_start_cac(struct hostapd
+@@ -2734,6 +2796,10 @@ int hostapd_dfs_start_cac(struct hostapd
  
  	dfs_chain_half_adopt(iface, freq, chan_width, cf1);
  	chain = hostapd_dfs_is_background_event(iface, background);
@@ -149,7 +149,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (chain) {
  		dfs_chain_adopt(iface, freq, chan_offset, chan_width, cf1, cf2);
  		iface->radar_background.cac_started = 1;
-@@ -2745,6 +2811,9 @@ int hostapd_dfs_start_cac(struct hostapd
+@@ -2746,6 +2812,9 @@ int hostapd_dfs_start_cac(struct hostapd
  		csa_cac_ms = dfs_freq_params_cac_ms(
  			iface, &iface->bss[0]->cs_freq_params);
  		hostapd_dfs_csa_cac_sta_remove(iface);

@@ -386,7 +386,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (iface->interfaces && iface->interfaces->terminate_on_error > 0)
 --- a/src/common/mtk_vendor.h
 +++ b/src/common/mtk_vendor.h
-@@ -30,14 +30,22 @@ enum mtk_vendor_attr_edcca_ctrl {
+@@ -26,12 +26,20 @@ enum mtk_vendor_attr_edcca_ctrl {
  		NUM_MTK_VENDOR_ATTRS_EDCCA_CTRL - 1
  };
  
@@ -412,9 +412,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  };
  
 +
- static struct nla_policy edcca_ctrl_policy[NUM_MTK_VENDOR_ATTRS_EDCCA_CTRL] = {
- 	[MTK_VENDOR_ATTR_EDCCA_CTRL_MODE] = { .type = NLA_U8 },
- 	[MTK_VENDOR_ATTR_EDCCA_CTRL_PRI20_VAL] = { .type = NLA_U8 },
+ #endif /* MTK_VENDOR_H */
 --- a/src/drivers/driver.h
 +++ b/src/drivers/driver.h
 @@ -6327,6 +6327,11 @@ struct wpa_driver_ops {

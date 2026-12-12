@@ -10,17 +10,19 @@ restart can enable a stopped interface or use a freed one. Each forced
 request also leaks the copy, and a failed allocation crashes hostapd.
 
 The interface now holds the parameters of the pending restart. A stop
-or removal of the interface cancels the restart, and a later forced
-request replaces it. The request fails when hostapd cannot start the
-timer.
+or removal of the interface cancels the restart, also a stop from
+ucode of an enabled interface. A later request that every BSS
+accepts cancels it too, and a later forced request that fails
+replaces it. The request fails when hostapd cannot start the timer.
 
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
  src/ap/hostapd.c |    4 ++++
  src/ap/hostapd.h |    1 +
- src/ap/ubus.c    |   20 +++++++++++++-------
+ src/ap/ubus.c    |   23 ++++++++++++++++-------
  src/ap/ubus.h    |   11 +++++++++++
- 4 files changed, 29 insertions(+), 7 deletions(-)
+ src/ap/ucode.c   |    4 ++++
+ 5 files changed, 36 insertions(+), 7 deletions(-)
 
 --- a/src/ap/ubus.c
 +++ b/src/ap/ubus.c
@@ -49,7 +51,13 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	struct hostapd_hw_modes *mode = hapd->iface->current_mode;
  	struct csa_settings css = {
  		.freq_params = {
-@@ -1512,10 +1516,12 @@ hostapd_switch_chan(struct ubus_context
+@@ -1509,13 +1513,18 @@ hostapd_switch_chan(struct ubus_context
+ 			ret = UBUS_STATUS_NOT_SUPPORTED;
+ 	}
+ 
++	/* an accepted request ends a restart that is still pending */
++	if (!ret)
++		hostapd_ubus_csa_fallback_cancel(hapd->iface);
  	if (!ret || !tb[CSA_FORCE] || !blobmsg_get_bool(tb[CSA_FORCE]))
  		return ret;
  
@@ -132,3 +140,16 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static inline void hostapd_ubus_add_bss(struct hostapd_data *hapd)
  {
  }
+--- a/src/ap/ucode.c
++++ b/src/ap/ucode.c
+@@ -803,6 +803,10 @@ uc_hostapd_iface_stop(uc_vm_t *vm, size_
+ 	if (!iface)
+ 		return NULL;
+ 
++	/* the stop of an enabled interface does not reach
++	 * hostapd_disable_iface() */
++	hostapd_ubus_csa_fallback_cancel(iface);
++
+ 	if (iface->state != HAPD_IFACE_ENABLED)
+ 		uc_hostapd_disable_iface(iface);
+ 

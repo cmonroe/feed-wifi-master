@@ -11,7 +11,9 @@ channel in non-occupancy.
 hostapd does not run its own CAC for a skip_cac request. It marks the
 channel available in its own list only after the kernel accepts the
 switch. If the kernel refuses, hostapd and the kernel keep the old
-channel state.
+channel state. A skip_cac switch has no CAC time, so hostapd does not
+force a TX block during the CSA for it or add a CAC to the announced
+switch time.
 
 Co-developed-by: Chad Monroe <chad@monroe.io>
 Signed-off-by: Chad Monroe <chad@monroe.io>
@@ -19,7 +21,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  hostapd/ctrl_iface.c   | 18 ++++++++++++++++--
  hostapd/hostapd_cli.c  |  2 +-
  src/ap/ctrl_iface_ap.c |  2 ++
- 3 files changed, 19 insertions(+), 3 deletions(-)
+ src/ap/dfs.c           |  5 +++--
+ 4 files changed, 22 insertions(+), 5 deletions(-)
 
 --- a/hostapd/ctrl_iface.c
 +++ b/hostapd/ctrl_iface.c
@@ -77,3 +80,20 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	target_mode = get_target_hw_mode(iface, settings->freq_params.freq);
  	if (!target_mode) {
  		wpa_printf(MSG_DEBUG,
+--- a/src/ap/dfs.c
++++ b/src/ap/dfs.c
+@@ -1784,11 +1784,12 @@ static int dfs_freq_params_cac_ms(struct
+ 
+ 
+ /* The CAC time of a channel switch to freq that the driver runs after the
+- * switch, 0 where the switch needs no CAC or the driver cannot run it */
++ * switch, 0 where the switch needs no CAC, asks the kernel to skip it, or
++ * the driver cannot run it */
+ int hostapd_dfs_csa_cac_ms(struct hostapd_iface *iface,
+ 			   const struct hostapd_freq_params *freq)
+ {
+-	if (!iface->conf->ieee80211h ||
++	if (!iface->conf->ieee80211h || freq->radar_background ||
+ 	    !(iface->drv_flags2 & WPA_DRIVER_FLAGS2_DFS_CAC_AFTER_CSA) ||
+ 	    (iface->drv_flags & WPA_DRIVER_FLAGS_DFS_OFFLOAD))
+ 		return 0;

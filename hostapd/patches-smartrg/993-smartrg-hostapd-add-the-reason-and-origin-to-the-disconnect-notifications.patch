@@ -35,7 +35,7 @@ them. The existing fields stay, so every subscriber keeps working.
 
 --- a/src/ap/ieee802_11.c
 +++ b/src/ap/ieee802_11.c
-@@ -10662,6 +10662,8 @@ static void hostapd_deauth_sta(struct ho
+@@ -10664,6 +10664,8 @@ static void hostapd_deauth_sta(struct ho
  		"deauthentication: STA=" MACSTR " reason_code=%d",
  		MAC2STR(mgmt->sa), le_to_host16(mgmt->u.deauth.reason_code));
  
@@ -44,7 +44,7 @@ them. The existing fields stay, so every subscriber keeps working.
  	ap_sta_set_authorized(hapd, sta, 0);
  	sta->last_seq_ctrl = WLAN_INVALID_MGMT_SEQ;
  	sta->flags &= ~(WLAN_STA_AUTH | WLAN_STA_ASSOC |
-@@ -10686,6 +10688,9 @@ static void hostapd_disassoc_sta(struct
+@@ -10688,6 +10690,9 @@ static void hostapd_disassoc_sta(struct
  		"disassocation: STA=" MACSTR " reason_code=%d",
  		MAC2STR(mgmt->sa), le_to_host16(mgmt->u.disassoc.reason_code));
  
@@ -54,7 +54,7 @@ them. The existing fields stay, so every subscriber keeps working.
  	ap_sta_set_authorized(hapd, sta, 0);
  	sta->last_seq_ctrl = WLAN_INVALID_MGMT_SEQ;
  	sta->flags &= ~(WLAN_STA_ASSOC | WLAN_STA_ASSOC_REQ_OK);
-@@ -10751,6 +10756,15 @@ static bool hostapd_ml_handle_disconnect
+@@ -10753,6 +10758,15 @@ static bool hostapd_ml_handle_disconnect
  	if (!assoc_sta)
  		return false;
  
@@ -70,7 +70,7 @@ them. The existing fields stay, so every subscriber keeps working.
  	for_each_mld_link(tmp_hapd, assoc_hapd) {
  		if (tmp_hapd == assoc_hapd)
  			continue;
-@@ -10797,7 +10811,9 @@ static void handle_disassoc(struct hosta
+@@ -10799,7 +10813,9 @@ static void handle_disassoc(struct hosta
  			   (unsigned long) len);
  		return;
  	}
@@ -81,7 +81,7 @@ them. The existing fields stay, so every subscriber keeps working.
  
  	sta = ap_get_sta(hapd, mgmt->sa);
  	if (!sta) {
-@@ -10829,7 +10845,9 @@ static void handle_deauth(struct hostapd
+@@ -10831,7 +10847,9 @@ static void handle_deauth(struct hostapd
  	/* Clear the PTKSA cache entries for PASN */
  	ptksa_cache_flush(hapd->ptksa, mgmt->sa, WPA_CIPHER_NONE);
  
@@ -279,7 +279,7 @@ them. The existing fields stay, so every subscriber keeps working.
  const char * ap_sta_auth_alg_txt(u16 auth_alg);
 --- a/src/ap/ubus.c
 +++ b/src/ap/ubus.c
-@@ -1902,7 +1902,11 @@ hostapd_bss_client_drop(struct hostapd_d
+@@ -1900,7 +1900,11 @@ hostapd_bss_client_drop(struct hostapd_d
  		return;
  	}
  
@@ -291,7 +291,7 @@ them. The existing fields stay, so every subscriber keeps working.
  	hostapd_notif_disassoc(sta_bss, addr);
  }
  
-@@ -4790,6 +4794,38 @@ void hostapd_ubus_notify_sta(struct host
+@@ -4791,6 +4795,38 @@ void hostapd_ubus_notify_sta(struct host
  	hostapd_ubus_notify(hapd, type, sta->addr);
  }
  

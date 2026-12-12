@@ -32,13 +32,12 @@ Co-developed-by: Chad Monroe <chad@monroe.io>
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
  src/ap/ieee802_11.c            |    8
- src/ap/ieee802_11_eht.c        |    3
  src/ap/sta_info.c              |    2
  src/ap/sta_info.h              |    3
- src/ap/ubus.c                  |  855 +++++++++++++++++++++++++++++--
+ src/ap/ubus.c                  |  853 +++++++++++++++++++++++++++++--
  src/common/ieee802_11_common.c |   27 +
  src/common/ieee802_11_common.h |    1
- 7 files changed, 854 insertions(+), 45 deletions(-)
+ 6 files changed, 849 insertions(+), 45 deletions(-)
 
 --- a/src/ap/ieee802_11.c
 +++ b/src/ap/ieee802_11.c
@@ -136,7 +135,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #include "common/hw_features_common.h"
  #include "common/wpa_common.h"
  #include "hostapd.h"
-@@ -30,6 +31,19 @@
+@@ -30,6 +31,17 @@
  #include "base64.h"
  #include "robust_av.h"
  #include "scs.h"
@@ -151,12 +150,10 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +#define HT_TX_MAX_NSS_BIT		98
 +#define HT_TX_UEQM_BIT			100
 +#define VHT_CAP_EXTENDED_NSS_BW_SHIFT	30
-+
-+u16 smartrg_eht_ppet_size(u16 ppe_thres_hdr, const u8 *phy_cap_info);
  
  static struct ubus_context *ctx;
  static struct blob_buf b;
-@@ -274,71 +288,776 @@ hostapd_bss_reload(struct ubus_context *
+@@ -274,71 +286,776 @@ hostapd_bss_reload(struct ubus_context *
  
  
  static void
@@ -238,11 +235,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +		{ "sounding_dimension_max", VHT_CAP_SOUNDING_DIMENSION_MAX, VHT_CAP_SOUNDING_DIMENSION_MAX_SHIFT },
 +		{ "max_ampdu_length_exponent", VHT_CAP_MAX_A_MPDU_LENGTH_EXPONENT_MAX, VHT_CAP_MAX_A_MPDU_LENGTH_EXPONENT_MAX_SHIFT },
 +		{ "extended_nss_bw", VHT_CAP_EXTENDED_NSS_BW_SUPPORT_MASK, VHT_CAP_EXTENDED_NSS_BW_SHIFT },
- 	};
- 
--	for (i = 0; i < ARRAY_SIZE(vht_capas); i++)
--		blobmsg_add_u8(&b, vht_capas[i].name,
--				!!(vhtc->vht_capabilities_info & vht_capas[i].flag));
++	};
++
 +	uint32_t cap_info = vhtc->vht_capabilities_info;
 +	void *mcs_table, *map;
 +
@@ -252,28 +246,22 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +			continue;
 +		blobmsg_add_u8(&b, flags[i].name, val);
 +	}
- 
--	supported_mcs = blobmsg_open_table(&b, "mcs_map");
++
 +	for (int i = 0; i < ARRAY_SIZE(values); i++) {
 +		uint16_t val = (cap_info & values[i].mask) >> values[i].shift;
 +		blobmsg_add_u32(&b, values[i].name, val);
 +	}
 +
 +	mcs_table = blobmsg_open_table(&b, "mcs_map");
- 
--	/* RX map */
- 	map = blobmsg_open_table(&b, "rx");
--	hostapd_parse_vht_map_blobmsg(le_to_host16(vhtc->vht_supported_mcs_set.rx_map));
++
++	map = blobmsg_open_table(&b, "rx");
 +	mcs_nss_map_add(le_to_host16(vhtc->vht_supported_mcs_set.rx_map), WLAN_STA_VHT);
- 	blobmsg_close_table(&b, map);
- 
--	/* TX map */
- 	map = blobmsg_open_table(&b, "tx");
--	hostapd_parse_vht_map_blobmsg(le_to_host16(vhtc->vht_supported_mcs_set.tx_map));
++	blobmsg_close_table(&b, map);
++
++	map = blobmsg_open_table(&b, "tx");
 +	mcs_nss_map_add(le_to_host16(vhtc->vht_supported_mcs_set.tx_map), WLAN_STA_VHT);
- 	blobmsg_close_table(&b, map);
- 
--	blobmsg_close_table(&b, supported_mcs);
++	blobmsg_close_table(&b, map);
++
 +	blobmsg_close_table(&b, mcs_table);
 +}
 +
@@ -293,14 +281,12 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +		}
 +	}
 +	return value;
- }
- 
- static void
--hostapd_parse_capab_blobmsg(struct sta_info *sta)
++}
++
++static void
 +capab_table_add(const char *table_name, const bitfield_descriptor *capas,
 +		uint8_t capas_len, uint8_t *data, bool filter_false)
- {
--	void *r, *v;
++{
 +	void *table = table_name ? blobmsg_open_table(&b, table_name) : NULL;
 +
 +	for (int i = 0; i < capas_len; i++) {
@@ -313,8 +299,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +		uint8_t byte_idx = capas[i].bitstart / 8;
 +		uint8_t bit_mask = 1 << (capas[i].bitstart % 8);
 +		uint8_t bit_val = !!(data[byte_idx] & bit_mask);
- 
--	v = blobmsg_open_table(&b, "capabilities");
++
 +		if (filter_false && !bit_val)
 +			continue;
 +
@@ -587,8 +572,11 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +		{ "20mhz-only_mu_beamforming", 67, 1 },
 +		{ "20mhz-only_mru_support", 68, 1 }
 +		// { "reserved", 69, 3 }
-+	};
-+
+ 	};
+ 
+-	for (i = 0; i < ARRAY_SIZE(vht_capas); i++)
+-		blobmsg_add_u8(&b, vht_capas[i].name,
+-				!!(vhtc->vht_capabilities_info & vht_capas[i].flag));
 +	u8 chwidth = hec->he_phy_capab_info[HE_PHYCAP_CHANNEL_WIDTH_SET_IDX];
 +	bool band_6g = freq >= 5895;
 +	bool band_5g_6g = IS_5GHZ(freq) || band_6g;
@@ -633,7 +621,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	if (!ptr || end - ptr < 2)
 +		return;
 +
-+	ppet_size = smartrg_eht_ppet_size(WPA_GET_LE16(ptr), ehtc->phy_cap);
++	ppet_size = ieee80211_eht_ppet_size(WPA_GET_LE16(ptr), ehtc->phy_cap);
 +	if (!ppet_size || end - ptr < ppet_size)
 +		return;
 +
@@ -813,31 +801,40 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +			(uint8_t *)&hec->he_mac_capab_info, filter_false);
 +	capab_table_add("phy_capabilities", phy_capas, ARRAY_SIZE(phy_capas),
 +			(uint8_t *)&hec->he_phy_capab_info, filter_false);
-+
+ 
+-	supported_mcs = blobmsg_open_table(&b, "mcs_map");
 +	if (he_len < offsetof(struct ieee80211_he_capabilities, optional))
 +		return;
 +
 +	mcs_table = blobmsg_open_table(&b, "mcs_map");
-+
-+	map = blobmsg_open_table(&b, "rx");
+ 
+-	/* RX map */
+ 	map = blobmsg_open_table(&b, "rx");
+-	hostapd_parse_vht_map_blobmsg(le_to_host16(vhtc->vht_supported_mcs_set.rx_map));
 +	mcs_nss_map_add(le_to_host16(hec->he_basic_supported_mcs_set.rx_map), WLAN_STA_HE);
-+	blobmsg_close_table(&b, map);
-+
-+	map = blobmsg_open_table(&b, "tx");
+ 	blobmsg_close_table(&b, map);
+ 
+-	/* TX map */
+ 	map = blobmsg_open_table(&b, "tx");
+-	hostapd_parse_vht_map_blobmsg(le_to_host16(vhtc->vht_supported_mcs_set.tx_map));
 +	mcs_nss_map_add(le_to_host16(hec->he_basic_supported_mcs_set.tx_map), WLAN_STA_HE);
-+	blobmsg_close_table(&b, map);
-+
+ 	blobmsg_close_table(&b, map);
+ 
+-	blobmsg_close_table(&b, supported_mcs);
 +	blobmsg_close_table(&b, mcs_table);
 +
 +	he_mcs_nss_set_add(hec, he_len);
-+}
-+
-+static void
+ }
+ 
+ static void
+-hostapd_parse_capab_blobmsg(struct sta_info *sta)
 +sta_capab_add(struct sta_info *sta, int freq, bool filter_false,
 +	      struct ieee802_11_elems *elems)
-+{
+ {
+-	void *r, *v;
 +	void *table, *capab;
-+
+ 
+-	v = blobmsg_open_table(&b, "capabilities");
 +	capab = blobmsg_open_table(&b, "capabilities");
  
  	if (sta->vht_capabilities) {
@@ -965,7 +962,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
  
  static void
-@@ -463,7 +1182,8 @@ hostapd_ubus_sta_security_add(struct sta
+@@ -463,7 +1180,8 @@ hostapd_ubus_sta_security_add(struct sta
  
  /* A non-AP MLD is listed once, with the station of its association link. */
  static void
@@ -975,7 +972,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  {
  	struct hostap_sta_driver_data sta_driver_data;
  	struct sta_info *sta;
-@@ -478,42 +1198,67 @@ hostapd_bss_clients_add(struct hostapd_d
+@@ -478,42 +1196,67 @@ hostapd_bss_clients_add(struct hostapd_d
  		{ "authorized", WLAN_STA_AUTHORIZED },
  		{ "preauth", WLAN_STA_PREAUTH },
  		{ "wds", WLAN_STA_WDS },
@@ -1046,7 +1043,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		}
  		blobmsg_close_array(&b, r);
  
-@@ -524,8 +1269,8 @@ hostapd_bss_clients_add(struct hostapd_d
+@@ -524,8 +1267,8 @@ hostapd_bss_clients_add(struct hostapd_d
  			blobmsg_add_string_buffer(&b);
  #endif
  
@@ -1057,7 +1054,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			r = blobmsg_open_table(&b, "bytes");
  			blobmsg_add_u64(&b, "rx", sta_driver_data.rx_bytes);
  			blobmsg_add_u64(&b, "tx", sta_driver_data.tx_bytes);
-@@ -539,7 +1284,6 @@ hostapd_bss_clients_add(struct hostapd_d
+@@ -539,7 +1282,6 @@ hostapd_bss_clients_add(struct hostapd_d
  			blobmsg_add_u32(&b, "tx", sta_driver_data.tx_packets);
  			blobmsg_close_table(&b, r);
  			r = blobmsg_open_table(&b, "rate");
@@ -1065,7 +1062,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			blobmsg_add_u32(&b, "rx", sta_driver_data.current_rx_rate * 100);
  			blobmsg_add_u32(&b, "tx", sta_driver_data.current_tx_rate * 100);
  			blobmsg_close_table(&b, r);
-@@ -547,7 +1291,8 @@ hostapd_bss_clients_add(struct hostapd_d
+@@ -547,7 +1289,8 @@ hostapd_bss_clients_add(struct hostapd_d
  		}
  
  		hostapd_ubus_sta_security_add(sta);
@@ -1075,7 +1072,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		hostapd_ubus_sta_mld_add(hapd, sta);
  
  		blobmsg_close_table(&b, c);
-@@ -555,25 +1300,28 @@ hostapd_bss_clients_add(struct hostapd_d
+@@ -555,25 +1298,28 @@ hostapd_bss_clients_add(struct hostapd_d
  }
  
  static int
@@ -1109,7 +1106,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	blobmsg_close_array(&b, list);
  	ubus_send_reply(ctx, req, b.head);
  
-@@ -581,6 +1329,22 @@ hostapd_bss_get_clients(struct ubus_cont
+@@ -581,6 +1327,22 @@ hostapd_bss_get_clients(struct ubus_cont
  }
  
  static int
@@ -1132,7 +1129,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  hostapd_bss_get_features(struct ubus_context *ctx, struct ubus_object *obj,
  			struct ubus_request_data *req, const char *method,
  			struct blob_attr *msg)
-@@ -3479,6 +4243,7 @@ hostapd_bss_btwt_list(struct ubus_contex
+@@ -3482,6 +4244,7 @@ hostapd_bss_btwt_list(struct ubus_contex
  static const struct ubus_method bss_methods[] = {
  	UBUS_METHOD_NOARG("reload", hostapd_bss_reload),
  	UBUS_METHOD_NOARG("get_clients", hostapd_bss_get_clients),
@@ -1140,15 +1137,3 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #ifdef CONFIG_TAXONOMY
  	UBUS_METHOD("get_sta_ies", hostapd_bss_get_sta_ies, addr_policy),
  #endif
---- a/src/ap/ieee802_11_eht.c
-+++ b/src/ap/ieee802_11_eht.c
-@@ -50,6 +50,9 @@ size_t hostapd_eid_eht_capab_len(struct
- 	return len;
- }
- 
-+u16 smartrg_eht_ppet_size(u16 ppe_thres_hdr, const u8 *phy_cap_info) {
-+	return ieee80211_eht_ppet_size(ppe_thres_hdr, phy_cap_info);
-+}
- 
- u8 * hostapd_eid_eht_capab(struct hostapd_data *hapd, u8 *eid,
- 			   enum ieee80211_op_mode opmode)

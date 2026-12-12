@@ -95,7 +95,7 @@ channel. Keep 60 s when no channel of the chandef has a CAC time.
  /*
   * The chain search narrows the width in conf, so it reads the AP segments
   * before it narrows.
-@@ -2633,8 +2697,10 @@ int hostapd_dfs_start_cac(struct hostapd
+@@ -2634,8 +2698,10 @@ int hostapd_dfs_start_cac(struct hostapd
  		if (iface->interfaces && iface->interfaces->count > 1)
  			ieee802_11_set_beacons(iface);
  	}
@@ -108,7 +108,7 @@ channel. Keep 60 s when no channel of the chandef has a CAC time.
  	wpa_msg(hapd->msg_ctx, MSG_INFO, DFS_EVENT_CAC_START
  		"freq=%d chan=%d chan_offset=%d width=%s seg0=%d "
  		"seg1=%d cac_time=%ds%s",
-@@ -2695,30 +2761,14 @@ int hostapd_dfs_get_target_state(struct
+@@ -2696,30 +2762,14 @@ int hostapd_dfs_get_target_state(struct
  	struct hostapd_channel_data *chan;
  	struct hostapd_hw_modes *mode = iface->current_mode;
  	int half_width, chan_state, state = 0;
@@ -141,7 +141,7 @@ channel. Keep 60 s when no channel of the chandef has a CAC time.
  		wpa_printf(MSG_WARNING, "DFS chanwidth %d not supported",
  			   width);
  		return 0;
-@@ -2727,31 +2777,27 @@ int hostapd_dfs_get_target_state(struct
+@@ -2728,31 +2778,27 @@ int hostapd_dfs_get_target_state(struct
  	for (i = 0; i < mode->num_channels; i++) {
  		chan = &mode->channels[i];
  

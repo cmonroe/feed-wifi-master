@@ -3,24 +3,28 @@ Date: Thu, 08 Oct 2026 18:02:59 -0700
 Subject: [PATCH] hostapd: deliver DFS events once and to a parked interface
 
 An interface that waits in the DFS state for the end of a
-Non-Occupancy Period has no link frequency. A NOP finished event goes
-only to a BSS whose link frequency matches it or is in the 5 GHz
-band, so the AP stays down. Both waits in the DFS setup, also the
-channel-follow wait, now give the driver the frequency of the waiting
-interface. When an AP MLD has added links, the driver sets the
-frequency only on an added link, because it would otherwise overwrite
-the first link. The wait follows mtk-openwrt-feeds ac18972d24e5
-("[openwrt-25][MAC80211][WiFi7][critical patch][hostapd: fix DFS
-bootup radar detection issues]") without its bandwidth fallback,
-which lowers the configured width.
+Non-Occupancy Period has no link frequency. A NOP finished event that
+matches no link frequency goes to each link frequency in the 5 GHz
+band. Only an event that no link takes that way goes to the first BSS
+of the driver instance. On a wiphy with several radios, that BSS can
+belong to another band, whose handler ignores the frequency, and a
+5 GHz interface that beacons takes the event before that fallback.
+Either way the waiting AP stays down. Both waits in
+the DFS setup, also the channel-follow wait, give the driver the
+frequency of the waiting interface. When an AP MLD has added links,
+the driver sets the frequency only on an added link, because it would
+otherwise overwrite the first link. The wait follows mtk-openwrt-feeds
+ac18972d24e5 ("[openwrt-25][MAC80211][WiFi7][critical patch][hostapd:
+fix DFS bootup radar detection issues]") without its bandwidth
+fallback, which lowers the configured width.
 
-An event that matches no link frequency goes to every BSS in the
-5 GHz band. The BSSs of one interface share its DFS state, but a
-background chain event or a NOP end runs once per BSS. hostapd then
+The BSSs of one interface share its frequency and its DFS state. If
+each of them gets a background chain event or a NOP end, hostapd
 handles one background CAC abort several times. Each link frequency
-now gets such an event once, so the links of an AP MLD on different
-radios still get one each. A handler can deinit the driver, so the delivery
-stops when the driver or the BSS is gone.
+gets such an event once, so two BSSs on one frequency get one
+delivery, and the links of an AP MLD on different radios still get
+one each. A handler can deinit the driver, so the delivery stops when
+the driver or the BSS is gone.
 
 Co-developed-by: StanleyYP Wang <StanleyYP.Wang@mediatek.com>
 Signed-off-by: StanleyYP Wang <StanleyYP.Wang@mediatek.com>

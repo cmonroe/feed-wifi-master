@@ -24,10 +24,10 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  hostapd/ctrl_iface.c         |   19 +++++++++++--------
  hostapd/hostapd_cli.c        |   14 ++++++++++++++
  src/ap/ap_drv_ops.c          |    8 ++++++--
- src/common/mtk_vendor.h      |    4 +++-
+ src/common/mtk_vendor.h      |    1 +
  src/drivers/driver.h         |    8 ++++----
  src/drivers/driver_nl80211.c |   22 +++++++++++++++-------
- 6 files changed, 53 insertions(+), 22 deletions(-)
+ 6 files changed, 51 insertions(+), 21 deletions(-)
 
 --- a/hostapd/ctrl_iface.c
 +++ b/hostapd/ctrl_iface.c
@@ -162,7 +162,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int hostapd_drv_txpower_ctrl(struct hostapd_data *hapd)
 --- a/src/common/mtk_vendor.h
 +++ b/src/common/mtk_vendor.h
-@@ -24,6 +24,7 @@ enum mtk_vendor_attr_edcca_ctrl {
+@@ -20,6 +20,7 @@ enum mtk_vendor_attr_edcca_ctrl {
  	MTK_VENDOR_ATTR_EDCCA_CTRL_SEC80_VAL,
  	MTK_VENDOR_ATTR_EDCCA_CTRL_COMPENSATE,
  	MTK_VENDOR_ATTR_EDCCA_CTRL_SEC160_VAL,
@@ -170,17 +170,6 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	/* keep last */
  	NUM_MTK_VENDOR_ATTRS_EDCCA_CTRL,
-@@ -66,8 +67,9 @@ static struct nla_policy edcca_ctrl_poli
- 	[MTK_VENDOR_ATTR_EDCCA_CTRL_SEC20_VAL] = { .type = NLA_U8 },
- 	[MTK_VENDOR_ATTR_EDCCA_CTRL_SEC40_VAL] = { .type = NLA_U8 },
- 	[MTK_VENDOR_ATTR_EDCCA_CTRL_SEC80_VAL] = { .type = NLA_U8 },
--	[MTK_VENDOR_ATTR_EDCCA_CTRL_COMPENSATE] = { .type = NLA_U8 },
-+	[MTK_VENDOR_ATTR_EDCCA_CTRL_COMPENSATE] = { .type = NLA_S8 },
- 	[MTK_VENDOR_ATTR_EDCCA_CTRL_SEC160_VAL] = { .type = NLA_U8 },
-+	[MTK_VENDOR_ATTR_EDCCA_CTRL_RADIO_IDX] = { .type = NLA_U8 },
- };
- 
- enum mtk_vendor_attr_csi_ctrl {
 --- a/src/drivers/driver.h
 +++ b/src/drivers/driver.h
 @@ -6343,10 +6343,10 @@ struct wpa_driver_ops {

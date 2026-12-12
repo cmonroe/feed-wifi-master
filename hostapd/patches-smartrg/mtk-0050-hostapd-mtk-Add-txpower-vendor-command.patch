@@ -150,15 +150,15 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
 --- a/src/common/mtk_vendor.h
 +++ b/src/common/mtk_vendor.h
-@@ -11,6 +11,7 @@ enum mtk_nl80211_vendor_subcmds {
- 	MTK_NL80211_VENDOR_SUBCMD_RFEATURE_CTRL = 0xc3,
- 	MTK_NL80211_VENDOR_SUBCMD_WIRELESS_CTRL = 0xc4,
+@@ -7,6 +7,7 @@
+ 
+ enum mtk_nl80211_vendor_subcmds {
  	MTK_NL80211_VENDOR_SUBCMD_EDCCA_CTRL = 0xc7,
 +	MTK_NL80211_VENDOR_SUBCMD_TXPOWER_CTRL = 0xce,
  };
  
  enum mtk_vendor_attr_edcca_ctrl {
-@@ -45,6 +46,19 @@ enum mtk_vendor_attr_edcca_dump {
+@@ -41,5 +42,18 @@ enum mtk_vendor_attr_edcca_dump {
  		NUM_MTK_VENDOR_ATTRS_EDCCA_DUMP - 1
  };
  
@@ -176,8 +176,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +		NUM_MTK_VENDOR_ATTRS_TXPOWER_CTRL - 1
 +};
  
- static struct nla_policy edcca_ctrl_policy[NUM_MTK_VENDOR_ATTRS_EDCCA_CTRL] = {
- 	[MTK_VENDOR_ATTR_EDCCA_CTRL_MODE] = { .type = NLA_U8 },
+ #endif /* MTK_VENDOR_H */
 --- a/src/drivers/driver.h
 +++ b/src/drivers/driver.h
 @@ -6348,6 +6348,16 @@ struct wpa_driver_ops {

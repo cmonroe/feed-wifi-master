@@ -2,17 +2,18 @@ From: Piotr Kubik <piotr.kubik@adtran.com>
 Date: Wed, 21 Oct 2026 18:20:00 +0200
 Subject: [PATCH] WDS: Use one interface ID per station in AP MLD
 
-An AP MLD gave a Multi-AP backhaul STA two WDS interfaces. The
-association callback named the first one by the AID, because the STA
-had no WLAN_STA_WDS flag yet. The first 4-address frame then allocated
-an MLD-wide ID and added a second interface, which the STA used. When
-the STA left, the link STA that was freed last removed the interface
-by the AID and did not release the ID, because only the link STA that
-allocated the ID knew it. Each association left one interface and one
-ID behind, until the ID space was used up.
+An AP MLD gives a Multi-AP backhaul STA two WDS interfaces. The
+association callback names the first one by the AID, because the STA
+has no WLAN_STA_WDS flag yet. The first 4-address frame then allocates
+an MLD-wide ID and adds a second interface under that ID, which the
+STA uses. A link STA that leaves passes this interface to a partner
+link STA that remains, and the last link STA removes it. The ID is
+released when no partner link STA holds it. Nothing removes the
+interface under the AID name, so it stays after each association in
+which the AID differs from the MLD-wide ID.
 
-Use the MLD-wide ID in the association callback as well, and give a
-new ID to every link STA of the station.
+Use the MLD-wide ID in the association callback as well, and copy a
+newly allocated ID to every link STA of the station.
 
 Fixes: ec2ecd606cd1 ("WDS: Support WDS interface creation in AP MLD")
 Fixes: 7561cfa1ea9a ("WDS: Interface removal in MLO cases")
@@ -24,8 +25,8 @@ Fixes: 7561cfa1ea9a ("WDS: Interface removal in MLO cases")
  	mld->wds_ifname_id[i] |= BIT(j);
  	wpa_printf(MSG_DEBUG, "  new WDS ifname_id %d", sta->wds_ifname_id);
 +
-+	/* The link STAs share the WDS interface, and the one that leaves
-+	 * last removes it in ap_free_sta(), so each of them needs the ID. */
++	/* ap_free_sta() passes the interface on from a link STA that leaves,
++	 * and releases the ID only when no other link STA holds it */
 +	for_each_mld_link(link_bss, hapd) {
 +		link_sta = ap_get_sta(link_bss, sta->addr);
 +		if (link_sta)
@@ -34,7 +35,7 @@ Fixes: 7561cfa1ea9a ("WDS: Interface removal in MLO cases")
  	return 0;
  }
  #endif /* CONFIG_IEEE80211BE */
-@@ -11882,18 +11890,34 @@ skip_update:
+@@ -11884,18 +11892,34 @@ skip_update:
  		int ifname_id = sta->aid;
  
  #ifdef CONFIG_IEEE80211BE

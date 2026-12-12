@@ -727,3 +727,36 @@ review of the AP MLD refusal fix of SDG-13949.
 Let `hostapd_mld_ref_inc()` return an error, and let
 `hostapd_bss_setup_multi_link()` refuse the BSS and free its link ID. The
 upstream hostap source was not checked.
+
+## A skip_cac Switch That Waits for a Colour Change Marks Its Target Early
+
+**Severity:** low. hostapd and the kernel can hold a different DFS state for
+the target channel. Found on 2026-12-11, from the code of the hostapd source
+2026.12.03, in the review of patch mtk-0019. Not seen on a unit.
+
+### What happens
+
+- The `chan_switch` control command with `skip_cac` (patch mtk-0019) asks
+  the kernel to switch to a DFS channel without a CAC.
+  `hostapd_ctrl_iface_chan_switch()` marks the target available in the
+  hostapd channel list after the switch loop, with
+  `hostapd_dfs_sta_update_state()`, when at least one BSS returns success.
+- `hostapd_switch_channel()` (patch 955 of OpenWrt) does not send the switch
+  to the kernel while a colour change of the radio or of a partner link of an
+  AP MLD runs. It keeps the settings in `cs_postponed_settings` and returns
+  0.
+- So a `skip_cac` switch that waits for a colour change returns `OK`, and
+  hostapd marks the target available before the kernel gets the request.
+- `hostapd_postponed_cs_start()` sends the switch when the colour change
+  ends. If that switch fails, or if the BSS no longer beacons, hostapd only
+  logs a line. The target stays available in the hostapd channel list, and
+  the kernel keeps its own state of the channel.
+- In the hostapd list, the target then needs no CAC: a later `chan_switch`
+  to it without `skip_cac` does not take the restart path for a CAC.
+
+### If it is fixed later
+
+Mark the target available only for a BSS whose switch reached the kernel:
+skip the update in `hostapd_ctrl_iface_chan_switch()` when a BSS has
+`cs_postponed` set, and do the update in `hostapd_postponed_cs_start()` after
+`hostapd_switch_channel()` succeeds for a `skip_cac` switch.

@@ -13,17 +13,19 @@ hostapd now records the BSS that started the chain and drops the
 record at these points. The removal of another BSS keeps the record,
 because the chain belongs to another netdev. An enable onto a target
 that needs a CAC arms a new chain; otherwise the next DFS event that
-finds no record arms it.
+finds no record arms it. The expiry of the last channel of an idle
+chain also drops the whole record before the re-arm, so a pending
+move to the lost chain ends with it.
 
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
  src/ap/ap_drv_ops.c |    1 +
- src/ap/dfs.c        |    9 +++++++++
+ src/ap/dfs.c        |   11 ++++++++++-
  src/ap/dfs.h        |    1 +
  src/ap/hostapd.c    |   14 ++++++++++++++
  src/ap/hostapd.h    |    2 ++
  src/ap/ucode.c      |    5 +++++
- 6 files changed, 32 insertions(+)
+ 6 files changed, 33 insertions(+), 1 deletion(-)
 
 --- a/src/ap/ap_drv_ops.c
 +++ b/src/ap/ap_drv_ops.c
@@ -53,6 +55,15 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static bool
  hostapd_is_freq_in_current_hw_info(struct hostapd_iface *iface, int freq)
  {
+@@ -1443,7 +1452,7 @@ int hostapd_dfs_pre_cac_expired(struct h
+ 	    !iface->radar_background.cac_started &&
+ 	    dfs_background_chandef_contains(iface, freq) &&
+ 	    !dfs_background_chandef_available(iface)) {
+-		iface->radar_background.channel = -1;
++		hostapd_dfs_chain_drop(iface);
+ 		hostapd_dfs_update_background_chain(iface);
+ 		return 0;
+ 	}
 --- a/src/ap/dfs.h
 +++ b/src/ap/dfs.h
 @@ -10,6 +10,7 @@
