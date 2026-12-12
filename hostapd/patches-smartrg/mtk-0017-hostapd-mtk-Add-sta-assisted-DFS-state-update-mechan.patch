@@ -12,21 +12,24 @@ reports it. An interface that waits in the DFS state completes its
 setup when the update makes its whole chandef available, because no
 NOP end follows for those channels.
 
-On an AP MLD, the event goes to the link that the driver selects by
-frequency, as other DFS events do. Without that selection, an AP MLD
-with a 2.4 GHz first link rejects the update of a 5 GHz channel.
+The event goes to the interface that the kernel names, because that
+interface can have no link frequency while it restarts. On an AP MLD,
+the kernel names the netdev of the whole MLD, and its first link can
+be on another band. hostapd then takes the link whose radio holds the
+frequency. If neither the interface nor a link of its AP MLD holds the
+frequency, hostapd ignores the event.
 
 Signed-off-by: StanleyYP Wang <StanleyYP.Wang@mediatek.com>
 Co-developed-by: Chad Monroe <chad@monroe.io>
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- src/ap/dfs.c                       | 27 +++++++++++++++++++++++++++
- src/ap/dfs.h                       |  3 +++
- src/ap/drv_callbacks.c             | 30 ++++++++++++++++++++++++++++++
+ src/ap/dfs.c                       | 27 +++++++++++
+ src/ap/dfs.h                       |  3 ++
+ src/ap/drv_callbacks.c             | 78 ++++++++++++++++++++++++++++++
  src/common/wpa_ctrl.h              |  1 +
- src/drivers/driver.h               | 26 ++++++++++++++++++++++++++
- src/drivers/driver_nl80211_event.c | 12 ++++++++++++
- 6 files changed, 99 insertions(+)
+ src/drivers/driver.h               | 26 ++++++++++
+ src/drivers/driver_nl80211_event.c | 39 +++++++++++++++
+ 6 files changed, 174 insertions(+)
 
 --- a/src/ap/dfs.c
 +++ b/src/ap/dfs.c
@@ -78,32 +81,80 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int hostapd_dfs_start_cac(struct hostapd_data *hapd, int freq,
 --- a/src/ap/drv_callbacks.c
 +++ b/src/ap/drv_callbacks.c
-@@ -2567,6 +2567,24 @@ static void hostapd_event_incumbt_sig_in
+@@ -2567,6 +2567,72 @@ static void hostapd_event_incumbt_sig_in
  			   "Failed to handle incumbent signal interference");
  }
  
++static bool hostapd_dfs_sta_freq_owned(struct hostapd_iface *iface, int freq)
++{
++	struct hostapd_channel_data *chan;
++
++	if (!iface->current_mode)
++		return false;
++
++	chan = hw_mode_get_channel(iface->current_mode, freq, NULL);
++	return chan && chan_in_current_hw_info(iface->current_hw_info, chan);
++}
++
++/* The kernel names the netdev of an AP MLD, and the link whose radio holds
++ * the frequency can be another link than the first. */
++static struct hostapd_data *
++hostapd_dfs_sta_hapd_get(struct hostapd_data *hapd, int freq)
++{
++#ifdef CONFIG_IEEE80211BE
++	struct hostapd_data *link_bss;
++#endif /* CONFIG_IEEE80211BE */
++
++	if (hostapd_dfs_sta_freq_owned(hapd->iface, freq))
++		return hapd;
++
++#ifdef CONFIG_IEEE80211BE
++	if (!hapd->conf->mld_ap)
++		return NULL;
++
++	for_each_mld_link(link_bss, hapd) {
++		if (hostapd_dfs_sta_freq_owned(link_bss->iface, freq))
++			return link_bss;
++	}
++#endif /* CONFIG_IEEE80211BE */
++
++	return NULL;
++}
++
++static void hostapd_event_dfs_sta_update(struct hostapd_data *hapd,
++					 struct dfs_event *radar, u32 state)
++{
++	hapd = hostapd_dfs_sta_hapd_get(hapd, radar->freq);
++	if (!hapd) {
++		wpa_printf(MSG_DEBUG, DFS_EVENT_STA_UPDATE
++			   "Ignoring since freq=%d info is out of own range",
++			   radar->freq);
++		return;
++	}
++
++	hostapd_dfs_sta_update_state(hapd->iface, radar->freq, radar->ht_enabled,
++				     radar->chan_offset, radar->chan_width,
++				     radar->cf1, radar->cf2, state);
++}
++
 +static void hostapd_event_dfs_sta_cac_skipped(struct hostapd_data *hapd,
 +					      struct dfs_event *radar)
 +{
 +	wpa_printf(MSG_DEBUG, "DFS CAC skipped (by STA) on %d MHz", radar->freq);
-+	hostapd_dfs_sta_update_state(hapd->iface, radar->freq, radar->ht_enabled,
-+				     radar->chan_offset, radar->chan_width,
-+				     radar->cf1, radar->cf2, HOSTAPD_CHAN_DFS_AVAILABLE);
++	hostapd_event_dfs_sta_update(hapd, radar, HOSTAPD_CHAN_DFS_AVAILABLE);
 +}
 +
 +static void hostapd_event_dfs_sta_cac_expired(struct hostapd_data *hapd,
 +					      struct dfs_event *radar)
 +{
 +	wpa_printf(MSG_DEBUG, "DFS CAC expired (by STA) on %d MHz", radar->freq);
-+	hostapd_dfs_sta_update_state(hapd->iface, radar->freq, radar->ht_enabled,
-+				     radar->chan_offset, radar->chan_width,
-+				     radar->cf1, radar->cf2, HOSTAPD_CHAN_DFS_USABLE);
++	hostapd_event_dfs_sta_update(hapd, radar, HOSTAPD_CHAN_DFS_USABLE);
 +}
 +
  #endif /* NEED_AP_MLME */
  
  
-@@ -3113,6 +3131,18 @@ void hostapd_wpa_event(void *ctx, enum w
+@@ -3113,6 +3179,18 @@ void hostapd_wpa_event(void *ctx, enum w
  		hapd = switch_link_hapd(hapd, data->dfs_event.link_id);
  		hostapd_event_dfs_nop_finished(hapd, &data->dfs_event);
  		break;
@@ -188,3 +239,44 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	default:
  		wpa_printf(MSG_DEBUG,
  			   "nl80211: Unknown radar event %d received",
+@@ -2805,6 +2817,30 @@ static bool nl80211_radar_freq_done(stru
+ }
+ 
+ 
++/*
++ * The kernel names the AP for a STA DFS state update. A search by link
++ * frequency misses that AP while it restarts, because it has no link
++ * frequency then.
++ */
++static bool nl80211_radar_sta_event(struct i802_bss *bss, struct nlattr **tb,
++				    union wpa_event_data *data,
++				    enum nl80211_radar_event event_type)
++{
++	if (event_type != NL80211_RADAR_STA_CAC_SKIPPED &&
++	    event_type != NL80211_RADAR_STA_CAC_EXPIRED)
++		return false;
++
++	if (!tb[NL80211_ATTR_IFINDEX] ||
++	    (int) nla_get_u32(tb[NL80211_ATTR_IFINDEX]) != bss->ifindex)
++		return false;
++
++	data->dfs_event.link_id =
++		nl80211_get_link_id_by_freq(bss, data->dfs_event.freq);
++	nl80211_process_radar_event(bss, data, event_type);
++	return true;
++}
++
++
+ static bool nl80211_drv_in_list(struct nl80211_global *global,
+ 				unsigned int unique_drv_id);
+ static bool nl80211_bss_in_drv(struct wpa_driver_nl80211_data *drv,
+@@ -2861,6 +2897,9 @@ static void nl80211_radar_event(struct i
+ 	wpa_printf(MSG_DEBUG,
+ 		   "nl80211: Checking suitable BSS for the DFS event");
+ 
++	if (nl80211_radar_sta_event(bss, tb, &data, event_type))
++		return;
++
+ 	/* It is possible to have the event without ifidx and wdev_id, e.g.,
+ 	 * with NL80211_RADAR_NOP_FINISHED and NL80211_RADAR_PRE_CAC_EXPIRED.
+ 	 * Hence need to check on all BSSs. */
