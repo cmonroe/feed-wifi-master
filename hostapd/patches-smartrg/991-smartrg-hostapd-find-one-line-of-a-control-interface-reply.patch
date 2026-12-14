@@ -1,0 +1,62 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Mon, 14 Dec 2026 15:26:44 -0800
+Subject: [PATCH] hostapd: find one line of a control interface reply
+
+The ucode script of hostapd reads the flags and the extended
+capabilities of a station from a STA-FIRST or STA-NEXT reply, and the
+running BSS color from a STATUS reply. Each reply holds one value per
+line, and each pattern anchors at the start or the end of a line.
+
+ucode anchors ^ and $ at the ends of the subject only since
+bbf56302ebf7 ("lexer,types: keep the regexp dot operator independent
+of anchoring"), so none of the three patterns matches. No associated
+station then gets a QoS Map Configure frame after a change of
+qos_map_set, and a reload after a color collision leaves the BSS on
+the collision color.
+
+Take the start of the reply or a newline as the start of a line. The
+result is the same before and after that ucode commit.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ openwrt/files/hostapd.uc |   10 +++++-----
+ 1 file changed, 5 insertions(+), 5 deletions(-)
+
+--- a/openwrt/files/hostapd.uc
++++ b/openwrt/files/hostapd.uc
+@@ -896,14 +896,14 @@ function bss_qos_map_ctrl(bss)
+ }
+ 
+ const STA_ADDR_RE = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/;
+-const STA_ASSOC_RE = /^flags=.*\[ASSOC\]/;
+-const STA_EXT_CAPAB_RE = /^ext_capab=([0-9a-f]+)/;
++const STA_ASSOC_RE = /(^|\n)flags=.*\[ASSOC\]/;
++const STA_EXT_CAPAB_RE = /(^|\n)ext_capab=([0-9a-f]+)/;
+ 
+ // hostapd sends a QoS Map Configure frame only to a station that set the QoS
+ // Map bit (bit 32) of its Extended Capabilities.
+ function sta_qos_map_capable(reply)
+ {
+-	let capab = match(reply, STA_EXT_CAPAB_RE)?.[1];
++	let capab = match(reply, STA_EXT_CAPAB_RE)?.[2];
+ 
+ 	return !!match(reply, STA_ASSOC_RE) && length(capab) >= 10 &&
+ 	       !!(hex(substr(capab, 8, 2)) & 1);
+@@ -1539,7 +1539,7 @@ function iface_runs_channel(name, config
+ 	       (!wanted.sec_channel || running.center_seg0_idx == wanted.center_seg0_idx);
+ }
+ 
+-const status_bss_color_re = /^he_bss_color=([0-9]+)$/;
++const status_bss_color_re = /(^|\n)he_bss_color=([0-9]+)(\n|$)/;
+ 
+ // hostapd leaves the configured color by itself after a color collision, so
+ // the color it runs comes from STATUS. STATUS names no color while BSS Color
+@@ -1548,7 +1548,7 @@ function iface_bss_color_running(bss, ol
+ {
+ 	let m = match(bss.ctrl("STATUS") ?? "", status_bss_color_re);
+ 
+-	return int(m ? m[1] : old.he_bss_color);
++	return int(m ? m[2] : old.he_bss_color);
+ }
+ 
+ // The spatial reuse fields first and the color after: mac80211 refuses a
