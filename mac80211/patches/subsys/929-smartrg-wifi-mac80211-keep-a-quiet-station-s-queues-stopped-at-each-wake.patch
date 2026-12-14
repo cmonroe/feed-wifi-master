@@ -1,19 +1,28 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Chad Monroe <chad@monroe.io>
 Date: Fri, 11 Dec 2026 16:01:36 -0800
-Subject: [PATCH] wifi: mac80211: keep a station quiet when an AP ends its CSA
+Subject: [PATCH] wifi: mac80211: keep a quiet station's queues stopped at each wake
 
-A station that receives a channel switch with Channel Switch Mode 1
+Unless the driver handles the quiet period of a channel switch
+itself, a station that receives a switch with Channel Switch Mode 1
 stops its queues. It must not transmit until its AP sends the first
-beacon on the new channel. Without queue control, that stop covers
+beacon on the new channel. A station that waits after the switch time
+for the other users of its channel context stops them too, with
+either Channel Switch Mode. Without queue control, that stop covers
 every queue of the device. The end of a channel switch of an AP
-interface on the same device wakes them all, so the station transmits
-on the new channel before its AP is there.
+interface on the same device wakes them all. The stop of an AP wakes
+them too, and user space or a failed switch can stop an AP while the
+station switches. The station then transmits before its AP is on the
+new channel.
 
-The end of a channel switch of an AP, mesh or IBSS interface does
-not wake the queues while a station holds them for a confirmed
-switch. That station wakes them itself at its first beacon, at a
-disconnect or when it goes down. Until then the other interfaces of
+mac80211 does not wake the CSA stop of the queues while a station
+holds them for a confirmed switch. This applies to each wake: the end
+of a channel switch, the stop of an AP, mesh or IBSS interface or of
+one of its links, and the wake of another station. The station that
+holds them wakes them itself at its first beacon, at an abort, at a
+disconnect, which includes the end of its wait at the bound, or when
+it goes down. Its own stop wakes them, because a station that goes
+down no longer counts as running. Until then the other interfaces of
 the device stay quiet too, because they share the stop. A stop from
 a public action frame is not a hold. A station MLD is not covered,
 because the removal of a link by an ML reconfiguration ends its hold
@@ -21,25 +30,11 @@ without a wake.
 
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- net/mac80211/cfg.c         |    5 ++++-
  net/mac80211/ieee80211_i.h |    1 +
+ net/mac80211/iface.c       |    5 +++++
  net/mac80211/mlme.c        |   22 ++++++++++++++++++++++
- 3 files changed, 27 insertions(+), 1 deletion(-)
+ 3 files changed, 28 insertions(+)
 
---- a/net/mac80211/cfg.c
-+++ b/net/mac80211/cfg.c
-@@ -5106,7 +5106,10 @@ static int __ieee80211_csa_finalize(stru
- 	if (sdata->vif.type == NL80211_IFTYPE_AP)
- 		ieee80211_uhr_disable_dbe_all_stas(link_data);
- 
--	ieee80211_vif_unblock_queues_csa(sdata);
-+	/* a station in a quiet switch wakes the shared queues itself */
-+	if (ieee80211_hw_check(&local->hw, QUEUE_CONTROL) ||
-+	    !ieee80211_sta_csa_queues_held(local))
-+		ieee80211_vif_unblock_queues_csa(sdata);
- 
- 	if (cac) {
- 		cac_time_ms = cfg80211_cac_start_after_csa(sdata->dev,
 --- a/net/mac80211/ieee80211_i.h
 +++ b/net/mac80211/ieee80211_i.h
 @@ -2269,6 +2269,7 @@ void ieee80211_sta_connection_lost(struc
@@ -52,7 +47,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  void ieee80211_ibss_notify_scan_completed(struct ieee80211_local *local);
 --- a/net/mac80211/mlme.c
 +++ b/net/mac80211/mlme.c
-@@ -3135,6 +3135,28 @@ static void ieee80211_sta_csa_unblock_vi
+@@ -3187,6 +3187,28 @@ static void ieee80211_sta_csa_unblock_vi
  		ieee80211_vif_unblock_queues_csa(sdata);
  }
  
@@ -81,3 +76,17 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static void ieee80211_sta_csa_unblock(struct ieee80211_link_data *link)
  {
  	link->u.mgd.csa.blocked_tx = false;
+--- a/net/mac80211/iface.c
++++ b/net/mac80211/iface.c
+@@ -2692,6 +2692,11 @@ void ieee80211_vif_unblock_queues_csa(st
+ {
+ 	struct ieee80211_local *local = sdata->local;
+ 
++	/* a station in a quiet switch wakes the shared queues itself */
++	if (!ieee80211_hw_check(&local->hw, QUEUE_CONTROL) &&
++	    ieee80211_sta_csa_queues_held(local))
++		return;
++
+ 	ieee80211_wake_vif_queues_norefcount(local, sdata,
+ 					     IEEE80211_QUEUE_STOP_REASON_CSA);
+ }

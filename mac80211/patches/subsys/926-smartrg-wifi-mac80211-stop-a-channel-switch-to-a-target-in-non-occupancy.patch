@@ -25,7 +25,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
 --- a/net/mac80211/cfg.c
 +++ b/net/mac80211/cfg.c
-@@ -4975,6 +4975,26 @@ static bool ieee80211_csa_cac_needed(str
+@@ -4977,6 +4977,26 @@ static bool ieee80211_csa_cac_needed(str
  	return !cfg80211_reg_can_beacon_relax(wiphy, chandef, sdata->vif.type);
  }
  
@@ -52,7 +52,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static int ieee80211_csa_complete(struct ieee80211_link_data *link_data)
  {
  	int err;
-@@ -5037,6 +5057,11 @@ static int __ieee80211_csa_finalize(stru
+@@ -5039,6 +5059,11 @@ static int __ieee80211_csa_finalize(stru
  		if (link_data->reserved_ready)
  			return 0;
  
@@ -64,7 +64,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		/* the beacon must not go on the new channel before its CAC */
  		if (ieee80211_csa_cac_needed(link_data,
  					     &link_data->csa.chanreq.oper,
-@@ -5056,6 +5081,11 @@ static int __ieee80211_csa_finalize(stru
+@@ -5058,6 +5083,11 @@ static int __ieee80211_csa_finalize(stru
  					&link_data->csa.chanreq.oper))
  		return -EINVAL;
  

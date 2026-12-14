@@ -117,7 +117,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			     struct cfg80211_ml_reconf_req *req)
 --- a/net/wireless/nl80211.c
 +++ b/net/wireless/nl80211.c
-@@ -24358,14 +24358,10 @@ void cfg80211_ch_switch_notify(struct ne
+@@ -24359,14 +24359,10 @@ void cfg80211_ch_switch_notify(struct ne
  						       &wdev->links[link_id].ap.chandef,
  						       0);
  		wdev->links[link_id].ap.chandef = *chandef;
@@ -134,7 +134,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			cfg80211_stop_background_radar_detection(rdev->background_radar_wdev);
  		break;
  	case NL80211_IFTYPE_ADHOC:
-@@ -24438,6 +24434,9 @@ void cfg80211_ch_switch_started_notify(s
+@@ -24439,6 +24435,9 @@ void cfg80211_ch_switch_started_notify(s
  
  	trace_cfg80211_ch_switch_started_notify(dev, chandef, link_id);
  
@@ -156,7 +156,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
 --- a/net/wireless/chan.c
 +++ b/net/wireless/chan.c
-@@ -1362,6 +1362,14 @@ cfg80211_offchan_chain_is_active(struct
+@@ -1387,6 +1387,14 @@ cfg80211_offchan_chain_is_active(struct
  				    false);
  }
  
@@ -171,7 +171,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  bool cfg80211_any_wiphy_oper_chan(struct wiphy *wiphy,
  				  struct ieee80211_channel *chan)
  {
-@@ -1381,7 +1389,8 @@ bool cfg80211_any_wiphy_oper_chan(struct
+@@ -1406,7 +1414,8 @@ bool cfg80211_any_wiphy_oper_chan(struct
  		guard(wiphy)(&rdev->wiphy);
  
  		found = cfg80211_is_wiphy_oper_chan(&rdev->wiphy, chan) ||
@@ -181,7 +181,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  		if (found)
  			return true;
-@@ -2092,7 +2101,8 @@ static bool cfg80211_sta_subchan_in_use(
+@@ -2118,7 +2127,8 @@ static bool cfg80211_sta_subchan_in_use(
  		return true;
  
  	return cfg80211_is_wiphy_oper_chan(wiphy, chan) ||
