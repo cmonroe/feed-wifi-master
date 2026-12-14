@@ -45,7 +45,7 @@ Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
  hostapd.data.link_reload = {};
  hostapd.data.link_remove_wait = [];
  
-@@ -179,9 +180,40 @@ function iface_freq_info(iface, config,
+@@ -190,9 +191,40 @@ function iface_freq_info(iface, config,
  	return hostapd.freq_info(freq, sec_offset, width);
  }
  
@@ -88,16 +88,16 @@ Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
  
  	let bss = config.bss[0];
  	let ret = hostapd.add_iface(`bss_config=${phy}:${config_inline}`);
-@@ -197,7 +229,21 @@ function iface_add(phy, config, phy_stat
+@@ -208,7 +240,21 @@ function iface_add(phy, config, phy_stat
  
  	let freq_info = iface_freq_info(iface, config, phy_status);
  
 -	return iface.start(freq_info) >= 0;
 +	/*
-+	 * A colocated STA exists but reported no usable frequency yet.
-+	 * Leave the AP deferred (channel_defer) instead of starting it
-+	 * on stale channel data; apsta_state delivers the real channel
-+	 * once the STA link has a chandef.
++	 * The status of the colocated STA names no channel that this AP
++	 * can take. Leave the AP deferred (channel_defer) instead of
++	 * starting it on stale channel data; an apsta_state update with
++	 * a usable channel starts it later.
 +	 */
 +	if (!freq_info)
 +		return true;
@@ -111,7 +111,7 @@ Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
  }
  
  function bss_macaddr_name(group, bss)
-@@ -413,6 +459,7 @@ function __iface_pending_next(pending, s
+@@ -424,6 +470,7 @@ function __iface_pending_next(pending, s
  		return "check_phy";
  	case "check_phy":
  		let phy_status = data;
@@ -119,7 +119,7 @@ Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
  		if (phy_status && phy_status.state == "COMPLETED") {
  			if (iface_add(phy, config, phy_status))
  				return "done";
-@@ -429,7 +476,7 @@ function __iface_pending_next(pending, s
+@@ -440,7 +487,7 @@ function __iface_pending_next(pending, s
  		if (iface_pending_phy_wait(pending))
  			return "wpas_stopped";
  
@@ -128,7 +128,7 @@ Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
  			hostapd.printf(`hostapd.add_iface failed for phy ${phy} ifname=${bss.ifname}`);
  		pending.call("wpa_supplicant", "phy_set_state", {
  			phy: phydev.phy,
-@@ -549,6 +596,7 @@ function iface_restart(phydev, config, o
+@@ -560,6 +607,7 @@ function iface_restart(phydev, config, o
  		pending.abort();
  
  	delete hostapd.data.apsta_stopped[phy];
@@ -136,7 +136,7 @@ Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
  	hostapd.remove_iface(phy);
  
  	let prev_bssid = {};
-@@ -1236,6 +1284,17 @@ function iface_start_failed(name)
+@@ -1302,6 +1350,17 @@ function iface_start_failed(name)
  	       !hostapd.data.apsta_stopped[name];
  }
  
@@ -154,7 +154,7 @@ Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
  // Whether the interface runs the channel `config` names already. A channel
  // switch hostapd makes by itself, after a radar, leaves the stored config on
  // the channel it left, so a config that names the channel it moved to is no
-@@ -1560,7 +1619,8 @@ function iface_reload_config(name, phyde
+@@ -1633,7 +1692,8 @@ function iface_reload_config(name, phyde
  		bsscfg.bssid = addr;
  	}
  
@@ -164,7 +164,7 @@ Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
  
  	// Step 7: fill in the gaps with new interfaces
  	for (let i = 0; i < length(config.bss); i++) {
-@@ -1721,6 +1781,7 @@ function iface_config_remove(name, old_c
+@@ -1794,6 +1854,7 @@ function iface_config_remove(name, old_c
  
  	delete hostapd.data.apsta_freq[name];
  	delete hostapd.data.apsta_stopped[name];
@@ -172,7 +172,7 @@ Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
  	hostapd.remove_iface(name);
  	return iface_remove(old_config);
  }
-@@ -2566,6 +2627,20 @@ let main_obj = {
+@@ -2640,6 +2701,20 @@ let main_obj = {
  				return 0;
  			}
  
@@ -193,7 +193,7 @@ Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
  			if (req.args.frequency)
  				hostapd.data.apsta_freq[phy] = req.args.frequency;
  			else if (req.args.no_link && hostapd.data.apsta_freq[phy]) {
-@@ -2576,39 +2651,52 @@ let main_obj = {
+@@ -2650,39 +2725,52 @@ let main_obj = {
  				 * happened to use last.
  				 */
  				delete hostapd.data.apsta_freq[phy];
@@ -311,7 +311,7 @@ Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
  	do {
 --- a/hostapd/config_file.c
 +++ b/hostapd/config_file.c
-@@ -3512,6 +3512,8 @@ static int hostapd_config_fill(struct ho
+@@ -3513,6 +3513,8 @@ static int hostapd_config_fill(struct ho
  		conf->acs_exclude_dfs = atoi(pos);
  	} else if (os_strcmp(buf, "op_class") == 0) {
  		conf->op_class = atoi(pos);
@@ -322,7 +322,7 @@ Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
  #ifndef CONFIG_ACS
 --- a/src/ap/ap_config.h
 +++ b/src/ap/ap_config.h
-@@ -1185,6 +1185,7 @@ struct hostapd_config {
+@@ -1187,6 +1187,7 @@ struct hostapd_config {
  	int enable_edmg;
  	u8 edmg_channel;
  	u8 acs;
@@ -342,7 +342,7 @@ Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
  	if (!info && iface->state == HAPD_IFACE_DFS)
 --- a/openwrt/files/wpa_supplicant.uc
 +++ b/openwrt/files/wpa_supplicant.uc
-@@ -911,6 +911,9 @@ let main_obj = {
+@@ -912,6 +912,9 @@ let main_obj = {
  
  					let mld = wpas.data.mld[ifname];
  					iface_status_fill_radio(mld, phy.radio, ret, status);

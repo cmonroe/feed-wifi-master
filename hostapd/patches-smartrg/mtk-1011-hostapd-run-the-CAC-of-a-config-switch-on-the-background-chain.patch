@@ -9,39 +9,60 @@ run that CAC off the operating channel while the BSSs keep serving.
 
 Such a switch hands the target to the chain, and the BSSs stay on
 their channel until the chain CAC ends. The end of that CAC moves
-them by CSA, once. Without a free chain, or for a target that needs
-no CAC, the switch runs as before. The check of a config switch
-waits for the chain CAC and the switch after it, and it restarts the
-radio if the move did not happen by then. The check acts only on a
-switch to the primary channel that the config names, because a
-switch to another channel comes from another request with its own
-recovery.
+them by CSA, once. The hand-over accepts the config and stores its
+160 MHz capabilities, as a direct config switch does, so each later
+switch applies them, whichever path reaches it. A restart applies
+them only where it fits the 160 MHz bits to its width, as a switch
+does. Each other restart keeps the advertised bits, for example a
+disable and enable of the interface, or the restart after a radar in
+a CAC. A reload through the control interface takes the stored
+capabilities from the config that it parses.
+Without a free chain, or for a target that needs no CAC, the switch
+runs as before. The check of a config switch waits for the chain CAC
+and the switch after it, and it restarts the radio if the move did
+not happen by then. The check acts only on a switch to the primary
+channel that the config names, because a switch to another channel
+comes from another request with its own recovery.
 A later config switch replaces the pending move. A config that names
 the running channel again ends a pending move of any origin, and its
-check, because the config decides at a reload. A switch request from
-ubus, from a station or from the ucode interface ends a pending move
-of any origin when a BSS takes it; a request that no BSS takes
-leaves the move and arms nothing. A radar on the chain block or an
-abort of the chain CAC by the kernel ends a pending config move: the
-BSSs stay, hostapd logs the reason, the chain starts again on
-another block, and the check does not restart the radio. A drop of
-the chain record also ends a config move, with a log line. The move
-after a start or after a chan_switch command keeps its own rules for
-a radar and an abort. A switch from a station, from ubus or from
-the control interface does not hand its target to the chain.
+check, because the config decides at a reload. That config keeps the
+radio running only where the 160 MHz bits that the AP advertises
+equal the bits that the capabilities of the config give at its width
+after a switch, or after a restart with that config, which parses
+them and takes them as they are. hostapd then stores those
+capabilities. Otherwise the radio restarts with the config, because
+no switch applies them. The advertised bits decide, because the
+stored capabilities can belong to a move that ended without a
+switch. The move ends before that restart, because the restart of an
+AP MLD can wait for the removal of a link.
+A switch request from ubus, from a station or from the ucode
+interface ends a pending move of any origin when a BSS takes it. A
+request from ubus or from a station that no BSS takes leaves the
+move and arms nothing; a ubus request with force restarts the radio
+then, and that restart ends the move. A config switch replaces the
+pending move before it asks the BSSs, so a config switch that no BSS
+takes ends the move, and the radio restarts. A radar on the chain
+block or an abort of the chain CAC by the kernel ends a pending
+config move: the BSSs stay, hostapd logs the reason, the chain
+starts again on another block, and the check does not restart the
+radio. A drop of the chain record also ends a config move, with a
+log line. The move after a start or after a chan_switch command
+keeps its own rules for a radar and an abort. A switch from a
+station, from ubus or from the control interface does not hand its
+target to the chain.
 
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- openwrt/files/hostapd.uc |   59 +++++++++++++++++++++++++++++++++++++++--------
- src/ap/dfs.c             |   38 ++++++++++++++++++++++++++++++
- src/ap/dfs.h             |    1 +
- src/ap/ubus.c            |    7 +++++
- src/ap/ucode.c           |   54 +++++++++++++++++++++++++++++++++++++++++++
- 5 files changed, 149 insertions(+), 10 deletions(-)
+ openwrt/files/hostapd.uc |   62 +++++++++++++++++++++++-----
+ src/ap/dfs.c             |   38 +++++++++++++++++
+ src/ap/dfs.h             |    1
+ src/ap/ubus.c            |    7 +++
+ src/ap/ucode.c           |  101 +++++++++++++++++++++++++++++++++++++++++++++++
+ 5 files changed, 198 insertions(+), 11 deletions(-)
 
 --- a/openwrt/files/hostapd.uc
 +++ b/openwrt/files/hostapd.uc
-@@ -1213,6 +1213,20 @@ function iface_channel_restarts(name, ra
+@@ -1268,6 +1268,20 @@ function iface_channel_restarts(name, ra
  	return iface_channel_is_dfs(radio) && !(iface && iface.dfs_cac_after_csa());
  }
  
@@ -62,7 +83,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  function iface_csa_check(name)
  {
  	if (hostapd.data.csa_timer)
-@@ -1220,7 +1234,17 @@ function iface_csa_check(name)
+@@ -1275,7 +1289,17 @@ function iface_csa_check(name)
  
  	let config = hostapd.data.config[name];
  	let iface = hostapd.interfaces[name];
@@ -81,7 +102,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		return;
  
  	// A switch to a DFS channel ends with the CAC that runs after it
-@@ -1232,7 +1256,10 @@ function iface_csa_check(name)
+@@ -1287,7 +1311,10 @@ function iface_csa_check(name)
  		return;
  	}
  
@@ -93,10 +114,10 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	let phydev = phy_open(config.phy, config.radio_idx);
  	if (phydev)
  		iface_restart(phydev, config, config);
-@@ -1356,10 +1383,17 @@ function iface_channel_switch(name, conf
- 		return false;
+@@ -1422,10 +1449,17 @@ function iface_channel_switch(name, conf
  
  	freq_info.csa_count = 10;
+ 	freq_info.vht_capab_160 = radio_vht_capab_160(radio);
 +	// A free background chain runs the CAC of a DFS target while the BSSs
 +	// stay, so that they move once
 +	freq_info.chain_cac = true;
@@ -112,7 +133,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	/*
  	 * Verify the switch actually completes; if the driver never finishes it,
-@@ -1369,7 +1403,8 @@ function iface_channel_switch(name, conf
+@@ -1435,7 +1469,8 @@ function iface_channel_switch(name, conf
  	hostapd.data.csa_timer ??= {};
  	csa_timer_cancel(name);
  
@@ -122,7 +143,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	hostapd.data.csa_timer[name] = uloop.timer(timeout, () => iface_csa_check(name));
  
  	return true;
-@@ -1484,12 +1519,8 @@ function iface_runs_channel(name, config
+@@ -1550,12 +1585,8 @@ function iface_runs_channel(name, config
  
  	let running = iface.csa_in_progress() ? iface.freq_switching() : iface.freq_running();
  	let wanted = iface_freq_info(iface, config, { frequency: config.radio.frequency });
@@ -136,27 +157,31 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
  
  const status_bss_color_re = /^he_bss_color=([0-9]+)$/;
-@@ -1561,8 +1592,16 @@ function iface_reload_config(name, phyde
+@@ -1627,10 +1658,19 @@ function iface_reload_config(name, phyde
  			return false;
  		break;
  	case "channel":
--		if (iface_runs_channel(name, config))
-+		// A move that waits for the background chain goes to a channel
-+		// that the config no longer names
-+		if (iface_runs_channel(name, config)) {
+-		// Only a channel switch hands hostapd new 160 MHz capabilities.
++		// A channel switch hands hostapd new 160 MHz capabilities, and so
++		// does a config for the running channel that hostapd accepts.
+ 		let vht_capab_160_same = radio_vht_capab_160(old_config.radio) == radio_vht_capab_160(config.radio);
+ 		if (iface_runs_channel(name, config)) {
+-			if (!vht_capab_160_same)
++			// The config replaces a pending move also before a restart,
++			// because the restart of an AP MLD can wait. The old config can
++			// be the one of a move that never ran, so the decision rests on
++			// the bits that the AP advertises.
 +			let iface = hostapd.interfaces[name];
-+
 +			if (iface.dfs_chain_move())
 +				csa_timer_cancel(name);
 +			iface.dfs_chain_move_cancel();
++			if (!iface.vht_capab_160_accept(radio_vht_capab_160(config.radio)))
+ 				return false;
  			break;
-+		}
- 		// A BSS reload before a restart has no use. An AP that follows a
- 		// station does not switch by itself.
- 		if (!bss_same && iface_channel_restarts(name, config.radio) &&
+ 		}
 --- a/src/ap/ucode.c
 +++ b/src/ap/ucode.c
-@@ -1005,6 +1005,7 @@ uc_hostapd_iface_switch_channel(uc_vm_t
+@@ -1008,6 +1008,7 @@ uc_hostapd_iface_switch_channel(uc_vm_t
  	struct hostapd_config *conf;
  	struct csa_settings csa = {};
  	uint64_t intval;
@@ -164,20 +189,27 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	int i, ret = 0;
  
  	if (!iface || ucv_type(info) != UC_OBJECT)
-@@ -1069,6 +1070,12 @@ uc_hostapd_iface_switch_channel(uc_vm_t
+@@ -1069,6 +1070,19 @@ uc_hostapd_iface_switch_channel(uc_vm_t
  			csa.freq_params.center_freq1,
  			csa.freq_params.center_freq2);
  
-+	/* the end of the chain CAC moves the BSSs */
++	/* The end of the chain CAC moves the BSSs. The hand-over accepts the
++	 * config, so each later switch applies its 160 MHz capabilities, as
++	 * after a direct switch. */
 +	arm_pending = iface->radar_background.update_after_csa;
 +	if (ucv_is_truish(ucv_object_get(info, "chain_cac", NULL)) &&
-+	    hostapd_dfs_csa_chain_cac(iface, &csa.freq_params))
++	    hostapd_dfs_csa_chain_cac(iface, &csa.freq_params)) {
++		intval = ucv_int64_get(ucv_object_get(info, "vht_capab_160",
++						      NULL));
++		if (!errno)
++			conf->vht_capab_160 = intval & VHT_CAP_160MHZ;
 +		return ucv_boolean_new(true);
++	}
 +
  	/* mac80211 completes the switch only if every BSS of the radio
  	 * takes part */
  	for (i = 0; i < iface->num_bss && !ret; i++) {
-@@ -1080,8 +1087,16 @@ uc_hostapd_iface_switch_channel(uc_vm_t
+@@ -1080,8 +1094,16 @@ uc_hostapd_iface_switch_channel(uc_vm_t
  		    hapd->cs_freq_params.freq == csa.freq_params.freq)
  			continue;
  		ret = hostapd_switch_channel(hapd, &csa);
@@ -194,7 +226,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	/*
  	 * A caller repeats a switch that the kernel refused for some BSSes,
  	 * and a BSS that already switches refuses the repeated request. So
-@@ -1232,6 +1247,43 @@ uc_hostapd_iface_cac(uc_vm_t *vm, size_t
+@@ -1236,6 +1258,82 @@ uc_hostapd_iface_cac(uc_vm_t *vm, size_t
  	return hostapd_ucode_cac_get(iface);
  }
  
@@ -222,6 +254,45 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	return ret;
 +}
 +
++/* A config that names the running channel takes its 160 MHz capabilities
++ * without a switch only where the AP advertises the bits that a switch or a
++ * restart with that config gives: a switch fits them to the width, a restart
++ * takes the parsed bits. The stored value can differ from the advertised
++ * bits, so it is no reference. An interface without VHT advertises none of
++ * them, and a later switch that turns VHT on applies the stored value. */
++static uc_value_t *
++uc_hostapd_iface_vht_capab_160_accept(uc_vm_t *vm, size_t nargs)
++{
++	struct hostapd_iface *iface = uc_fn_thisval("hostapd.iface");
++	struct hostapd_config *conf;
++	u32 vht_capab, vht_capab_160;
++	uint64_t capab;
++	bool same;
++
++	if (!iface)
++		return NULL;
++
++	capab = ucv_int64_get(uc_fn_arg(0));
++	if (errno)
++		return NULL;
++
++	conf = iface->conf;
++	vht_capab = conf->vht_capab;
++	vht_capab_160 = conf->vht_capab_160;
++	conf->vht_capab_160 = capab & VHT_CAP_160MHZ;
++	if (!conf->ieee80211ac)
++		return ucv_boolean_new(true);
++
++	hostapd_set_vht_capab_160(conf, hostapd_get_oper_chwidth(conf));
++	same = !((conf->vht_capab ^ vht_capab) & VHT_CAP_160MHZ) ||
++	       !((conf->vht_capab_160 ^ vht_capab) & VHT_CAP_160MHZ);
++	conf->vht_capab = vht_capab;
++	if (!same)
++		conf->vht_capab_160 = vht_capab_160;
++
++	return ucv_boolean_new(same);
++}
++
 +static uc_value_t *
 +uc_hostapd_iface_dfs_chain_move_cancel(uc_vm_t *vm, size_t nargs)
 +{
@@ -238,12 +309,13 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static int
  hostapd_ucode_bss_set_iface(struct hostapd_data *hapd, const char *ifname)
  {
-@@ -1793,6 +1845,8 @@ int hostapd_ucode_init(struct hapd_inter
+@@ -1797,6 +1895,9 @@ int hostapd_ucode_init(struct hapd_inter
  		{ "freq_running", uc_hostapd_iface_freq_running },
  		{ "freq_switching", uc_hostapd_iface_freq_switching },
  		{ "cac", uc_hostapd_iface_cac },
 +		{ "dfs_chain_move", uc_hostapd_iface_dfs_chain_move },
 +		{ "dfs_chain_move_cancel", uc_hostapd_iface_dfs_chain_move_cancel },
++		{ "vht_capab_160_accept", uc_hostapd_iface_vht_capab_160_accept },
  	};
  
  	interfaces = ifaces;
@@ -257,7 +329,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		return 1;
  	} else if (dfs_use_radar_background(iface)) {
  		hostapd_dfs_update_background_chain(iface);
-@@ -1580,12 +1581,40 @@ void hostapd_dfs_csa_finished(struct hos
+@@ -1584,12 +1585,40 @@ void hostapd_dfs_csa_finished(struct hos
  }
  
  
@@ -298,7 +370,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	iface->radar_background.owner = NULL;
  }
  
-@@ -1893,6 +1922,7 @@ int hostapd_dfs_complete_cac(struct host
+@@ -1897,6 +1926,7 @@ int hostapd_dfs_complete_cac(struct host
  				iface->radar_background.cac_started = 0;
  				if (iface->radar_background.channel == -1) {
  					iface->radar_background.temp_ch = 0;
@@ -306,7 +378,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  					hostapd_dfs_update_background_chain(iface);
  					return 0;
  				}
-@@ -1900,6 +1930,7 @@ int hostapd_dfs_complete_cac(struct host
+@@ -1904,6 +1934,7 @@ int hostapd_dfs_complete_cac(struct host
  					return 0;
  
  				iface->radar_background.temp_ch = 0;
@@ -314,7 +386,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  				return hostapd_dfs_start_channel_switch_background(iface);
  			}
  
-@@ -1934,6 +1965,8 @@ int hostapd_dfs_complete_cac(struct host
+@@ -1938,6 +1969,8 @@ int hostapd_dfs_complete_cac(struct host
  		 * leaves no chain on either side */
  		if (iface->radar_background.channel == -1 ||
  		    dfs_background_chandef_contains(iface, freq)) {
@@ -323,7 +395,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			iface->radar_background.cac_started = 0;
  			/* a running switch arms the chain at its end */
  			if (hostapd_csa_in_progress(iface))
-@@ -2150,6 +2183,7 @@ hostapd_dfs_background_start_channel_swi
+@@ -2154,6 +2187,7 @@ hostapd_dfs_background_start_channel_swi
  		 * main chain.
  		 */
  		iface->radar_background.temp_ch = 1;
@@ -331,7 +403,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		return -1;
  	}
  
-@@ -2613,6 +2647,10 @@ int hostapd_dfs_radar_detected(struct ho
+@@ -2617,6 +2651,10 @@ int hostapd_dfs_radar_detected(struct ho
  			   cf1, cf2, HOSTAPD_CHAN_DFS_UNAVAILABLE))
  		return 0;
  
@@ -361,15 +433,15 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #include "base64.h"
  #include "robust_av.h"
  #include "scs.h"
-@@ -2195,6 +2196,7 @@ hostapd_switch_chan(struct ubus_context
- 	struct hostapd_channel_info info;
+@@ -2226,6 +2227,7 @@ hostapd_switch_chan(struct ubus_context
+ 	int conf_bandwidth;
  	u8 seg0 = 0, seg1 = 0;
  	int ret = UBUS_STATUS_OK;
 +	bool sent = false;
  	int i;
  
  	blobmsg_parse(csa_policy, __CSA_MAX, tb, blob_data(msg), blob_len(msg));
-@@ -2282,8 +2284,13 @@ hostapd_switch_chan(struct ubus_context
+@@ -2342,8 +2344,13 @@ hostapd_switch_chan(struct ubus_context
  
  		if (hostapd_switch_channel(bss, &css) != 0)
  			ret = UBUS_STATUS_NOT_SUPPORTED;

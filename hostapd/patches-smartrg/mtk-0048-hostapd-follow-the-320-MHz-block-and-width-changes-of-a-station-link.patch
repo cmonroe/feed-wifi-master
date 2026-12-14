@@ -1,0 +1,354 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Fri, 07 Aug 2026 15:28:10 -0700
+Subject: [PATCH] hostapd: follow the 320 MHz block and width changes of a station link
+
+A repeater AP follows the 320 MHz block of its station link, and it
+applies a change of only the segment center or the width while it
+runs. The width of the AP is the narrower of its configured width
+and the link width, by the upstream rule. That rule does not hold
+for a 20 MHz configuration: upstream passes one width for 20 and
+40 MHz and keeps the secondary channel offset of the link, so a
+40 MHz link gives a 40 MHz AP. The width alone does not tell the
+two 320 MHz channelizations of 6 GHz apart, so
+wpa_supplicant reports the block of the link beside its width, on
+channel switch events and in the status. hostapd computes segment 0
+and the center frequency of a 320 MHz AP in the block of the link.
+A missing or invalid block falls back to the first one.
+
+A start that sets the width also sets the 160 MHz VHT capabilities
+of the configuration at 160 and 80+80 MHz and clears them at a
+narrower width, as the end of a channel switch does, because no
+switch event follows such a start. A start without channel info
+keeps a parked interface parked, because the interface would
+otherwise start on stale channel data.
+
+wpa_supplicant leaves a channel field out of an AP/STA update where
+the status has no value for it. The ucode ubus binding sends a null
+value as an untyped field, and hostapd then refuses the whole
+update. A station that is not an MLD sends no COMPLETED update
+without a frequency, because each update cancels a pending retry of
+the follow channel switch. An MLD radio without a matching link
+sends its update without a frequency on purpose, so that hostapd
+learns that the radio has no link. The channel switch event keeps no
+second reference to its argument object, which the call releases.
+
+Based-on-work-by: Michael-CY Lee <michael-cy.lee@mediatek.com>
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ openwrt/files/hostapd.uc        |    8 ++++
+ openwrt/files/wpa_supplicant.uc |   30 ++++++++++++-----
+ src/ap/ucode.c                  |   73 +++++++++++++++++++++++++++++++++-------
+ src/utils/ucode.c               |   10 +++++
+ wpa_supplicant/ucode.c          |   22 ++++++++++++
+ 5 files changed, 121 insertions(+), 22 deletions(-)
+
+--- a/src/ap/ucode.c
++++ b/src/ap/ucode.c
+@@ -808,6 +808,9 @@ uc_hostapd_iface_stop(uc_vm_t *vm, size_
+ 	if (!iface)
+ 		return NULL;
+ 
++	wpa_printf(MSG_INFO, "%s: stop iface for %s in state %s\n",
++			__func__, iface->phy, hostapd_state_text(iface->state));
++
+ 	/* the stop of an enabled interface does not reach
+ 	 * hostapd_disable_iface() */
+ 	hostapd_ubus_csa_fallback_cancel(iface);
+@@ -855,6 +858,18 @@ uc_hostapd_iface_start(uc_vm_t *vm, size
+ 		return NULL;
+ 
+ 	conf = iface->conf;
++
++	wpa_printf(MSG_INFO, "%s: start iface for %s in state %s\n",
++			__func__, iface->phy, hostapd_state_text(iface->state));
++
++	/*
++	 * Without channel info a parked iface would start on stale channel
++	 * data, so it must keep start_disabled.
++	 */
++	if (!info && iface->state != HAPD_IFACE_ENABLED &&
++	    iface->state != HAPD_IFACE_DFS)
++		return ucv_boolean_new(false);
++
+ 	for (i = 0; i < iface->num_bss; i++)
+ 		iface->bss[i]->conf->start_disabled = 0;
+ 	iface->conf->channel_defer = 0;
+@@ -875,26 +890,43 @@ uc_hostapd_iface_start(uc_vm_t *vm, size
+ 		}								\
+ 	} while(0)
+ 
++#define OPER_CHANGED(field, name)						\
++	do {									\
++		intval = ucv_int64_get(ucv_object_get(info, name, NULL));	\
++		if (!errno && intval != hostapd_get_oper_##field(conf))	\
++			changed = true;						\
++	} while(0)
++
++/*
++ * The setters also derive the HE and VHT values from the channel, so
++ * they must run for an unchanged EHT value too.
++ */
++#define OPER_SET(field, name)							\
++	do {									\
++		intval = ucv_int64_get(ucv_object_get(info, name, NULL));	\
++		if (!errno)							\
++			hostapd_set_oper_##field(conf, intval);			\
++	} while(0)
++
+ 	UPDATE_VAL(op_class, "op_class");
+ 	UPDATE_VAL(hw_mode, "hw_mode");
+ 	UPDATE_VAL(channel, "channel");
+ 	UPDATE_VAL(secondary_channel, "sec_channel");
++	OPER_CHANGED(centr_freq_seg0_idx, "center_seg0_idx");
++	OPER_CHANGED(centr_freq_seg1_idx, "center_seg1_idx");
++	OPER_CHANGED(chwidth, "oper_chwidth");
++
+ 	if (!changed &&
+ 	    (iface->bss[0]->beacon_set_done ||
+ 	     iface->state == HAPD_IFACE_DFS))
+ 		return ucv_boolean_new(true);
+ 
+-	intval = ucv_int64_get(ucv_object_get(info, "center_seg0_idx", NULL));
+-	if (!errno)
+-		hostapd_set_oper_centr_freq_seg0_idx(conf, intval);
+-
+-	intval = ucv_int64_get(ucv_object_get(info, "center_seg1_idx", NULL));
+-	if (!errno)
+-		hostapd_set_oper_centr_freq_seg1_idx(conf, intval);
+-
+-	intval = ucv_int64_get(ucv_object_get(info, "oper_chwidth", NULL));
+-	if (!errno)
+-		hostapd_set_oper_chwidth(conf, intval);
++	OPER_SET(centr_freq_seg0_idx, "center_seg0_idx");
++	OPER_SET(centr_freq_seg1_idx, "center_seg1_idx");
++	OPER_SET(chwidth, "oper_chwidth");
++	/* no channel switch event applies the 160 MHz capabilities here */
++	if (conf->ieee80211ac)
++		hostapd_set_vht_capab_160(conf, hostapd_get_oper_chwidth(conf));
+ 
+ 	intval = ucv_int64_get(ucv_object_get(info, "frequency", NULL));
+ 	if (!errno)
+@@ -924,6 +956,15 @@ out:
+ 		return ucv_boolean_new(true);
+ 	}
+ 
++	wpa_printf(MSG_INFO, "%s: updated channel=%d op_class=%d secondary channel=%d seg0=%d seg1=%d oper_chwidth=%d\n",
++			__func__,
++			conf->channel,
++			conf->op_class,
++			conf->secondary_channel,
++			hostapd_get_oper_centr_freq_seg0_idx(conf),
++			hostapd_get_oper_centr_freq_seg1_idx(conf),
++			hostapd_get_oper_chwidth(conf));
++
+ 	for (i = 0; i < iface->num_bss; i++) {
+ 		struct hostapd_data *hapd = iface->bss[i];
+ 
+@@ -970,6 +1011,8 @@ uc_hostapd_iface_switch_channel(uc_vm_t
+ 		return ucv_boolean_new(false);
+ 	}
+ 
++	wpa_printf(MSG_INFO, "%s: channel switch for %s\n", __func__, iface->phy);
++
+ 	conf = iface->conf;
+ 	if ((intval = ucv_int64_get(ucv_object_get(info, "csa_count", NULL))) && !errno)
+ 		csa.cs_count = intval;
+@@ -1011,6 +1054,14 @@ uc_hostapd_iface_switch_channel(uc_vm_t
+ 	if (csa.freq_params.bandwidth == 20 && !csa.freq_params.center_freq1)
+ 		csa.freq_params.center_freq1 = csa.freq_params.freq;
+ 
++	wpa_printf(MSG_INFO, "%s: CSA freq=%d bandwidth=%d sec_chan_offset=%d center_freq1=%d center_freq2=%d\n",
++			__func__,
++			csa.freq_params.freq,
++			csa.freq_params.bandwidth,
++			csa.freq_params.sec_channel_offset,
++			csa.freq_params.center_freq1,
++			csa.freq_params.center_freq2);
++
+ 	/* mac80211 completes the switch only if every BSS of the radio
+ 	 * takes part */
+ 	for (i = 0; i < iface->num_bss && !ret; i++) {
+--- a/src/utils/ucode.c
++++ b/src/utils/ucode.c
+@@ -105,6 +105,7 @@ uc_value_t *uc_wpa_freq_info(uc_vm_t *vm
+ 	uc_value_t *freq = uc_fn_arg(0);
+ 	uc_value_t *sec = uc_fn_arg(1);
+ 	int width = ucv_uint64_get(uc_fn_arg(2));
++	int bw320_offset = 1;
+ 	int freq_val, center_idx, center_ofs;
+ 	enum oper_chan_width chanwidth;
+ 	enum hostapd_hw_mode hw_mode;
+@@ -150,6 +151,13 @@ uc_value_t *uc_wpa_freq_info(uc_vm_t *vm
+ 		return NULL;
+ 	}
+ 
++	/* bw320_offset is 1 for 320 MHz-1, and 2 for 320 MHz-2 */
++	if (chanwidth == CONF_OPER_CHWIDTH_320MHZ) {
++		bw320_offset = ucv_uint64_get(uc_fn_arg(3));
++		if (errno || (bw320_offset != 1 && bw320_offset != 2))
++			bw320_offset = 1;
++	}
++
+ 	hw_mode = ieee80211_freq_to_channel_ext(freq_val, sec_channel,
+ 						chanwidth, &op_class, &channel);
+ 	switch (hw_mode) {
+@@ -190,7 +198,7 @@ uc_value_t *uc_wpa_freq_info(uc_vm_t *vm
+ 	}
+ 
+ 	if (freq_val >= 5900)
+-		center_ofs = 0;
++		center_ofs = 32 * (1 - bw320_offset);
+ 	else if (freq_val >= 5745)
+ 		center_ofs = 20;
+ 	else
+--- a/wpa_supplicant/ucode.c
++++ b/wpa_supplicant/ucode.c
+@@ -141,6 +141,19 @@ static int wpas_ucode_ch_width(enum chan
+ 	return channel_width_to_int(width);
+ }
+ 
++static int wpas_ucode_bw320_offset(enum chan_width width, int center_freq1)
++{
++	if (width != CHAN_WIDTH_320)
++		return 1;
++
++	/* center channels 63, 127, 191: the second 320 MHz channelization */
++	if (center_freq1 == 6265 || center_freq1 == 6585 ||
++	    center_freq1 == 6905)
++		return 2;
++
++	return 1;
++}
++
+ void wpas_ucode_event(struct wpa_supplicant *wpa_s, int event, union wpa_event_data *data)
+ {
+ 	uc_value_t *val;
+@@ -161,8 +174,9 @@ void wpas_ucode_event(struct wpa_supplic
+ 	uc_value_push(ucv_string_new(wpa_s->ifname));
+ 	uc_value_push(ucv_get(val));
+ 	uc_value_push(ucv_string_new(event_to_string(event)));
++	/* the stack takes the only reference of the new object */
+ 	val = ucv_object_new(vm);
+-	uc_value_push(ucv_get(val));
++	uc_value_push(val);
+ 
+ 	ucv_object_add(val, "csa_count", ucv_int64_new(data->ch_switch.count));
+ 	ucv_object_add(val, "frequency", ucv_int64_new(data->ch_switch.freq));
+@@ -171,6 +185,9 @@ void wpas_ucode_event(struct wpa_supplic
+ 	ucv_object_add(val, "center_freq2", ucv_int64_new(data->ch_switch.cf2));
+ 	ucv_object_add(val, "ch_width",
+ 		       ucv_int64_new(wpas_ucode_ch_width(data->ch_switch.ch_width)));
++	ucv_object_add(val, "bw320_offset",
++		       ucv_int64_new(wpas_ucode_bw320_offset(data->ch_switch.ch_width,
++							     data->ch_switch.cf1)));
+ 	if (event == EVENT_LINK_CH_SWITCH_STARTED)
+ 		ucv_object_add(val, "link_id", ucv_int64_new(data->ch_switch.link_id));
+ 
+@@ -673,6 +690,9 @@ uc_wpas_iface_status_chandef(uc_value_t
+ 
+ 	ucv_object_add(ret, "ch_width",
+ 		       ucv_int64_new(wpas_ucode_ch_width(ci.chanwidth)));
++	ucv_object_add(ret, "bw320_offset",
++		       ucv_int64_new(wpas_ucode_bw320_offset(ci.chanwidth,
++							     ci.center_frq1)));
+ 	if (ci.chanwidth == CHAN_WIDTH_20_NOHT ||
+ 	    ci.chanwidth == CHAN_WIDTH_20 ||
+ 	    ci.chanwidth == CHAN_WIDTH_40)
+--- a/openwrt/files/hostapd.uc
++++ b/openwrt/files/hostapd.uc
+@@ -207,7 +207,7 @@ function iface_freq_info(iface, config,
+ 	if (freq > 5925 && width > 0 && sec_offset == 0)
+ 		sec_offset = null;
+ 
+-	return hostapd.freq_info(freq, sec_offset, width);
++	return hostapd.freq_info(freq, sec_offset, width, params.bw320_offset);
+ }
+ 
+ function iface_add(phy, config, phy_status, start_disabled)
+@@ -3155,6 +3155,7 @@ let main_obj = {
+ 			frequency: 0,
+ 			sec_chan_offset: 0,
+ 			ch_width: 0,
++			bw320_offset: 1,
+ 			csa: true,
+ 			csa_count: 0,
+ 			no_link: true,
+@@ -3164,6 +3165,9 @@ let main_obj = {
+ 			if (req.args.up == null || !phy)
+ 				return libubus.STATUS_INVALID_ARGUMENT;
+ 
++			if (req.args.up)
++				hostapd.printf(`apsta_state update phy=${req.args.phy} frequency=${req.args.frequency} sec_chan_offset=${req.args.sec_chan_offset} ch_width=${req.args.ch_width} bw320_offset=${req.args.bw320_offset} csa=${req.args.csa}`);
++
+ 			let config = hostapd.data.config[phy];
+ 			if (!config || !config.bss || !config.bss[0] || !config.bss[0].ifname)
+ 				return 0;
+@@ -3238,6 +3242,8 @@ let main_obj = {
+ 				if (!freq_info)
+ 					return fail();
+ 
++				hostapd.printf(`apsta_state phy=${phy} freq_info=${freq_info}`);
++
+ 				if (req.args.csa) {
+ 					freq_info.csa_count = req.args.csa_count ?? 10;
+ 					if (!iface.switch_channel(freq_info))
+--- a/openwrt/files/wpa_supplicant.uc
++++ b/openwrt/files/wpa_supplicant.uc
+@@ -625,6 +625,20 @@ function config_clear()
+ 		set_config(name, phy.name, phy.radio, phy.num_global_macaddr, phy.macaddr_base, []);
+ }
+ 
++const channel_fields = [ "frequency", "sec_chan_offset", "ch_width", "bw320_offset" ];
++
++// hostapd refuses a null argument, and a field of an earlier link must not
++// stay beside the frequency of a later link
++function iface_status_fill_channel(msg, status)
++{
++	for (let key in channel_fields) {
++		if (status[key] == null)
++			delete msg[key];
++		else
++			msg[key] = status[key];
++	}
++}
++
+ function iface_status_fill_radio_link(mld, radio, msg, link)
+ {
+ 	let config = mld.phy_config[radio];
+@@ -638,9 +652,7 @@ function iface_status_fill_radio_link(ml
+ 	if (!link || index(freq_list, link.frequency) < 0)
+ 		return;
+ 
+-	msg.frequency = link.frequency;
+-	msg.sec_chan_offset = link.sec_chan_offset;
+-	msg.ch_width = link.ch_width;
++	iface_status_fill_channel(msg, link);
+ }
+ 
+ function iface_status_fill_radio(mld, radio, msg, status)
+@@ -1165,11 +1177,12 @@ function iface_hostapd_notify(ifname, if
+ 		break;
+ 	case "COMPLETED":
+ 		msg.up = true;
+-		if (!mld) {
+-			msg.frequency = status.frequency;
+-			msg.sec_chan_offset = status.sec_chan_offset;
+-			msg.ch_width = status.ch_width;
+-		}
++		if (mld)
++			break;
++		// an update without a channel cancels a pending CSA retry in hostapd
++		if (!status.frequency)
++			return;
++		iface_status_fill_channel(msg, status);
+ 		break;
+ 	default:
+ 		return;
+@@ -1224,6 +1237,7 @@ function iface_channel_switch(ifname, if
+ 		frequency: info.frequency,
+ 		sec_chan_offset: info.sec_chan_offset,
+ 		ch_width: info.ch_width,
++		bw320_offset: info.bw320_offset,
+ 	};
+ 
+ 	let mld = wpas.data.mld[ifname];

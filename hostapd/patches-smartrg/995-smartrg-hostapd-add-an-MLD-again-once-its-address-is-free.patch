@@ -22,7 +22,7 @@ taken would log at each answer.
 ---
 --- a/openwrt/files/hostapd.uc
 +++ b/openwrt/files/hostapd.uc
-@@ -368,12 +368,30 @@ function iface_macaddr_options(config)
+@@ -379,12 +379,30 @@ function iface_macaddr_options(config)
  	};
  }
  
@@ -54,7 +54,7 @@ taken would log at each answer.
  }
  
  function iface_macaddr_sync(phydev, config)
-@@ -384,7 +402,8 @@ function iface_macaddr_sync(phydev, conf
+@@ -395,7 +413,8 @@ function iface_macaddr_sync(phydev, conf
  		list[bss_macaddr_name(phydev.name, bss)] = bss_macaddr_entry(phydev, config, bss);
  
  	macaddr_sync_defer(ubus, "hostapd", phydev.name, list,
@@ -64,7 +64,7 @@ taken would log at each answer.
  }
  
  function iface_supplicant_start(phydev)
-@@ -2566,7 +2585,7 @@ function mld_radio_mask(radios)
+@@ -2645,7 +2664,7 @@ function mld_radio_mask(radios)
  	return radio_mask;
  }
  
@@ -73,7 +73,7 @@ taken would log at each answer.
  {
  	let ret = phydev.macaddr_get(ubus, "hostapd", name, {
  		group: "mld",
-@@ -2579,18 +2598,20 @@ function mld_macaddr_get(phydev, name, c
+@@ -2658,18 +2677,20 @@ function mld_macaddr_get(phydev, name, c
  		return ret.macaddr;
  
  	let addr = ret.transport ? (config.macaddr ?? prev) : null;
@@ -97,7 +97,7 @@ taken would log at each answer.
  	wdev_remove(name);
  	let phydev = phy_list[config.phy];
  	if (!phydev) {
-@@ -2601,7 +2622,7 @@ function mld_add_bss(name, data, phy_lis
+@@ -2680,7 +2701,7 @@ function mld_add_bss(name, data, phy_lis
  		phy_list[config.phy] = phydev;
  	}
  
@@ -106,7 +106,7 @@ taken would log at each answer.
  	if (!data.macaddr)
  		return;
  
-@@ -2676,6 +2697,40 @@ function mld_reload_interface(name, now)
+@@ -2755,6 +2776,40 @@ function mld_reload_interface(name, now)
  				  mld_reload_apply);
  }
  
@@ -147,7 +147,7 @@ taken would log at each answer.
  function mld_prev_set(new_mld, prev_mld)
  {
  	let news = {};
-@@ -2815,8 +2870,12 @@ function mld_set_config(config, recreate
+@@ -2894,8 +2949,12 @@ function mld_set_config(config, recreate
  		if (!data.ifname)
  			mld_add_bss(name, data, phy_list, prev_mld[data.prev_name ?? name]);
  

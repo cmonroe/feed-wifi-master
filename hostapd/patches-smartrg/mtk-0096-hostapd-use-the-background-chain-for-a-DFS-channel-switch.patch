@@ -25,7 +25,9 @@ of the chain after a failed chain start other than -EBUSY, and the
 end of the switch arms the chain again. A failed chain start fails
 the command only when the AP waits on a temporary channel. During a
 CAC on the operating channel, the command restarts the interface on
-the requested channel, also on an ACS radio. If no BSS accepts the
+the requested channel, also on an ACS radio. That restart sets the
+160 MHz VHT capabilities of the configuration for the requested
+width, because no switch event applies them. If no BSS accepts the
 CSA, no chain CAC starts, as in
 mtk-openwrt-feeds 6e4012670571 ("[openwrt-24][MAC80211][WiFi7]
 [kernel 6.6][Prepare for Filogic 880/860/850 20250905 MP4.2
@@ -39,9 +41,9 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  src/ap/ctrl_iface_ap.c |   8 ++
  src/ap/dfs.c           | 330 ++++++++++++++++++++++++++++++++++++++++++++++++---
  src/ap/dfs.h           |  16 +++-
- src/ap/hostapd.c       |   2 ++
+ src/ap/hostapd.c       |   6 ++++++
  src/ap/hostapd.h       |   3 +++
- 6 files changed, 429 insertions(+), 59 deletions(-)
+ 6 files changed, 433 insertions(+), 59 deletions(-)
 
 --- a/hostapd/ctrl_iface.c
 +++ b/hostapd/ctrl_iface.c
@@ -327,7 +329,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			if (chan2 && abs(chan2->chan - chan->chan) > 12) {
  				/* two channels are not adjacent */
  				sec_chan_idx_80p80 = chan2->chan;
-@@ -1628,6 +1628,9 @@ int hostapd_dfs_pre_cac_expired(struct h
+@@ -1629,6 +1629,9 @@ int hostapd_dfs_pre_cac_expired(struct h
  		return 0;
  	}
  
@@ -337,7 +339,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	return 0;
  }
  
-@@ -2491,14 +2494,15 @@ int hostapd_handle_dfs_offload(struct ho
+@@ -2492,14 +2495,15 @@ int hostapd_handle_dfs_offload(struct ho
  }
  
  
@@ -357,7 +359,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	if (!iface->conf->ieee80211h || !mode ||
  	    mode->mode != HOSTAPD_MODE_IEEE80211A)
-@@ -2531,18 +2535,300 @@ int hostapd_is_dfs_overlap(struct hostap
+@@ -2532,18 +2536,300 @@ int hostapd_is_dfs_overlap(struct hostap
  		if (!(chan->flag & HOSTAPD_CHAN_RADAR))
  			continue;
  
@@ -707,10 +709,14 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #endif /* DFS_H */
 --- a/src/ap/hostapd.c
 +++ b/src/ap/hostapd.c
-@@ -7681,6 +7681,8 @@ int hostapd_force_channel_switch(struct
+@@ -7681,6 +7681,12 @@ int hostapd_force_channel_switch(struct
  		return ret;
  	}
  
++	/* no channel switch event applies the 160 MHz capabilities here */
++	if (iface->conf->ieee80211ac)
++		hostapd_set_vht_capab_160(iface->conf,
++					  hostapd_get_oper_chwidth(iface->conf));
 +	/* an ACS radio must not select another channel on the restart */
 +	iface->is_ch_switch_dfs = true;
  	ret = hostapd_enable_iface(iface);

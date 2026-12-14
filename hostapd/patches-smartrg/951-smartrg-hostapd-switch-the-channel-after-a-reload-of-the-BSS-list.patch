@@ -3,13 +3,14 @@ Date: Fri, 04 Dec 2026 12:18:27 -0800
 Subject: [PATCH] hostapd: switch the channel after a reload of the BSS list
 
 A config update that changes the channel and the BSS list of a radio
-restarts the radio. A BSS reload can stop and start a BSS, and that
-ends the part of the BSS in a running channel switch. The restart
-drops every station of the radio, although a channel switch alone
-keeps them.
+restarts the radio. hostapd refuses the reload of a BSS during the
+channel switch of that BSS and restarts the radio, because the stop
+of the BSS would end its part in the switch. The restart drops every
+station of the radio, although a channel switch alone keeps them.
 
 Reload the BSS list first and start the channel switch after it. No
-BSS then stops during the switch. Each new BSS is up before the
+BSS reload then meets a running switch, so the radio does not
+restart. Each new BSS is up before the
 switch starts, because mac80211 brings up no interface while a switch
 runs. A radio whose AP follows a station keeps the channel of the
 station, as for a change of the channel alone. A change to an
@@ -25,7 +26,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
 --- a/openwrt/files/hostapd.uc
 +++ b/openwrt/files/hostapd.uc
-@@ -1131,6 +1131,18 @@ function iface_channel_is_dfs(radio)
+@@ -1191,6 +1191,18 @@ function iface_channel_is_dfs(radio)
  	                (freq >= 5490 && freq <= 5730));
  }
  
@@ -44,7 +45,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  function iface_csa_check(name)
  {
  	if (hostapd.data.csa_timer)
-@@ -1394,6 +1406,7 @@ function iface_reload_config(name, phyde
+@@ -1460,6 +1472,7 @@ function iface_reload_config(name, phyde
  
  	let prev_macaddr_bss = bss_list_prev_macaddr(config.bss, old_config.bss);
  	let bss_same = is_equal(old_config.bss, prev_macaddr_bss);
@@ -52,27 +53,27 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	switch (radio_reload_class(old_config.radio, config.radio)) {
  	case "restart":
-@@ -1405,9 +1418,17 @@ function iface_reload_config(name, phyde
- 	case "channel":
- 		if (iface_runs_channel(name, config))
- 			break;
+@@ -1478,9 +1491,18 @@ function iface_reload_config(name, phyde
+ 		}
+ 		if (iface_follows_station(name, config.radio) && !vht_capab_160_same)
+ 			return false;
 +		// A BSS reload before a restart has no use. An AP that follows a
 +		// station does not switch by itself.
 +		if (!bss_same && iface_channel_restarts(name, config.radio) &&
-+		    !(config.radio.channel_follow && hostapd.data.apsta_freq[name]))
++		    !iface_follows_station(name, config.radio))
 +			return false;
  		// A BSS reload stops and starts the BSS, which ends its part of the
--		// channel switch in mac80211 while hostapd still holds it in a CSA.
+ 		// channel switch in mac80211 while hostapd still holds it in a CSA.
 -		if (!bss_same || !iface_channel_switch(name, config))
-+		// channel switch in mac80211 while hostapd still holds it in a CSA,
-+		// and mac80211 brings up no new BSS during a switch. So the switch
-+		// waits for the end of a BSS reload.
++		// So hostapd refuses the reload of a BSS during its switch and
++		// restarts the radio, and mac80211 brings up no new BSS during a
++		// switch. The BSS reload therefore runs before the switch.
 +		channel_switch = !bss_same;
 +		if (bss_same && !iface_channel_switch(name, config))
  			return false;
  		break;
  	}
-@@ -1715,6 +1736,9 @@ function iface_reload_config(name, phyde
+@@ -1788,6 +1810,9 @@ function iface_reload_config(name, phyde
  
  	iface_macaddr_sync(phydev, config);
  

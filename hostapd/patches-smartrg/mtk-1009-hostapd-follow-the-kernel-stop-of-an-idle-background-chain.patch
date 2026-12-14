@@ -39,7 +39,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  
  bool dfs_use_radar_background(struct hostapd_iface *iface)
-@@ -1451,6 +1453,13 @@ static void hostapd_dfs_update_backgroun
+@@ -1455,6 +1457,13 @@ static void hostapd_dfs_update_backgroun
  		hostapd_get_oper_chwidth(iface->conf);
  	int chwidth = oper_chwidth;
  
@@ -53,7 +53,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	ap_width = dfs_ap_segments_get(iface, ap);
  	while (ap_width) {
  		channel = dfs_chain_channel_get(iface, ap, ap_width, &sec,
-@@ -1505,14 +1514,64 @@ static void hostapd_dfs_update_backgroun
+@@ -1509,14 +1518,64 @@ static void hostapd_dfs_update_backgroun
  }
  
  
@@ -119,7 +119,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		return;
  
  	iface->radar_background.update_after_csa = 0;
-@@ -1876,6 +1935,9 @@ int hostapd_dfs_complete_cac(struct host
+@@ -1880,6 +1939,9 @@ int hostapd_dfs_complete_cac(struct host
  		if (iface->radar_background.channel == -1 ||
  		    dfs_background_chandef_contains(iface, freq)) {
  			iface->radar_background.cac_started = 0;
@@ -129,7 +129,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			hostapd_dfs_update_background_chain(iface);
  		} else {
  			wpa_printf(MSG_DEBUG,
-@@ -2723,7 +2785,7 @@ int hostapd_dfs_start_cac(struct hostapd
+@@ -2727,7 +2789,7 @@ int hostapd_dfs_start_cac(struct hostapd
  {
  	struct hostapd_iface *iface = hapd->iface;
  	int csa_cac_ms = 0;
@@ -138,7 +138,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	if (!hostapd_is_freq_in_current_hw_info(iface, freq)) {
  		wpa_msg(iface->bss[0]->msg_ctx, MSG_INFO, DFS_EVENT_CAC_START
-@@ -2734,6 +2796,10 @@ int hostapd_dfs_start_cac(struct hostapd
+@@ -2738,6 +2800,10 @@ int hostapd_dfs_start_cac(struct hostapd
  
  	dfs_chain_half_adopt(iface, freq, chan_width, cf1);
  	chain = hostapd_dfs_is_background_event(iface, background);
@@ -149,7 +149,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (chain) {
  		dfs_chain_adopt(iface, freq, chan_offset, chan_width, cf1, cf2);
  		iface->radar_background.cac_started = 1;
-@@ -2746,6 +2812,9 @@ int hostapd_dfs_start_cac(struct hostapd
+@@ -2750,6 +2816,9 @@ int hostapd_dfs_start_cac(struct hostapd
  		csa_cac_ms = dfs_freq_params_cac_ms(
  			iface, &iface->bss[0]->cs_freq_params);
  		hostapd_dfs_csa_cac_sta_remove(iface);

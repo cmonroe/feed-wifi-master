@@ -14,19 +14,21 @@ ACS is the recovery there. Setup clears the flag at once, so a stale
 flag cannot stop ACS on a later restart. mtk-openwrt-feeds
 d575b5bbfd51 ("[MAC80211][WiFi6][hostapd][Backport hostapd ACS
 patches and some ACS fixes]") clears the ACS setting instead. That
-stops ACS for good, because a reload keeps the runtime value. A radar
+stops ACS for good, because a reload keeps the runtime value. A DFS
 restart also recomputes the operating class for a narrower width,
-and restores the HT40 capability that a 20 MHz switch can clear.
+restores the HT40 capability that a 20 MHz switch can clear, and
+sets the 160 MHz VHT capabilities of the configuration for the
+target width, because no switch event applies them to a restart.
 
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- src/ap/dfs.c     |   79 +++++++++++++++++++++++++++++++++++++------------------
+ src/ap/dfs.c     |   82 ++++++++++++++++++++++++++++++++++++++-----------------
  src/ap/hostapd.c |   10 +++++-
- 2 files changed, 62 insertions(+), 27 deletions(-)
+ 2 files changed, 65 insertions(+), 27 deletions(-)
 
 --- a/src/ap/dfs.c
 +++ b/src/ap/dfs.c
-@@ -1158,6 +1158,51 @@ static bool dfs_csa_cac_switch_partial(s
+@@ -1159,6 +1159,54 @@ static bool dfs_csa_cac_switch_partial(s
  }
  
  
@@ -45,8 +47,9 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 + * Install a concrete restart target ahead of a disable/enable cycle:
 + * recompute op_class for the (possibly downgraded) width so setup does
 + * not force the old width back, restore the HT40 capability a prior
-+ * 20 MHz ch_switch event may have cleared, and mark the restart so
-+ * setup_interface2() does not re-run ACS.
++ * 20 MHz ch_switch event may have cleared, set the 160 MHz VHT
++ * capabilities for the width, as no ch_switch event follows, and mark
++ * the restart so setup_interface2() does not re-run ACS.
 + */
 +static void dfs_apply_chandef(struct hostapd_iface *iface, int freq,
 +			      int channel, int secondary_channel,
@@ -59,6 +62,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	iface->conf->channel = channel;
 +	iface->conf->secondary_channel = secondary_channel;
 +	hostapd_set_oper_chwidth(iface->conf, oper_chwidth);
++	if (iface->conf->ieee80211ac)
++		hostapd_set_vht_capab_160(iface->conf, oper_chwidth);
 +	hostapd_set_oper_centr_freq_seg0_idx(iface->conf, seg0_idx);
 +	hostapd_set_oper_centr_freq_seg1_idx(iface->conf, seg1_idx);
 +
@@ -78,7 +83,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static int hostapd_dfs_request_channel_switch(struct hostapd_iface *iface,
  					      int channel, int freq,
  					      int secondary_channel,
-@@ -1244,23 +1289,10 @@ static int hostapd_dfs_request_channel_s
+@@ -1245,23 +1293,10 @@ static int hostapd_dfs_request_channel_s
  			wpa_printf(MSG_WARNING,
  				   "DFS failed to schedule CSA (%d) - trying fallback",
  				   err);
@@ -106,7 +111,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		hostapd_disable_iface(iface);
  		hostapd_enable_iface(iface);
  
-@@ -1851,14 +1883,11 @@ static int hostapd_dfs_start_channel_swi
+@@ -1852,14 +1887,11 @@ static int hostapd_dfs_start_channel_swi
  		}
  
  		if (channel_type == DFS_ANY_CHANNEL) {
@@ -154,7 +159,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  		ret = configured_fixed_chan_to_freq(iface);
  		if (ret < 0)
-@@ -7764,6 +7769,7 @@ hostapd_switch_channel_fallback(struct h
+@@ -7765,6 +7770,7 @@ hostapd_switch_channel_fallback(struct h
  	 * argument may actually point to one of these.
  	 * These params will be cleared during interface disable below.
  	 */

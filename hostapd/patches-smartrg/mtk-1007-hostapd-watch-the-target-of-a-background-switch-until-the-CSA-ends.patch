@@ -38,7 +38,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #include "common/ieee802_11_defs.h"
  #include "common/hw_features_common.h"
  #include "common/wpa_ctrl.h"
-@@ -1506,6 +1507,11 @@ static void hostapd_dfs_update_backgroun
+@@ -1510,6 +1511,11 @@ static void hostapd_dfs_update_backgroun
  
  void hostapd_dfs_csa_finished(struct hostapd_iface *iface)
  {
@@ -50,7 +50,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (!iface->radar_background.update_after_csa)
  		return;
  
-@@ -1517,6 +1523,7 @@ void hostapd_dfs_csa_finished(struct hos
+@@ -1521,6 +1527,7 @@ void hostapd_dfs_csa_finished(struct hos
  
  void hostapd_dfs_chain_drop(struct hostapd_iface *iface)
  {
@@ -58,7 +58,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	iface->radar_background.channel = -1;
  	iface->radar_background.cac_started = 0;
  	iface->radar_background.temp_ch = 0;
-@@ -1719,15 +1726,64 @@ hostapd_dfs_start_channel_switch_backgro
+@@ -1723,15 +1730,64 @@ hostapd_dfs_start_channel_switch_backgro
  		hostapd_set_oper_centr_freq_seg1_idx(iface->conf, seg1);
  	}
  
@@ -125,7 +125,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int hostapd_dfs_complete_cac(struct hostapd_iface *iface, int success, int freq,
  			     int ht_enabled, int chan_offset, int chan_width,
  			     int cf1, int cf2, bool background)
-@@ -2497,6 +2553,12 @@ int hostapd_dfs_radar_detected(struct ho
+@@ -2501,6 +2557,12 @@ int hostapd_dfs_radar_detected(struct ho
  		return hostapd_dfs_csa_cac_radar(iface);
  	}
  

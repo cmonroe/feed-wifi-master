@@ -62,7 +62,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  void hostapd_mbssid_bss_left(struct hostapd_iface *iface);
 --- a/src/ap/drv_callbacks.c
 +++ b/src/ap/drv_callbacks.c
-@@ -2162,6 +2162,11 @@ static int hostapd_mgmt_rx(struct hostap
+@@ -2155,6 +2155,11 @@ static int hostapd_mgmt_rx(struct hostap
  			    (iface->bss[i]->drv_priv != rx_mgmt->drv_priv))
  				continue;
  
@@ -87,7 +87,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
 --- a/src/ap/ubus.c
 +++ b/src/ap/ubus.c
-@@ -3913,7 +3913,7 @@ static int hostapd_ubus_request_status(s
+@@ -3973,7 +3973,7 @@ static int hostapd_ubus_request_status(s
  		blobmsg_add_macaddr(&b, "target", req->mgmt_frame->da);
  	if (req->ssi_signal)
  		blobmsg_add_u32(&b, "signal", req->ssi_signal);

@@ -36,7 +36,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/hostapd/config_file.c
 +++ b/hostapd/config_file.c
-@@ -5569,6 +5569,18 @@ static int hostapd_config_fill(struct ho
+@@ -5570,6 +5570,18 @@ static int hostapd_config_fill(struct ho
  			return 1;
  		}
  		conf->edcca_compensation = (s8) val;
@@ -108,7 +108,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		reply_len = 16;
 --- a/src/ap/ap_config.h
 +++ b/src/ap/ap_config.h
-@@ -1435,6 +1435,19 @@ struct hostapd_config {
+@@ -1440,6 +1440,19 @@ struct hostapd_config {
  	u8 edcca_enable;
  	s8 edcca_compensation;
  	int *edcca_threshold;
@@ -130,7 +130,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  enum edcca_mode {
 --- a/src/ap/dfs.c
 +++ b/src/ap/dfs.c
-@@ -1979,6 +1979,77 @@ static int dfs_follow_radar_detected(str
+@@ -1980,6 +1980,77 @@ static int dfs_follow_radar_detected(str
  }
  
  
@@ -208,7 +208,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int hostapd_dfs_radar_detected(struct hostapd_iface *iface, int freq,
  			       int ht_enabled, int chan_offset, int chan_width,
  			       int cf1, int cf2)
-@@ -2017,6 +2088,10 @@ int hostapd_dfs_radar_detected(struct ho
+@@ -2018,6 +2089,10 @@ int hostapd_dfs_radar_detected(struct ho
  						 chan_offset, chan_width,
  						 cf1, cf2);
  
