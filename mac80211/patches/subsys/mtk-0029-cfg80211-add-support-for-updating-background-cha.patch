@@ -13,7 +13,7 @@ Signed-off-by: StanleyYP Wang <StanleyYP.Wang@mediatek.com>
 
 --- a/include/net/cfg80211.h
 +++ b/include/net/cfg80211.h
-@@ -10493,6 +10493,20 @@ bool cfg80211_dfs_sta_covered(struct wip
+@@ -10500,6 +10500,20 @@ bool cfg80211_dfs_sta_covered(struct wip
  			      const struct cfg80211_chan_def *chandef);
  
  /**
@@ -44,8 +44,8 @@ Signed-off-by: StanleyYP Wang <StanleyYP.Wang@mediatek.com>
 + *	driver.
 + * @NL80211_RADAR_BACKGROUND_CHAN_EXPAND: background channel is updated by the
 + *	driver and required to expand main operating channel.
-  * @NL80211_RADAR_STA_CAC_SKIPPED: STA set the DFS state to available
-  *	when receiving CSA/assoc resp
+  * @NL80211_RADAR_STA_CAC_SKIPPED: STA set or kept the DFS state available
+  *	at association, CSA start, CSA abort or local radar
   * @NL80211_RADAR_STA_CAC_EXPIRED: STA set the DFS state to usable
 @@ -8202,6 +8206,8 @@ enum nl80211_radar_event {
  	NL80211_RADAR_NOP_FINISHED,
@@ -58,7 +58,7 @@ Signed-off-by: StanleyYP Wang <StanleyYP.Wang@mediatek.com>
  };
 --- a/net/wireless/mlme.c
 +++ b/net/wireless/mlme.c
-@@ -1554,6 +1554,18 @@ void cfg80211_stop_radar_detection(struc
+@@ -1555,6 +1555,18 @@ void cfg80211_stop_radar_detection(struc
  	}
  }
  

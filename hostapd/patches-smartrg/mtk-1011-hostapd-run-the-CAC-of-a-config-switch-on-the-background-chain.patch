@@ -114,7 +114,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	let phydev = phy_open(config.phy, config.radio_idx);
  	if (phydev)
  		iface_restart(phydev, config, config);
-@@ -1422,10 +1449,17 @@ function iface_channel_switch(name, conf
+@@ -1447,10 +1474,17 @@ function iface_channel_switch(name, conf
  
  	freq_info.csa_count = 10;
  	freq_info.vht_capab_160 = radio_vht_capab_160(radio);
@@ -133,7 +133,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	/*
  	 * Verify the switch actually completes; if the driver never finishes it,
-@@ -1435,7 +1469,8 @@ function iface_channel_switch(name, conf
+@@ -1460,7 +1494,8 @@ function iface_channel_switch(name, conf
  	hostapd.data.csa_timer ??= {};
  	csa_timer_cancel(name);
  
@@ -143,7 +143,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	hostapd.data.csa_timer[name] = uloop.timer(timeout, () => iface_csa_check(name));
  
  	return true;
-@@ -1550,12 +1585,8 @@ function iface_runs_channel(name, config
+@@ -1575,12 +1610,8 @@ function iface_runs_channel(name, config
  
  	let running = iface.csa_in_progress() ? iface.freq_switching() : iface.freq_running();
  	let wanted = iface_freq_info(iface, config, { frequency: config.radio.frequency });
@@ -157,7 +157,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
  
  const status_bss_color_re = /(^|\n)he_bss_color=([0-9]+)(\n|$)/;
-@@ -1627,10 +1658,19 @@ function iface_reload_config(name, phyde
+@@ -1652,10 +1683,19 @@ function iface_reload_config(name, phyde
  			return false;
  		break;
  	case "channel":

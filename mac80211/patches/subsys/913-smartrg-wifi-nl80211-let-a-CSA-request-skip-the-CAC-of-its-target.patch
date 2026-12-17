@@ -21,11 +21,13 @@ can report a radar on it without the lock of this wiphy.
 
 Based-on-patch-by: himanshu.goyal <himanshu.goyal@mediatek.com>
 Signed-off-by: Chad Monroe <chad@monroe.io>
+Co-developed-by: Piotr Kubik <piotr.kubik@adtran.com>
+Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
 ---
- net/wireless/chan.c    |   59 +++++++++++++++++++++++++++++++++++++++++++++++++
- net/wireless/core.h    |   17 ++++++++++++++
- net/wireless/nl80211.c |   11 +++++++++
- 3 files changed, 87 insertions(+)
+ net/wireless/chan.c    |   61 +++++++++++++++++++++++++++++++++++++++++++++++++
+ net/wireless/core.h    |   18 ++++++++++++++
+ net/wireless/nl80211.c |   11 ++++++++
+ 3 files changed, 90 insertions(+)
 
 --- a/net/wireless/nl80211.c
 +++ b/net/wireless/nl80211.c
@@ -63,7 +65,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	kfree(params.beacon_after.mbssid_crit_update);
 --- a/net/wireless/chan.c
 +++ b/net/wireless/chan.c
-@@ -923,6 +923,65 @@ void cfg80211_count_radar_event(struct w
+@@ -955,6 +955,67 @@ void cfg80211_count_radar_event(struct w
  	spin_unlock_irqrestore(&rdev->radar_count_lock, flags);
  }
  
@@ -94,6 +96,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +		saved->chans[n].dfs_state_entered = c->dfs_state_entered;
 +		saved->chans[n].dfs_state_last_available =
 +			c->dfs_state_last_available;
++		saved->chans[n].dfs_sta_available = c->dfs_sta_available;
 +		n++;
 +	}
 +
@@ -123,6 +126,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +		c->dfs_state_entered = saved->chans[i].dfs_state_entered;
 +		c->dfs_state_last_available =
 +			saved->chans[i].dfs_state_last_available;
++		c->dfs_sta_available = saved->chans[i].dfs_sta_available;
 +	}
 +}
 +
@@ -131,7 +135,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			    bool cac_ongoing)
 --- a/net/wireless/core.h
 +++ b/net/wireless/core.h
-@@ -511,6 +511,23 @@ void cfg80211_count_radar_event(struct w
+@@ -511,6 +511,24 @@ void cfg80211_count_radar_event(struct w
  void cfg80211_set_dfs_concurrent(struct wiphy *wiphy,
  				 const struct cfg80211_chan_def *chandef);
  
@@ -144,6 +148,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +		unsigned long dfs_state_entered;
 +		unsigned long dfs_state_last_available;
 +		unsigned long skip_entered;
++		bool dfs_sta_available;
 +	} chans[16];
 +};
 +

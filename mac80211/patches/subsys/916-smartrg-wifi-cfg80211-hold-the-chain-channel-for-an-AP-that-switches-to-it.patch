@@ -12,19 +12,20 @@ over.
 hostapd can move the chain before the switch ends. The channel then
 keeps only the two second grace, and the switch can take longer, so
 the AP could arrive on an expired channel and start a CAC. cfg80211
-therefore counts the channels that the AP takes over as in use. They
-stay in use, also when a STA of the same wiphy leaves them, until the
-AP link that started the CSA switches. If that link stops first, they
-get the usual grace from that point.
+therefore counts the channels that the AP takes over as in use for
+the pre-CAC expiry, until the AP link that started the CSA switches.
+If that link stops first, they get the usual grace from that point.
 
 Signed-off-by: Chad Monroe <chad@monroe.io>
+Co-developed-by: Piotr Kubik <piotr.kubik@adtran.com>
+Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
 ---
  net/wireless/ap.c      |    1 
- net/wireless/chan.c    |   14 +++++++++++--
+ net/wireless/chan.c    |   11 +++++++++-
  net/wireless/core.h    |   12 +++++++++++
  net/wireless/mlme.c    |   52 +++++++++++++++++++++++++++++++++++++++++++++++++
  net/wireless/nl80211.c |   11 ++++------
- 5 files changed, 82 insertions(+), 8 deletions(-)
+ 5 files changed, 80 insertions(+), 7 deletions(-)
 
 --- a/net/wireless/core.h
 +++ b/net/wireless/core.h
@@ -38,7 +39,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	/* netlink port which started critical protocol (0 means not started) */
  	u32 crit_proto_nlportid;
-@@ -548,6 +551,15 @@ cfg80211_start_background_radar_detectio
+@@ -549,6 +552,15 @@ cfg80211_start_background_radar_detectio
  
  void cfg80211_stop_radar_detection(struct wireless_dev *wdev);
  void cfg80211_stop_background_radar_detection(struct wireless_dev *wdev);
@@ -56,7 +57,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
 --- a/net/wireless/mlme.c
 +++ b/net/wireless/mlme.c
-@@ -1495,6 +1495,58 @@ void cfg80211_stop_background_radar_dete
+@@ -1496,6 +1496,58 @@ void cfg80211_stop_background_radar_dete
  	rdev->background_radar_wdev = NULL;
  }
  
@@ -156,7 +157,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
 --- a/net/wireless/chan.c
 +++ b/net/wireless/chan.c
-@@ -1387,6 +1387,14 @@ cfg80211_offchan_chain_is_active(struct
+@@ -1458,6 +1458,14 @@ cfg80211_offchan_chain_is_active(struct
  				    false);
  }
  
@@ -171,7 +172,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  bool cfg80211_any_wiphy_oper_chan(struct wiphy *wiphy,
  				  struct ieee80211_channel *chan)
  {
-@@ -1406,7 +1414,8 @@ bool cfg80211_any_wiphy_oper_chan(struct
+@@ -1477,7 +1485,8 @@ bool cfg80211_any_wiphy_oper_chan(struct
  		guard(wiphy)(&rdev->wiphy);
  
  		found = cfg80211_is_wiphy_oper_chan(&rdev->wiphy, chan) ||
@@ -181,13 +182,3 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  		if (found)
  			return true;
-@@ -2118,7 +2127,8 @@ static bool cfg80211_sta_subchan_in_use(
- 		return true;
- 
- 	return cfg80211_is_wiphy_oper_chan(wiphy, chan) ||
--	       cfg80211_offchan_chain_is_active(wiphy_to_rdev(wiphy), chan);
-+	       cfg80211_offchan_chain_is_active(wiphy_to_rdev(wiphy), chan) ||
-+	       cfg80211_background_csa_holds(wiphy_to_rdev(wiphy), chan);
- }
- 
- /*

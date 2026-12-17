@@ -265,7 +265,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
  
  function iface_add(phy, config, phy_status, start_disabled)
-@@ -3155,6 +3155,7 @@ let main_obj = {
+@@ -3180,6 +3180,7 @@ let main_obj = {
  			frequency: 0,
  			sec_chan_offset: 0,
  			ch_width: 0,
@@ -273,7 +273,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			csa: true,
  			csa_count: 0,
  			no_link: true,
-@@ -3164,6 +3165,9 @@ let main_obj = {
+@@ -3189,6 +3190,9 @@ let main_obj = {
  			if (req.args.up == null || !phy)
  				return libubus.STATUS_INVALID_ARGUMENT;
  
@@ -283,7 +283,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			let config = hostapd.data.config[phy];
  			if (!config || !config.bss || !config.bss[0] || !config.bss[0].ifname)
  				return 0;
-@@ -3238,6 +3242,8 @@ let main_obj = {
+@@ -3263,6 +3267,8 @@ let main_obj = {
  				if (!freq_info)
  					return fail();
  
@@ -291,7 +291,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +
  				if (req.args.csa) {
  					freq_info.csa_count = req.args.csa_count ?? 10;
- 					if (!iface.switch_channel(freq_info))
+ 					/*
 --- a/openwrt/files/wpa_supplicant.uc
 +++ b/openwrt/files/wpa_supplicant.uc
 @@ -625,6 +625,20 @@ function config_clear()

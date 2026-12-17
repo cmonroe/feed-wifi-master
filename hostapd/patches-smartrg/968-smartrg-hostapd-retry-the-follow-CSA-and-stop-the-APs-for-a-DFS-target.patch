@@ -1,6 +1,6 @@
 From: Koral Ilgun <koral.ilgun@adtran.com>
 Date: Fri, 09 Oct 2026 13:23:12 -0700
-Subject: [PATCH] hostapd: retry the follow CSA that the kernel refuses
+Subject: [PATCH] hostapd: retry the follow CSA, and stop the APs for a DFS target
 
 When a station on the radio follows a channel switch of its AP,
 apsta_state starts the same switch on the APs of the radio. The
@@ -23,6 +23,12 @@ keeps its link. The margin of the stop covers one retry interval and
 the notification delay, so that the old channel is free when the
 station switches.
 
+To a DFS target, the APs do not switch: they stop at the start of the
+switch of the station. The station marks the target available at that
+start, but its AP can run the CAC of the target after the countdown
+and beacon there only after it. The APs must not beacon during that
+CAC.
+
 wpa_supplicant also reports the end of the switch of the station,
 and apsta_state then starts the stopped APs on the new channel. An
 AP that switched with the station keeps running, because its channel
@@ -41,12 +47,14 @@ switches to the requested frequency.
 
 Co-developed-by: Chad Monroe <chad@monroe.io>
 Signed-off-by: Chad Monroe <chad@monroe.io>
+Co-developed-by: Piotr Kubik <piotr.kubik@adtran.com>
+Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
 ---
- openwrt/files/hostapd.uc        |  144 +++++++++++++++++++++++++++++++++++-----
+ openwrt/files/hostapd.uc        |  181 +++++++++++++++++++++++++++++++++++++++++++-----
  openwrt/files/wpa_supplicant.uc |    8 +-
  src/ap/ucode.c                  |   45 ++++++++++++
  wpa_supplicant/ucode.c          |    4 -
- 4 files changed, 178 insertions(+), 23 deletions(-)
+ 4 files changed, 215 insertions(+), 23 deletions(-)
 
 --- a/openwrt/files/hostapd.uc
 +++ b/openwrt/files/hostapd.uc
@@ -88,7 +96,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	if (pending)
  		pending.abort();
-@@ -1242,6 +1266,95 @@ function iface_follows_station(name, rad
+@@ -1242,6 +1266,120 @@ function iface_follows_station(name, rad
  	return !!(radio.channel_follow && hostapd.data.apsta_freq[name]);
  }
  
@@ -108,6 +116,31 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	let now = clock(true);
 +
 +	return now[0] * 1000 + now[1] / 1000000;
++}
++
++/*
++ * A wide channel without a centre counts as DFS, because a stop costs less
++ * than a beacon during a CAC of the uplink.
++ */
++function freq_info_spans_dfs(freq_info)
++{
++	let freq = freq_info.frequency;
++	if (freq < 5150 || freq > 5925)
++		return false;
++
++	let wide = freq_info.oper_chwidth || freq_info.sec_channel;
++	let center = freq_info.center_freq1;
++	if (wide && !center)
++		return true;
++
++	let half = { [1]: 40, [2]: 80 }[freq_info.oper_chwidth] ??
++		(freq_info.sec_channel ? 20 : 10);
++	center ??= freq;
++	for (let f = center - half + 10; f < center + half; f += 20)
++		if (iface_channel_is_dfs({ frequency: f }))
++			return true;
++
++	return false;
 +}
 +
 +/*
@@ -184,7 +217,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  function iface_channel_switch(name, config)
  {
  	let radio = config.radio;
-@@ -1290,17 +1403,8 @@ function iface_channel_switch(name, conf
+@@ -1290,17 +1428,8 @@ function iface_channel_switch(name, conf
  	hostapd.data.csa_timer ??= {};
  	csa_timer_cancel(name);
  
@@ -204,7 +237,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	return true;
  }
-@@ -2988,12 +3092,10 @@ let main_obj = {
+@@ -2988,12 +3117,10 @@ let main_obj = {
  			if (!iface)
  				return 0;
  
@@ -220,16 +253,29 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  				return 0;
  			}
  
-@@ -3053,7 +3155,7 @@ let main_obj = {
+@@ -3052,8 +3179,20 @@ let main_obj = {
+ 
  				if (req.args.csa) {
  					freq_info.csa_count = req.args.csa_count ?? 10;
++					/*
++					 * The station marks a DFS target available at the
++					 * start of the switch, but its AP can run the CAC of
++					 * the target after the countdown. The update at the
++					 * end of the switch starts the APs after the first
++					 * beacon of the AP there.
++					 */
++					if (freq_info_spans_dfs(freq_info)) {
++						if (!hostapd.data.apsta_stopped[phy])
++							apsta_iface_stop(phy, iface);
++						return 0;
++					}
  					if (!iface.switch_channel(freq_info))
 -						return fail();
 +						return apsta_csa_retry(phy, config, freq_info) ? 0 : fail();
  
  					delete hostapd.data.apsta_stopped[phy];
  					return 0;
-@@ -3069,6 +3171,14 @@ let main_obj = {
+@@ -3069,6 +3208,14 @@ let main_obj = {
  				return 0;
  
  			/*

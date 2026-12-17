@@ -70,7 +70,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	struct work_struct background_cac_abort_wk;
  	bool background_driver_abort;
  	struct wireless_dev *background_csa_wdev;
-@@ -566,7 +568,10 @@ void cfg80211_background_csa_release(str
+@@ -567,7 +569,10 @@ void cfg80211_background_csa_release(str
  				     struct wireless_dev *wdev,
  				     unsigned int link_id, bool switched);
  
@@ -100,7 +100,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
 --- a/net/wireless/mlme.c
 +++ b/net/wireless/mlme.c
-@@ -1158,6 +1158,47 @@ void cfg80211_dfs_channels_update_work(s
+@@ -1159,6 +1159,47 @@ void cfg80211_dfs_channels_update_work(s
  				   next_time);
  }
  
@@ -148,7 +148,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  void __cfg80211_radar_event(struct wiphy *wiphy,
  			    struct cfg80211_chan_def *chandef,
-@@ -1181,12 +1222,12 @@ void __cfg80211_radar_event(struct wiphy
+@@ -1182,12 +1223,12 @@ void __cfg80211_radar_event(struct wiphy
  	 * case the radar is detected on only one of multiple channels
  	 * spanned by the chandef.
  	 */
@@ -165,7 +165,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  
  	cfg80211_sched_dfs_chan_update(rdev);
-@@ -1281,6 +1322,44 @@ unsigned int cfg80211_cac_start_after_cs
+@@ -1282,6 +1323,44 @@ unsigned int cfg80211_cac_start_after_cs
  }
  EXPORT_SYMBOL(cfg80211_cac_start_after_csa);
  
@@ -210,7 +210,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static void
  __cfg80211_background_cac_event(struct cfg80211_registered_device *rdev,
  				struct wireless_dev *wdev,
-@@ -1289,6 +1368,7 @@ __cfg80211_background_cac_event(struct c
+@@ -1290,6 +1369,7 @@ __cfg80211_background_cac_event(struct c
  {
  	struct wiphy *wiphy = &rdev->wiphy;
  	struct net_device *netdev;
@@ -218,7 +218,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	lockdep_assert_wiphy(&rdev->wiphy);
  
-@@ -1297,20 +1377,23 @@ __cfg80211_background_cac_event(struct c
+@@ -1298,20 +1378,23 @@ __cfg80211_background_cac_event(struct c
  
  	switch (event) {
  	case NL80211_RADAR_CAC_FINISHED:
@@ -247,7 +247,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		cfg80211_set_cac_state(wiphy, chandef, true);
  		rdev->background_cac_started = true;
  		break;
-@@ -1330,7 +1413,7 @@ cfg80211_background_chain_leave(struct c
+@@ -1331,7 +1414,7 @@ cfg80211_background_chain_leave(struct c
  	 * grace period as an operating channel that goes out of use.
  	 */
  	if (!rdev->background_radar_wdev ||
@@ -256,7 +256,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	    !cfg80211_chandef_valid(&rdev->background_radar_chandef))
  		return;
  
-@@ -1339,15 +1422,10 @@ cfg80211_background_chain_leave(struct c
+@@ -1340,15 +1423,10 @@ cfg80211_background_chain_leave(struct c
  	cfg80211_sched_dfs_chan_update(rdev);
  }
  
@@ -275,7 +275,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	__cfg80211_background_cac_event(rdev, rdev->background_radar_wdev,
  					&rdev->background_radar_chandef,
-@@ -1375,7 +1453,7 @@ void cfg80211_background_cac_abort_wk(st
+@@ -1376,7 +1454,7 @@ void cfg80211_background_cac_abort_wk(st
  	/* a radar and a running CAC report themselves, but the owner must
  	 * also learn that the driver lost a chain that finished its CAC
  	 */
@@ -284,7 +284,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		nl80211_radar_notify(rdev, &rdev->background_radar_chandef,
  				     NL80211_RADAR_CAC_ABORTED, wdev->netdev,
  				     GFP_KERNEL);
-@@ -1412,7 +1490,7 @@ cfg80211_start_background_radar_detectio
+@@ -1413,7 +1491,7 @@ cfg80211_start_background_radar_detectio
  
  	/* CAC already in progress on the offchannel chain */
  	if (rdev->background_radar_wdev == wdev &&
@@ -293,7 +293,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		return -EBUSY;
  
  	err = rdev_set_radar_background(rdev, chandef);
-@@ -1441,8 +1519,8 @@ cfg80211_start_background_radar_detectio
+@@ -1442,8 +1520,8 @@ cfg80211_start_background_radar_detectio
  
  	__cfg80211_background_cac_event(rdev, wdev, chandef,
  					NL80211_RADAR_CAC_STARTED);
@@ -304,7 +304,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	return 0;
  }
-@@ -1513,7 +1591,7 @@ void cfg80211_background_csa_hold(struct
+@@ -1514,7 +1592,7 @@ void cfg80211_background_csa_hold(struct
  {
  	struct cfg80211_chan_def *chain = &rdev->background_radar_chandef;
  
