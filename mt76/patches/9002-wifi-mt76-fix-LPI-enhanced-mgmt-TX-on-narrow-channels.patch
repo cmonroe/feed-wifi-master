@@ -27,9 +27,9 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt76_connac_mac.c
 +++ b/mt76_connac_mac.c
-@@ -614,9 +614,15 @@ void mt76_connac2_mac_write_txwi(struct
- 		u32 val = MT_TXD6_FIXED_BW;
- 		u8 spe_idx = mt76_connac_spe_idx(mphy->antenna_mask);
+@@ -703,9 +703,15 @@ void mt76_connac2_mac_write_txwi(struct
+ 					FIELD_PREP(MT_TX_RATE_NSS, 1);
+ 		}
  
 +		/* 80 MHz mgmt TX is only possible while the radio is on a
 +		 * chandef of at least that width; during scan/ROC dwells the

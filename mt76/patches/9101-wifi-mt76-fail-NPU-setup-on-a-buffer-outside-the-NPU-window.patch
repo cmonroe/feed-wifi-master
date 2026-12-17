@@ -20,7 +20,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/dma.c
 +++ b/dma.c
-@@ -874,6 +874,18 @@ mt76_dma_alloc_queue(struct mt76_dev *de
+@@ -882,6 +882,18 @@ mt76_dma_alloc_queue(struct mt76_dev *de
  	if (!q->desc)
  		return -ENOMEM;
  
@@ -41,7 +41,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	q->entry = devm_kzalloc(dev->dev, size, GFP_KERNEL);
 --- a/mt76.h
 +++ b/mt76.h
-@@ -2204,6 +2204,21 @@ static inline int mt76_npu_get_msg(struc
+@@ -2209,6 +2209,21 @@ static inline int mt76_npu_get_msg(struc
  				       gfp);
  }
  
@@ -65,7 +65,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #ifdef CONFIG_NL80211_TESTMODE
 --- a/mt7996/init.c
 +++ b/mt7996/init.c
-@@ -1262,7 +1262,7 @@ static int mt7996_wed_rro_init(struct mt
+@@ -1297,7 +1297,7 @@ static int mt7996_wed_rro_init(struct mt
  {
  	struct mt7996_wed_rro_addr *addr;
  	void *ptr;
@@ -74,7 +74,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	if (!mt7996_has_hwrro(dev))
  		return 0;
-@@ -1291,10 +1291,17 @@ static int mt7996_wed_rro_init(struct mt
+@@ -1326,10 +1326,17 @@ static int mt7996_wed_rro_init(struct mt
  		dev->wed_rro.addr_elem[i].ptr = ptr;
  
  		if (is_mt7996(&dev->mt76) &&
@@ -93,7 +93,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  #ifdef CONFIG_NET_MEDIATEK_SOC_WED
  		if (mtk_wed_device_active(&dev->mt76.mmio.wed) &&
-@@ -1348,9 +1355,16 @@ static int mt7996_wed_rro_init(struct mt
+@@ -1383,9 +1390,16 @@ static int mt7996_wed_rro_init(struct mt
  
  	dev->wed_rro.session.ptr = ptr;
  

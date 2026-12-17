@@ -18,8 +18,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/tx.c
 +++ b/tx.c
-@@ -741,14 +741,20 @@ void mt76_txq_schedule(struct mt76_phy *
- EXPORT_SYMBOL_GPL(mt76_txq_schedule);
+@@ -782,14 +782,20 @@ void mt76_txq_return_all(struct mt76_phy
+ }
  
  static bool
 -mt76_tx_ps_bufferable(struct sk_buff *skb)
@@ -41,7 +41,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	return ieee80211_is_bufferable_mmpdu(skb);
  }
-@@ -803,7 +809,7 @@ mt76_txq_schedule_pending_wcid(struct mt
+@@ -844,7 +850,7 @@ mt76_txq_schedule_pending_wcid(struct mt
  		    !(info->flags & IEEE80211_TX_CTL_HW_80211_ENCAP) &&
  		    !ieee80211_is_data_present(hdr->frame_control)) {
  			if (!(wcid->tx_info & MT_WCID_TX_INFO_SET) ||

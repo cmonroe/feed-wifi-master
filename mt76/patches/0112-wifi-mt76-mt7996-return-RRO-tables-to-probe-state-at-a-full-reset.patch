@@ -24,7 +24,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7996/init.c
 +++ b/mt7996/init.c
-@@ -993,10 +993,51 @@ void mt7996_rro_hw_init(struct mt7996_de
+@@ -1029,10 +1029,51 @@ void mt7996_rro_hw_init(struct mt7996_de
  		MT_RRO_HOST_INT_ENA_HOST_RRO_DONE_ENA);
  }
  
@@ -77,7 +77,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	void *ptr;
  	int i;
  
-@@ -1017,8 +1058,6 @@ static int mt7996_wed_rro_init(struct mt
+@@ -1053,8 +1094,6 @@ static int mt7996_wed_rro_init(struct mt
  	}
  
  	for (i = 0; i < ARRAY_SIZE(dev->wed_rro.addr_elem); i++) {
@@ -86,7 +86,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		ptr = dmam_alloc_coherent(dev->mt76.dma_dev,
  				MT7996_RRO_WINDOW_MAX_SIZE * sizeof(*addr),
  				&dev->wed_rro.addr_elem[i].phy_addr,
-@@ -1027,14 +1066,6 @@ static int mt7996_wed_rro_init(struct mt
+@@ -1063,14 +1102,6 @@ static int mt7996_wed_rro_init(struct mt
  			return -ENOMEM;
  
  		dev->wed_rro.addr_elem[i].ptr = ptr;
@@ -101,7 +101,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  		if (is_mt7996(&dev->mt76) &&
  		    mt76_npu_device_active(&dev->mt76))
-@@ -1062,9 +1093,6 @@ static int mt7996_wed_rro_init(struct mt
+@@ -1098,9 +1129,6 @@ static int mt7996_wed_rro_init(struct mt
  			return -ENOMEM;
  
  		dev->wed_rro.msdu_pg[i].ptr = ptr;
@@ -111,7 +111,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  
  	if (!mtk_wed_device_active(&dev->mt76.mmio.wed) &&
-@@ -1096,16 +1124,12 @@ static int mt7996_wed_rro_init(struct mt
+@@ -1132,16 +1160,12 @@ static int mt7996_wed_rro_init(struct mt
  		return -ENOMEM;
  
  	dev->wed_rro.session.ptr = ptr;
@@ -131,7 +131,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	return mt7996_dma_rro_init(dev);
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -2592,6 +2592,7 @@ mt7996_mac_restart(struct mt7996_dev *de
+@@ -2599,6 +2599,7 @@ mt7996_mac_restart(struct mt7996_dev *de
  		u32 wed_irq_mask = dev->mt76.mmio.irqmask |
  				   MT_INT_TX_DONE_BAND2;
  
@@ -141,7 +141,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			if (mt76_queue_is_wed_rro_ind(&dev->mt76.q_rx[i]) ||
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -1072,6 +1072,7 @@ extern struct pci_driver mt7996_hif_driv
+@@ -1076,6 +1076,7 @@ extern struct pci_driver mt7996_hif_driv
  
  struct mt7996_dev *mt7996_mmio_probe(struct device *pdev,
  				     void __iomem *mem_base, u32 device_id);

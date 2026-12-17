@@ -42,7 +42,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  enum mt76_wcid_flags {
 --- a/mt76_connac_mcu.h
 +++ b/mt76_connac_mcu.h
-@@ -1317,6 +1317,7 @@ enum {
+@@ -1319,6 +1319,7 @@ enum {
  	MCU_EXT_CMD_SET_RDD_PATTERN = 0x7d,
  	MCU_EXT_CMD_MWDS_SUPPORT = 0x80,
  	MCU_EXT_CMD_SET_SER_TRIGGER = 0x81,
@@ -52,7 +52,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  	MCU_EXT_CMD_OFFCH_SCAN_CTRL = 0x9a,
 --- a/mt7915/init.c
 +++ b/mt7915/init.c
-@@ -1299,6 +1299,7 @@ int mt7915_register_device(struct mt7915
+@@ -1284,6 +1284,7 @@ int mt7915_register_device(struct mt7915
  	spin_lock_init(&dev->phy.stats_lock);
  	INIT_WORK(&dev->rc_work, mt7915_mac_sta_rc_work);
  	INIT_DELAYED_WORK(&dev->mphy.mac_work, mt7915_mac_work);
@@ -60,7 +60,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  	INIT_LIST_HEAD(&dev->sta_rc_list);
  	INIT_LIST_HEAD(&dev->twt_list);
  
-@@ -1395,6 +1396,7 @@ void mt7915_unregister_device(struct mt7
+@@ -1389,6 +1390,7 @@ void mt7915_unregister_device(struct mt7
  	cancel_delayed_work_sync(&dev->mphy.mac_work);
  	if (mphy_ext)
  		cancel_delayed_work_sync(&mphy_ext->mac_work);
@@ -70,7 +70,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  	mt7915_unregister_ext_phy(dev);
 --- a/mt7915/mac.c
 +++ b/mt7915/mac.c
-@@ -1460,6 +1460,8 @@ mt7915_mac_full_reset(struct mt7915_dev
+@@ -1475,6 +1475,8 @@ mt7915_mac_full_reset(struct mt7915_dev
  	mt76_abort_scan(&dev->mt76);
  	wiphy_unlock(mt76_hw(dev)->wiphy);
  
@@ -79,7 +79,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  	mutex_lock(&dev->mt76.mutex);
  	for (i = 0; i < 10; i++) {
  		if (!mt7915_mac_restart(dev))
-@@ -1640,6 +1642,7 @@ void mt7915_mac_reset_work(struct work_s
+@@ -1655,6 +1657,7 @@ void mt7915_mac_reset_work(struct work_s
  		set_bit(MT76_RESET, &phy2->mt76->state);
  		cancel_delayed_work_sync(&phy2->mt76->mac_work);
  	}
@@ -87,7 +87,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  
  	mutex_lock(&dev->mt76.mutex);
  
-@@ -1697,6 +1700,10 @@ void mt7915_mac_reset_work(struct work_s
+@@ -1712,6 +1715,10 @@ void mt7915_mac_reset_work(struct work_s
  					     &phy2->mt76->mac_work,
  					     MT7915_WATCHDOG_TIME);
  
@@ -125,7 +125,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  	if (!running || !phy->counter_reset) {
  		mt7915_mac_reset_counters(phy);
  		phy->counter_reset = true;
-@@ -130,6 +142,7 @@ static void mt7915_stop(struct ieee80211
+@@ -128,6 +140,7 @@ static void mt7915_stop(struct ieee80211
  	}
  
  	if (!mt7915_dev_running(dev)) {
@@ -133,7 +133,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  		mt76_connac_mcu_set_pm(&dev->mt76, dev->phy.mt76->band_idx, 1);
  		mt7915_mcu_set_mac(dev, dev->phy.mt76->band_idx, false, false);
  	}
-@@ -2104,11 +2117,16 @@ static void
+@@ -2211,11 +2224,16 @@ static void
  mt7915_reconfig_complete(struct ieee80211_hw *hw,
  			 enum ieee80211_reconfig_type reconfig_type)
  {
@@ -152,7 +152,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  const struct ieee80211_ops mt7915_ops = {
 --- a/mt7915/mcu.c
 +++ b/mt7915/mcu.c
-@@ -5294,6 +5294,128 @@ int mt7915_mcu_get_edcca(struct mt7915_p
+@@ -5457,6 +5457,128 @@ int mt7915_mcu_get_edcca(struct mt7915_p
  	return 0;
  }
  
@@ -294,7 +294,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  #endif
 --- a/mt7915/mt7915.h
 +++ b/mt7915/mt7915.h
-@@ -215,6 +215,14 @@ struct mt7915_hif {
+@@ -217,6 +217,14 @@ struct mt7915_hif {
  	u32 index;
  };
  
@@ -309,7 +309,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  struct mt7915_phy {
  	struct mt76_phy *mt76;
  	struct mt7915_dev *dev;
-@@ -270,6 +278,8 @@ struct mt7915_phy {
+@@ -272,6 +280,8 @@ struct mt7915_phy {
  		struct cfg80211_chan_def offchan_chandef;
  	} test;
  #endif
@@ -318,7 +318,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  };
  
  #ifdef MTK_DEBUG
-@@ -327,6 +337,7 @@ struct mt7915_dev {
+@@ -328,6 +338,7 @@ struct mt7915_dev {
  		struct mt7915_crash_data *crash_data;
  	} coredump;
  #endif
@@ -326,7 +326,7 @@ Signed-off-by: Howard Hsu <howard-yh.hsu@mediatek.com>
  
  	struct list_head sta_rc_list;
  	struct list_head twt_list;
-@@ -758,6 +769,8 @@ int mt7915_mcu_get_edcca(struct mt7915_p
+@@ -768,6 +779,8 @@ int mt7915_mcu_get_edcca(struct mt7915_p
  int mt7915_mcu_ipi_hist_ctrl(struct mt7915_phy *phy, void *data, u8 cmd, bool wait_resp);
  int mt7915_mcu_ipi_hist_scan(struct mt7915_phy *phy, void *data, u8 mode, bool wait_resp);
  int mt7915_mcu_enable_obss_spr(struct mt7915_phy *phy, u8 action, u8 val);

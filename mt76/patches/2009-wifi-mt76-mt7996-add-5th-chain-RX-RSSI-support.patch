@@ -37,7 +37,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #define MT76_N_WCIDS 1088
 --- a/mt7996/debugfs.c
 +++ b/mt7996/debugfs.c
-@@ -1748,11 +1748,246 @@ static int mt7996_link_sta_epcs_show(str
+@@ -1760,11 +1760,246 @@ static int mt7996_link_sta_epcs_show(str
  
  DEFINE_SHOW_ATTRIBUTE(mt7996_link_sta_epcs);
  
@@ -340,7 +340,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			rxd += 24;
 --- a/mt7996/main.c
 +++ b/mt7996/main.c
-@@ -1952,6 +1952,7 @@ mt7996_mac_sta_init_link(struct mt7996_d
+@@ -1968,6 +1968,7 @@ mt7996_mac_sta_init_link(struct mt7996_d
  	for (i = 0; i < IEEE80211_MAX_CHAINS; ++i)
  		ewma_avg_signal_init(msta_link->chain_signal_avg + i);
  	ewma_avg_signal_init(&msta_link->signal_avg);

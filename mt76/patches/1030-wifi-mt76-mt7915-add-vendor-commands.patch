@@ -25,7 +25,7 @@ Squash of the following MediaTek commits:
 
 --- a/mt7915/main.c
 +++ b/mt7915/main.c
-@@ -504,6 +504,10 @@ static int mt7915_config(struct ieee8021
+@@ -552,6 +552,10 @@ static int mt7915_config(struct ieee8021
  			mutex_unlock(&dev->mt76.mutex);
  		}
  #endif
@@ -38,7 +38,7 @@ Squash of the following MediaTek commits:
  			return ret;
 --- a/mt7915/mcu.c
 +++ b/mt7915/mcu.c
-@@ -5062,6 +5062,85 @@ int mt7915_mcu_set_amsdu_algo(struct mt7
+@@ -5225,6 +5225,85 @@ int mt7915_mcu_set_amsdu_algo(struct mt7
  }
  #endif
  
@@ -157,7 +157,7 @@ Squash of the following MediaTek commits:
  #endif
 --- a/mt7915/mt7915.h
 +++ b/mt7915/mt7915.h
-@@ -738,6 +738,12 @@ void mt7915_sta_add_debugfs(struct ieee8
+@@ -748,6 +748,12 @@ void mt7915_sta_add_debugfs(struct ieee8
  int mt7915_mmio_wed_init(struct mt7915_dev *dev, void *pdev_ptr,
  			 bool pci, int *irq);
  
@@ -445,7 +445,7 @@ Squash of the following MediaTek commits:
  mt7915e-$(CONFIG_MT798X_WMAC) += soc.o
 --- a/mt7915/init.c
 +++ b/mt7915/init.c
-@@ -758,6 +758,10 @@ mt7915_register_ext_phy(struct mt7915_de
+@@ -755,6 +755,10 @@ mt7915_register_ext_phy(struct mt7915_de
  	/* init wiphy according to mphy and phy */
  	mt7915_init_wiphy(phy);
  
@@ -456,7 +456,7 @@ Squash of the following MediaTek commits:
  	ret = mt76_register_phy(mphy, true, mt76_rates,
  				ARRAY_SIZE(mt76_rates));
  	if (ret)
-@@ -1314,6 +1318,10 @@ int mt7915_register_device(struct mt7915
+@@ -1309,6 +1313,10 @@ int mt7915_register_device(struct mt7915
  	dev->mt76.test_ops = &mt7915_testmode_ops;
  #endif
  
@@ -469,7 +469,7 @@ Squash of the following MediaTek commits:
  	if (ret)
 --- a/mt76_connac_mcu.h
 +++ b/mt76_connac_mcu.h
-@@ -1327,6 +1327,7 @@ enum {
+@@ -1329,6 +1329,7 @@ enum {
  	MCU_EXT_CMD_DPD_PRE_CAL_INFO = 0xac,
  	MCU_EXT_CMD_PHY_STAT_INFO = 0xad,
  	MCU_EXT_CMD_SET_QOS_MAP = 0xb4,

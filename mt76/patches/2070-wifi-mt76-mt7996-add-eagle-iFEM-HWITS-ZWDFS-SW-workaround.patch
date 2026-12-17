@@ -23,7 +23,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7996/main.c
 +++ b/mt7996/main.c
-@@ -1707,14 +1707,21 @@ mt7996_pre_channel_switch(struct ieee802
+@@ -1723,14 +1723,21 @@ mt7996_pre_channel_switch(struct ieee802
  			  struct ieee80211_channel_switch *ch_switch)
  {
  	struct mt7996_dev *dev = mt7996_hw_dev(hw);
@@ -50,7 +50,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mutex_unlock(&dev->mt76.mutex);
  
  	return 0;
-@@ -4715,21 +4722,104 @@ out:
+@@ -4790,21 +4797,104 @@ out:
  	mutex_unlock(&dev->mt76.mutex);
  }
  
@@ -161,7 +161,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	mutex_lock(&dev->mt76.mutex);
  
-@@ -4755,13 +4845,14 @@ mt7996_set_radar_background(struct ieee8
+@@ -4830,13 +4920,14 @@ mt7996_set_radar_background(struct ieee8
  		goto out;
  	}
  
@@ -178,7 +178,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		ret = mt7996_mcu_rdd_background_enable(phy, NULL);
  		if (ret)
  			goto out;
-@@ -4770,7 +4861,9 @@ mt7996_set_radar_background(struct ieee8
+@@ -4845,7 +4936,9 @@ mt7996_set_radar_background(struct ieee8
  			goto update_phy;
  	}
  
@@ -201,7 +201,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  						GFP_ATOMIC);
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -883,6 +883,8 @@ struct mt7996_dev {
+@@ -882,6 +882,8 @@ struct mt7996_dev {
  
  	dma_addr_t npu_txd_addr[2 * MT7996_NPU_TXD_SIZE];
  

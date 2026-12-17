@@ -59,7 +59,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +mt7996e-y += mtk_debugfs.o mtk_mcu.o
 --- a/mt7996/debugfs.c
 +++ b/mt7996/debugfs.c
-@@ -311,6 +311,9 @@ mt7996_fw_debug_wm_set(void *data, u64 v
+@@ -312,6 +312,9 @@ mt7996_fw_debug_wm_set(void *data, u64 v
  	struct mt7996_dev *dev = data;
  
  	dev->fw_debug_wm = val ? MCU_FW_LOG_TO_HOST : 0;
@@ -69,7 +69,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	return mt7996_mcu_fw_debug_set(dev, MCU_FW_LOG_WM, false);
  }
-@@ -376,6 +379,39 @@ remove_buf_file_cb(struct dentry *f)
+@@ -377,6 +380,39 @@ remove_buf_file_cb(struct dentry *f)
  }
  
  static int
@@ -109,7 +109,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  mt7996_fw_debug_bin_set(void *data, u64 val)
  {
  	static struct rchan_callbacks relay_cb = {
-@@ -383,17 +419,23 @@ mt7996_fw_debug_bin_set(void *data, u64
+@@ -384,17 +420,23 @@ mt7996_fw_debug_bin_set(void *data, u64
  		.remove_buf_file = remove_buf_file_cb,
  	};
  	struct mt7996_dev *dev = data;
@@ -136,7 +136,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	return mt7996_fw_debug_wm_set(dev, dev->fw_debug_wm);
  }
  
-@@ -1397,6 +1439,30 @@ static int mt7996_vow_atf_get(void *data
+@@ -1409,6 +1451,30 @@ static int mt7996_vow_atf_get(void *data
  DEFINE_DEBUGFS_ATTRIBUTE(fops_vow_atf, mt7996_vow_atf_get, mt7996_vow_atf_set,
  			 "%lld\n");
  
@@ -167,7 +167,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int mt7996_init_debugfs(struct mt7996_dev *dev)
  {
  	struct dentry *dir;
-@@ -1443,9 +1509,16 @@ int mt7996_init_debugfs(struct mt7996_de
+@@ -1455,9 +1521,16 @@ int mt7996_init_debugfs(struct mt7996_de
  			    &fops_radar_trigger);
  	debugfs_create_devm_seqfile(dev->mt76.dev, "rdd_monitor", dir,
  				    mt7996_rdd_monitor);
@@ -184,7 +184,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	return 0;
  }
  
-@@ -1457,7 +1530,11 @@ mt7996_debugfs_write_fwlog(struct mt7996
+@@ -1469,7 +1542,11 @@ mt7996_debugfs_write_fwlog(struct mt7996
  	unsigned long flags;
  	void *dest;
  
@@ -196,7 +196,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	dest = relay_reserve(dev->relay_fwlog, hdrlen + len + 4);
  	if (dest) {
  		*(u32 *)dest = hdrlen + len;
-@@ -1490,9 +1567,6 @@ void mt7996_debugfs_rx_fw_monitor(struct
+@@ -1502,9 +1579,6 @@ void mt7996_debugfs_rx_fw_monitor(struct
  		.msg_type = cpu_to_le16(PKT_TYPE_RX_FW_MONITOR),
  	};
  
@@ -208,7 +208,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	hdr.len = *(__le16 *)data;
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -843,6 +843,7 @@ struct mt7996_dev {
+@@ -842,6 +842,7 @@ struct mt7996_dev {
  	u8 fw_debug_level;
  	u16 fw_debug_seq;
  	u32 fw_debug_module;
@@ -216,7 +216,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	u32 token_debug_idx;
  
-@@ -873,6 +874,15 @@ struct mt7996_dev {
+@@ -877,6 +878,15 @@ struct mt7996_dev {
  		u8 fem:4;
  	} var;
  
@@ -232,7 +232,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	bool vow_atf_en;
  };
  
-@@ -1533,6 +1543,12 @@ int mt7996_mmio_wed_init(struct mt7996_d
+@@ -1539,6 +1549,12 @@ int mt7996_mmio_wed_init(struct mt7996_d
  			 bool hif2, int *irq);
  u32 mt7996_wed_init_buf(void *ptr, dma_addr_t phys, int token_id);
  
@@ -276,7 +276,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	MIB_TDRCR4,
 +	MIB_RSCR26,
 +	MIB_TSCR18,
-+	MIB_TRDR0,
++	MIB_TRDR1,
 +	MIB_TRDR2,
 +	MIB_TRDR3,
 +	MIB_TRDR4,
@@ -313,7 +313,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	[MIB_TDRCR4]		= 0x738,
 +	[MIB_RSCR26]		= 0x950,
 +	[MIB_TSCR18]		= 0xa1c,
-+	[MIB_TRDR0]		= 0xa24,
++	[MIB_TRDR1]		= 0xa28,
 +	[MIB_TRDR2]		= 0xa2c,
 +	[MIB_TRDR3]		= 0xa30,
 +	[MIB_TRDR4]		= 0xa34,
@@ -349,7 +349,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	[MIB_TDRCR4]		= 0x778,
 +	[MIB_RSCR26]		= 0x994,
 +	[MIB_TSCR18]		= 0xb18,
-+	[MIB_TRDR0]		= 0xb20,
++	[MIB_TRDR1]		= 0xb24,
 +	[MIB_TRDR2]		= 0xb28,
 +	[MIB_TRDR3]		= 0xb2c,
 +	[MIB_TRDR4]		= 0xb30,
@@ -1064,8 +1064,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +#define BN0_WF_MIB_TOP_TRARC6_ADDR                             (BN0_WF_MIB_TOP_BASE + 0x0C8) // D0C8
 +#define BN0_WF_MIB_TOP_TRARC7_ADDR                             (BN0_WF_MIB_TOP_BASE + 0x0CC) // D0CC
 +
-+#define BN0_WF_MIB_TOP_TRDR0_ADDR                              (BN0_WF_MIB_TOP_BASE + __DBG_OFFS(MIB_TRDR0))
-+#define BN0_WF_MIB_TOP_TRDR1_ADDR                              (BN0_WF_MIB_TOP_BASE + __OFFS(MIB_TRDR1))
++#define BN0_WF_MIB_TOP_TRDR0_ADDR                              (BN0_WF_MIB_TOP_BASE + __OFFS(MIB_TRDR0))
++#define BN0_WF_MIB_TOP_TRDR1_ADDR                              (BN0_WF_MIB_TOP_BASE + __DBG_OFFS(MIB_TRDR1))
 +#define BN0_WF_MIB_TOP_TRDR2_ADDR                              (BN0_WF_MIB_TOP_BASE + __DBG_OFFS(MIB_TRDR2))
 +#define BN0_WF_MIB_TOP_TRDR3_ADDR                              (BN0_WF_MIB_TOP_BASE + __DBG_OFFS(MIB_TRDR3))
 +#define BN0_WF_MIB_TOP_TRDR4_ADDR                              (BN0_WF_MIB_TOP_BASE + __DBG_OFFS(MIB_TRDR4))
@@ -5554,7 +5554,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #endif
 --- a/mt7996/main.c
 +++ b/mt7996/main.c
-@@ -40,8 +40,18 @@ int mt7996_run(struct mt7996_phy *phy)
+@@ -53,8 +53,18 @@ int mt7996_run(struct mt7996_phy *phy)
  	if (ret)
  		goto disable_radio;
  
@@ -5637,7 +5637,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  enum {
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
-@@ -8834,10 +8834,35 @@ int mt7996_mcu_fw_debug_set(struct mt799
+@@ -8839,10 +8839,35 @@ int mt7996_mcu_fw_debug_set(struct mt799
  		DEBUG_SPL,
  		DEBUG_RPT_RX,
  		DEBUG_RPT_RA = 68,
@@ -5674,7 +5674,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	if (type == MCU_FW_LOG_WA) {
  		ret = mt7996_mcu_fw_log_2_host(dev, MCU_FW_LOG_WA,
-@@ -8863,20 +8888,23 @@ int mt7996_mcu_fw_debug_set(struct mt799
+@@ -8868,20 +8893,23 @@ int mt7996_mcu_fw_debug_set(struct mt799
  	if (ret || (load && !en))
  		return ret;
  

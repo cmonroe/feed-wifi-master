@@ -10,15 +10,15 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
  mt76.h            |   15 +++++++++++
  mt76_connac_mcu.h |   12 +++++++++
- mt7915/mac.c      |   66 +++-------------------------------------------------
+ mt7915/mac.c      |   70 +++---------------------------------------------------
  mt7915/mcu.c      |   68 ++++++++++++++++++++++++++++++++++++++++++++++++++++++
  mt7915/mcu.h      |   16 ++++++++++++
- mt7915/mt7915.h   |    1
- 6 files changed, 117 insertions(+), 61 deletions(-)
+ mt7915/mt7915.h   |    3 --
+ 6 files changed, 117 insertions(+), 67 deletions(-)
 
 --- a/mt76_connac_mcu.h
 +++ b/mt76_connac_mcu.h
-@@ -1086,6 +1086,7 @@ enum {
+@@ -1087,6 +1087,7 @@ enum {
  	MCU_EXT_EVENT_BCC_NOTIFY = 0x75,
  	MCU_EXT_EVENT_WF_RF_PIN_CTRL = 0x9a,
  	MCU_EXT_EVENT_MURU_CTRL = 0x9f,
@@ -26,7 +26,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  };
  
  /* unified event table */
-@@ -1333,6 +1334,7 @@ enum {
+@@ -1335,6 +1336,7 @@ enum {
  	MCU_EXT_CMD_DPD_PRE_CAL_INFO = 0xac,
  	MCU_EXT_CMD_PHY_STAT_INFO = 0xad,
  	MCU_EXT_CMD_SET_QOS_MAP = 0xb4,
@@ -34,7 +34,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	MCU_EXT_CMD_EDCCA = 0xba,
  	MCU_EXT_CMD_WF_RF_PIN_CTRL = 0xbd,
  	MCU_EXT_CMD_SWLNA_ACI_CTRL = 0xc0,
-@@ -1340,6 +1342,16 @@ enum {
+@@ -1342,6 +1344,16 @@ enum {
  	MCU_EXT_CMD_LPI_CTRL = 0xc8,
  };
  
@@ -70,20 +70,24 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	LIST_HEAD(sta_poll_list);
 -	int i;
  
- 	spin_lock_bh(&dev->mt76.sta_poll_lock);
- 	list_splice_init(&dev->mt76.sta_poll_list, &sta_poll_list);
-@@ -109,7 +100,6 @@ static void mt7915_mac_sta_poll(struct m
  	rcu_read_lock();
+ 
+@@ -109,7 +100,6 @@ static void mt7915_mac_sta_poll(struct m
+ 	spin_unlock_bh(&dev->mt76.sta_poll_lock);
  
  	while (true) {
 -		bool clear = false;
  		u32 addr, val;
  		u16 idx;
  		s8 rssi[4];
-@@ -126,57 +116,6 @@ static void mt7915_mac_sta_poll(struct m
+@@ -126,61 +116,6 @@ static void mt7915_mac_sta_poll(struct m
  		spin_unlock_bh(&dev->mt76.sta_poll_lock);
  
  		idx = msta->wcid.idx;
+-		if (msta->airtime_idx != idx) {
+-			msta->airtime_idx = idx;
+-			memset(msta->airtime_ac, 0, sizeof(msta->airtime_ac));
+-		}
 -
 -		/* refresh peer's airtime reporting */
 -		addr = mt7915_mac_wtbl_lmac_addr(dev, idx, 20);
@@ -138,7 +142,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		rate = &msta->wcid.rate;
  
  		switch (rate->bw) {
-@@ -2201,6 +2140,7 @@ void mt7915_mac_work(struct work_struct
+@@ -2216,6 +2151,7 @@ void mt7915_mac_work(struct work_struct
  {
  	struct mt7915_phy *phy;
  	struct mt76_phy *mphy;
@@ -146,7 +150,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	mphy = (struct mt76_phy *)container_of(work, struct mt76_phy,
  					       mac_work.work);
-@@ -2212,6 +2152,8 @@ void mt7915_mac_work(struct work_struct
+@@ -2227,6 +2163,8 @@ void mt7915_mac_work(struct work_struct
  	if (!test_bit(MT76_STATE_RUNNING, &mphy->state))
  		return;
  
@@ -155,7 +159,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mutex_lock(&mphy->dev->mutex);
  
  	mt76_update_survey(mphy);
-@@ -2224,6 +2166,8 @@ void mt7915_mac_work(struct work_struct
+@@ -2239,6 +2177,8 @@ void mt7915_mac_work(struct work_struct
  
  		if (phy->dev->muru_debug)
  			mt7915_mcu_muru_debug_get(phy);
@@ -242,7 +246,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	    !rxd->seq)
  		mt7915_mcu_rx_unsolicited_event(dev, skb);
  	else
-@@ -5473,3 +5528,16 @@ int mt7915_mcu_thermal_debug(struct mt79
+@@ -5636,3 +5691,16 @@ int mt7915_mcu_thermal_debug(struct mt79
  	return mt76_mcu_send_msg(&dev->mt76, MCU_EXT_CMD(THERMAL_DEBUG), &req,
  				 sizeof(req), true);
  }
@@ -286,7 +290,16 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  					 sizeof(struct bss_info_bcn) +	\
 --- a/mt7915/mt7915.h
 +++ b/mt7915/mt7915.h
-@@ -659,6 +659,7 @@ int mt7915_mcu_set_thermal_protect(struc
+@@ -152,8 +152,6 @@ struct mt7915_sta {
+ 
+ 	struct list_head rc_list;
+ 	struct list_head stats_list;
+-	u32 airtime_ac[8];
+-	u16 airtime_idx;
+ 
+ 	int ack_signal;
+ 	struct ewma_avg_signal avg_ack_signal;
+@@ -668,6 +666,7 @@ int mt7915_mcu_set_thermal_protect(struc
  int mt7915_mcu_get_tx_rate(struct mt7915_phy *phy, u16 wcidx);
  int mt7915_mcu_get_rx_rate(struct mt7915_phy *phy, struct ieee80211_vif *vif,
  			   struct ieee80211_sta *sta, struct rate_info *rate);
@@ -311,7 +324,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	u64 last_rx_bytes;
  };
  
-@@ -1652,6 +1654,19 @@ static inline int mt76_decr(int val, int
+@@ -1656,6 +1658,19 @@ static inline int mt76_decr(int val, int
  
  u8 mt76_ac_to_hwq(u8 ac);
  

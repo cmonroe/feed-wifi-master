@@ -38,8 +38,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  mt7915/mac.c       |   25 +++++++++++--------------
  mt7915/main.c      |    1 -
  mt7915/mt7915.h    |    1 -
- tx.c               |    5 ++---
- 9 files changed, 28 insertions(+), 37 deletions(-)
+ tx.c               |    6 ++----
+ 9 files changed, 28 insertions(+), 38 deletions(-)
 
 --- a/mt76_connac.h
 +++ b/mt76_connac.h
@@ -54,8 +54,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  void mt76_connac2_mac_decode_he_radiotap(struct mt76_dev *dev,
 --- a/mt76_connac_mac.c
 +++ b/mt76_connac_mac.c
-@@ -640,7 +640,7 @@ void mt76_connac2_mac_write_txwi(struct
- EXPORT_SYMBOL_GPL(mt76_connac2_mac_write_txwi);
+@@ -743,7 +743,7 @@ static void mt76_connac2_tx_ba_start(str
+ }
  
  bool mt76_connac2_mac_fill_txs(struct mt76_dev *dev, struct mt76_wcid *wcid,
 -			       __le32 *txs_data)
@@ -63,11 +63,11 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  {
  	struct mt76_sta_stats *stats = &wcid->stats;
  	struct ieee80211_supported_band *sband;
-@@ -652,15 +652,10 @@ bool mt76_connac2_mac_fill_txs(struct mt
+@@ -755,15 +755,10 @@ bool mt76_connac2_mac_fill_txs(struct mt
  	txs = le32_to_cpu(txs_data[0]);
  
  	/* PPDU based reporting */
--	if (mtk_wed_device_active(&dev->mmio.wed) &&
+-	if (mt76_is_mmio(dev) && mtk_wed_device_active(&dev->mmio.wed) &&
 -	    FIELD_GET(MT_TXS0_TXS_FORMAT, txs) > 1) {
 +	if (FIELD_GET(MT_TXS0_TXS_FORMAT, txs) > 1) {
  		stats->tx_bytes +=
@@ -80,7 +80,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  		if (wcid->sta) {
  			struct ieee80211_sta *sta;
-@@ -674,6 +669,9 @@ bool mt76_connac2_mac_fill_txs(struct mt
+@@ -778,6 +773,9 @@ bool mt76_connac2_mac_fill_txs(struct mt
  		}
  	}
  
@@ -90,7 +90,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	txrate = FIELD_GET(MT_TXS0_TX_RATE, txs);
  
  	rate.mcs = FIELD_GET(MT_TX_RATE_IDX, txrate);
-@@ -768,13 +766,13 @@ bool mt76_connac2_mac_add_txs_skb(struct
+@@ -872,13 +870,13 @@ bool mt76_connac2_mac_add_txs_skb(struct
  				  int pid, __le32 *txs_data)
  {
  	struct sk_buff_head list;
@@ -109,7 +109,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (skb) {
  		struct ieee80211_tx_info *info = IEEE80211_SKB_CB(skb);
  
-@@ -786,7 +784,7 @@ bool mt76_connac2_mac_add_txs_skb(struct
+@@ -890,7 +888,7 @@ bool mt76_connac2_mac_add_txs_skb(struct
  			!!(info->flags & IEEE80211_TX_STAT_ACK);
  		info->status.rates[0].idx = -1;
  
@@ -129,10 +129,10 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	mt76_set(dev, MT_AGG_ACR4(band), MT_AGG_ACR_PPDU_TXS2H);
  }
  
- static void
+ void mt7915_init_led_mux(struct mt7915_dev *dev)
 --- a/mt7915/mac.c
 +++ b/mt7915/mac.c
-@@ -760,17 +760,6 @@ int mt7915_tx_prepare_skb(struct mt76_de
+@@ -774,17 +774,6 @@ int mt7915_tx_prepare_skb(struct mt76_de
  	if (!wcid)
  		wcid = &dev->mt76.global_wcid;
  
@@ -150,7 +150,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	t = (struct mt76_txwi_cache *)(txwi + mdev->drv->txwi_size);
  	t->skb = tx_info->skb;
  
-@@ -1018,10 +1007,18 @@ static void mt7915_mac_add_txs(struct mt
+@@ -1032,10 +1021,18 @@ static void mt7915_mac_add_txs(struct mt
  
  	msta = container_of(wcid, struct mt7915_sta, wcid);
  
@@ -174,7 +174,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		goto out;
 --- a/mt7915/main.c
 +++ b/mt7915/main.c
-@@ -784,7 +784,6 @@ int mt7915_mac_sta_add(struct mt76_dev *
+@@ -837,7 +837,6 @@ int mt7915_mac_sta_add(struct mt76_dev *
  	msta->wcid.sta_disabled = 1;
  	msta->wcid.idx = idx;
  	msta->wcid.phy_idx = ext_phy;
@@ -184,21 +184,22 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (sta->tdls)
 --- a/mt7915/mt7915.h
 +++ b/mt7915/mt7915.h
-@@ -155,7 +155,6 @@ struct mt7915_sta {
+@@ -157,7 +157,6 @@ struct mt7915_sta {
  	struct ewma_avg_signal avg_ack_signal;
  
  	unsigned long changed;
 -	unsigned long jiffies;
- 	u16 airtime_weight;
  	u8 conn_state;
+ 	u16 airtime_weight;
  
 --- a/tx.c
 +++ b/tx.c
-@@ -152,9 +152,8 @@ mt76_tx_status_skb_add(struct mt76_dev *
+@@ -152,10 +152,8 @@ mt76_tx_status_skb_add(struct mt76_dev *
  
  	if (!(info->flags & (IEEE80211_TX_CTL_REQ_TX_STATUS |
  			     IEEE80211_TX_CTL_RATE_CTRL_PROBE))) {
--		if (mtk_wed_device_active(&dev->mmio.wed) &&
+-		if (mt76_is_mmio(dev) &&
+-		    mtk_wed_device_active(&dev->mmio.wed) &&
 -		    ((info->flags & IEEE80211_TX_CTL_HW_80211_ENCAP) ||
 -		     ieee80211_is_data(hdr->frame_control)))
 +		if (info->flags & IEEE80211_TX_CTL_HW_80211_ENCAP ||

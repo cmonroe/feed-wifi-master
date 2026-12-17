@@ -21,7 +21,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7915/main.c
 +++ b/mt7915/main.c
-@@ -116,6 +116,7 @@ static void mt7915_stop(struct ieee80211
+@@ -114,6 +114,7 @@ static void mt7915_stop(struct ieee80211
  	struct mt7915_phy *phy = mt7915_hw_phy(hw);
  
  	cancel_delayed_work_sync(&phy->mt76->mac_work);
@@ -29,7 +29,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	mutex_lock(&dev->mt76.mutex);
  
-@@ -798,6 +799,25 @@ mt7915_post_channel_switch(struct ieee80
+@@ -854,6 +855,25 @@ mt7915_post_channel_switch(struct ieee80
  	return ret;
  }
  
@@ -55,7 +55,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int mt7915_mac_sta_add(struct mt76_dev *mdev, struct ieee80211_vif *vif,
  		       struct ieee80211_sta *sta)
  {
-@@ -2112,6 +2132,7 @@ const struct ieee80211_ops mt7915_ops =
+@@ -2219,6 +2239,7 @@ const struct ieee80211_ops mt7915_ops =
  	.get_txpower = mt76_get_txpower,
  	.set_sar_specs = mt7915_set_sar_specs,
  	.post_channel_switch = mt7915_post_channel_switch,

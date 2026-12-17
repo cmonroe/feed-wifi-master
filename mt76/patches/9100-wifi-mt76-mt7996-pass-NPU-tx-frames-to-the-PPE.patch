@@ -15,7 +15,10 @@ so no txp parsing is needed and MLO links get their own band.
 
 On receive, hand the CPU reason to the PPE instead of filtering on
 one reason value in mt76; the PPE driver owns the reason semantics
-and needs the value for other reasons as well.
+and needs the value for other reasons as well. Set the hash of the
+frame to the FOE index without mixing it, because the PPE driver
+reads the index back from the low 16 bits of the hash when the frame
+is sent.
 
 The tx op is optional in struct airoha_ppe_dev, so an airoha driver
 without it links and the call is a no-op. The wdma index rule is
@@ -28,8 +31,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  mt7996/mac.c     |   17 +++++++++++++++++
  mt7996/main.c    |    8 +++-----
  mt7996/mt7996.h  |   10 ++++++++++
- npu.c            |   21 +++++++++++++++++----
- 6 files changed, 86 insertions(+), 13 deletions(-)
+ npu.c            |   27 ++++++++++++++++++++++-----
+ 6 files changed, 91 insertions(+), 14 deletions(-)
 
 --- a/airoha_offload.h
 +++ b/airoha_offload.h
@@ -98,7 +101,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #endif
 --- a/mt76.h
 +++ b/mt76.h
-@@ -2086,6 +2086,8 @@ int mt76_testmode_alloc_skb(struct mt76_
+@@ -2091,6 +2091,8 @@ int mt76_testmode_alloc_skb(struct mt76_
  #ifdef CONFIG_MT76_NPU
  void mt76_npu_check_ppe(struct mt76_dev *dev, struct sk_buff *skb,
  			u32 info);
@@ -107,7 +110,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int mt76_npu_dma_add_buf(struct mt76_phy *phy, struct mt76_queue *q,
  			 struct sk_buff *skb, struct mt76_queue_buf *buf,
  			 void *txwi_ptr);
-@@ -2109,6 +2111,12 @@ static inline void mt76_npu_check_ppe(st
+@@ -2114,6 +2116,12 @@ static inline void mt76_npu_check_ppe(st
  {
  }
  
@@ -143,7 +146,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int mt7996_tx_prepare_skb(struct mt76_dev *mdev, void *txwi_ptr,
  			  enum mt76_txq_id qid, struct mt76_wcid *wcid,
  			  struct ieee80211_sta *sta,
-@@ -1432,6 +1446,9 @@ int mt7996_tx_prepare_skb(struct mt76_de
+@@ -1439,6 +1453,9 @@ int mt7996_tx_prepare_skb(struct mt76_de
  
  		txp->fw.token = cpu_to_le16(id);
  		txp->fw.rept_wds_wcid = cpu_to_le16(sta ? wcid->idx : 0xfff);
@@ -155,7 +158,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	tx_info->skb = NULL;
 --- a/mt7996/main.c
 +++ b/mt7996/main.c
-@@ -5426,11 +5426,9 @@ mt7996_net_fill_forward_path(struct ieee
+@@ -5501,11 +5501,9 @@ mt7996_net_fill_forward_path(struct ieee
  		path->mtk_wdma.wdma_idx = wed->wdma_idx;
  	else
  #endif
@@ -172,7 +175,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	path->mtk_wdma.wcid = msta_link->wcid.idx;
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -1092,6 +1092,16 @@ mt7996_band_valid(struct mt7996_dev *dev
+@@ -1096,6 +1096,16 @@ mt7996_band_valid(struct mt7996_dev *dev
  	return band <= MT_BAND2;
  }
  
@@ -191,10 +194,16 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  {
 --- a/npu.c
 +++ b/npu.c
-@@ -151,17 +151,30 @@ void mt76_npu_check_ppe(struct mt76_dev
+@@ -175,18 +175,35 @@ void mt76_npu_check_ppe(struct mt76_dev
+ 	if (hash == FIELD_MAX(NPU_RX_DMA_FOE_ID_MASK))
+ 		goto out;
  
- 	hash = FIELD_GET(NPU_RX_DMA_FOE_ID_MASK, info);
- 	skb_set_hash(skb, hash, PKT_HASH_TYPE_L4);
+-	skb_set_hash(skb, jhash_1word(hash, 0), PKT_HASH_TYPE_L4);
++	/* the Airoha PPE driver reads the FOE index of a frame from the low
++	 * 16 bits of its hash and stores the CPU reason above them, so the
++	 * index is not mixed
++	 */
++	skb_set_hash(skb, hash, PKT_HASH_TYPE_L4);
 +	skb_set_mac_header(skb, 0);
  
  	reason = FIELD_GET(NPU_RX_DMA_CRSN_MASK, info);

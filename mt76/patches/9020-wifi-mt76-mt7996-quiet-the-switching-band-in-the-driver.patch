@@ -2,46 +2,32 @@ From: Chad Monroe <chad@monroe.io>
 Date: Fri, 25 Sep 2026 11:21:15 -0700
 Subject: [PATCH] wifi: mt76: mt7996: quiet the switching band in the driver
 
-A CSA with block_tx stops every hardware queue of the wiphy, because
-the driver has no per-queue control. With one wiphy for all radios,
-a radar on 5 GHz stops TX on 2.4 and 6 GHz as well, for the CSA
-countdown. A mesh backhaul on another band loses its link in that
-time. The pause of the MLD peers of a switching link and the hold of
+mt7996 tells mac80211 that it handles the quiet of a channel switch,
+so a CSA with block_tx does not stop the hardware queues of the
+wiphy. The pause of the MLD peers of a switching link and the hold of
 the AP of a station do not quiet a client of an AP link that is not
 an MLD.
 
-The driver now quiets only the band of the switching link and tells
-mac80211 that it handles the quiet. An AP link quiets once its CSA
-beacon is set, a station link as soon as a beacon or a protected
-frame carries the CSA; both resume when the switch completes or
-aborts, or when the link goes away. A CAC after the switch is part of
-the switch, so the band stays quiet until it ends. A CSA in an
-unprotected action frame gets no quiet until a beacon confirms it, as
-with other drivers that handle the quiet. Host frames for a band in
-CAC also wait in the host queues, because the firmware mutes the band
-and holds its frames until the CAC ends.
+The driver quiets the band of the switching link. An AP link quiets
+once its CSA beacon is set, a station link as soon as a beacon or a
+protected frame carries the CSA; both resume when the switch
+completes or aborts, or when the link goes away. A CAC after the
+switch is part of the switch, so the band stays quiet until it ends.
+A CSA in an unprotected action frame gets no quiet until a beacon
+confirms it, as with other drivers that handle the quiet. Host frames
+for a band in CAC also wait in the host queues, because the firmware
+mutes the band and holds its frames until the CAC ends.
 
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- mt7996/init.c   |    1
  mt7996/mac.c    |   28 ++++++++++++++++++++++----
  mt7996/main.c   |   59 +++++++++++++++++++++++++++++++++++++++++++++++++++++---
  mt7996/mt7996.h |    4 +++
- 4 files changed, 85 insertions(+), 7 deletions(-)
+ 3 files changed, 84 insertions(+), 7 deletions(-)
 
---- a/mt7996/init.c
-+++ b/mt7996/init.c
-@@ -746,6 +746,7 @@ mt7996_init_wiphy(struct ieee80211_hw *h
- 	ieee80211_hw_set(hw, CHANCTX_STA_CSA);
- 	ieee80211_hw_set(hw, CONNECTION_MONITOR);
- 	ieee80211_hw_set(hw, SINGLE_SCAN_ON_ALL_BANDS);
-+	ieee80211_hw_set(hw, HANDLES_QUIET_CSA);
- 	ieee80211_hw_set(hw, DEFERRED_AIRTIME_REPORT);
- 	ieee80211_hw_set(hw, AP_REMOVAL_BEACON_HOLD);
- 
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -2906,6 +2906,8 @@ mt7996_mac_restart_state_reset(struct mt
+@@ -2914,6 +2914,8 @@ mt7996_mac_restart_state_reset(struct mt
  		phy->rxfilter |= MT_WF_RFCR_DROP_OTHER_UC;
  		phy->beacon_rate = -1;
  		phy->inband_discov_link = NULL;
@@ -50,7 +36,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  	dev->mld_idx_mask = 0;
  	dev->mld_remap_idx_mask = 0;
-@@ -3030,6 +3032,9 @@ mt7996_mac_reset_vif_iter(void *data, u8
+@@ -3038,6 +3040,9 @@ mt7996_mac_reset_vif_iter(void *data, u8
  	struct mt7996_dev *dev = data;
  	int i;
  
@@ -60,7 +46,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	/* a restart that fails calls no remove_interface for the interface */
  	hrtimer_cancel(&priv->reconf_timer);
  	hrtimer_cancel(&priv->reconf_start_timer);
-@@ -4217,6 +4222,21 @@ void mt7996_dfs_set_radar_required(struc
+@@ -4236,6 +4241,21 @@ void mt7996_dfs_set_radar_required(struc
  						 NL80211_IFTYPE_AP) > 0);
  }
  
@@ -82,7 +68,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int mt7996_dfs_init_radar_detector(struct mt7996_phy *phy)
  {
  	struct mt7996_dev *dev = phy->dev;
-@@ -4246,7 +4266,7 @@ int mt7996_dfs_init_radar_detector(struc
+@@ -4265,7 +4285,7 @@ int mt7996_dfs_init_radar_detector(struc
  		if (err < 0)
  			return err;
  
@@ -91,7 +77,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  
  	if (dfs_state == MT_DFS_STATE_CAC)
-@@ -4254,11 +4274,11 @@ int mt7996_dfs_init_radar_detector(struc
+@@ -4273,11 +4293,11 @@ int mt7996_dfs_init_radar_detector(struc
  
  	err = mt7996_mcu_rdd_cmd(dev, RDD_CAC_END, rdd_idx, 0);
  	if (err < 0) {
@@ -105,7 +91,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	return 0;
  
  stop:
-@@ -4267,7 +4287,7 @@ stop:
+@@ -4286,7 +4306,7 @@ stop:
  		return err;
  
  	mt7996_dfs_stop_radar_detector(phy);
@@ -116,7 +102,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
 --- a/mt7996/main.c
 +++ b/mt7996/main.c
-@@ -145,6 +145,9 @@ static void mt7996_stop_phy(struct mt799
+@@ -157,6 +157,9 @@ static void mt7996_stop_phy(struct mt799
  	mt7996_mcu_rdd_resume_tx(phy);
  	mt7996_mcu_set_radio_en(phy, false);
  
@@ -126,7 +112,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	clear_bit(MT76_STATE_RUNNING, &phy->mt76->state);
  	/* a chip power on sends the stored EDCCA values before mt7996_run() */
  	mt7996_edcca_user_clear(phy);
-@@ -868,6 +871,31 @@ mt7996_vif_csa_quiet_set(struct mt7996_d
+@@ -883,6 +886,31 @@ mt7996_vif_csa_quiet_set(struct mt7996_d
  	mt7996_vif_quiet_update(dev, vif);
  }
  
@@ -158,7 +144,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  void mt7996_vif_link_remove(struct mt76_phy *mphy, struct ieee80211_vif *vif,
  			    struct ieee80211_bss_conf *link_conf,
  			    struct mt76_vif_link *mlink)
-@@ -878,6 +906,8 @@ void mt7996_vif_link_remove(struct mt76_
+@@ -893,6 +921,8 @@ void mt7996_vif_link_remove(struct mt76_
  	unsigned int link_id = msta_link->wcid.link_id;
  	struct mt7996_phy *phy = mphy->priv;
  
@@ -167,7 +153,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	/* Hw requires to destroy active links tearing down the interface, so
  	 * postpone it removing the interface.
  	 */
-@@ -1545,6 +1575,9 @@ mt7996_link_beacon_update(struct ieee802
+@@ -1561,6 +1591,9 @@ mt7996_link_beacon_update(struct ieee802
  		return;
  	}
  
@@ -177,7 +163,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	/* a CSA beacon upload in the last interval before the switch cancels
  	 * it, and uploads after the switch start a new countdown
  	 */
-@@ -1759,6 +1792,8 @@ mt7996_post_channel_switch(struct ieee80
+@@ -1775,6 +1808,8 @@ mt7996_post_channel_switch(struct ieee80
  		ret = mt7996_mcu_rdd_resume_tx(phy);
  
  out:
@@ -186,7 +172,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mt7996_vif_csa_quiet_set(dev, vif, link_conf->link_id, false);
  	mutex_unlock(&dev->mt76.mutex);
  
-@@ -1772,6 +1807,7 @@ mt7996_pre_channel_switch(struct ieee802
+@@ -1788,6 +1823,7 @@ mt7996_pre_channel_switch(struct ieee802
  	struct mt7996_dev *dev = mt7996_hw_dev(hw);
  	struct cfg80211_chan_def *c = &ch_switch->chandef;
  	struct mt7996_phy *phy = mt7996_band_phy(dev, c->chan->band);
@@ -194,7 +180,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	mutex_lock(&dev->mt76.mutex);
  
-@@ -1781,10 +1817,23 @@ mt7996_pre_channel_switch(struct ieee802
+@@ -1797,10 +1833,23 @@ mt7996_pre_channel_switch(struct ieee802
  		dev->bg_nxt_freq = 0;
  
  	/* mac80211 ends the switch of an inactive link with no driver call */
@@ -221,7 +207,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mutex_unlock(&dev->mt76.mutex);
  
  	return 0;
-@@ -1803,8 +1852,12 @@ mt7996_abort_channel_switch(struct ieee8
+@@ -1819,8 +1868,12 @@ mt7996_abort_channel_switch(struct ieee8
  			    struct ieee80211_bss_conf *link_conf)
  {
  	struct mt7996_dev *dev = mt7996_hw_dev(hw);
@@ -236,7 +222,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -500,6 +500,9 @@ struct mt7996_vif_link {
+@@ -503,6 +503,9 @@ struct mt7996_vif_link {
  	/* MT_TXD6_BW of the template that the firmware stores */
  	u8 bcn_txd_bw;
  
@@ -246,7 +232,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	/* BSS of each partner CSA entry that the last command named; the
  	 * firmware keeps a count and a Max Channel Switch Time per entry
  	 */
-@@ -761,6 +764,7 @@ struct mt7996_phy {
+@@ -760,6 +763,7 @@ struct mt7996_phy {
  	bool radar_required;
  	bool offchan_bcn_stopped;
  	bool fw_offchannel;

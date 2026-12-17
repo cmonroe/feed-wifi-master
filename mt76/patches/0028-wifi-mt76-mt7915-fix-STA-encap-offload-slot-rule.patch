@@ -20,8 +20,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7915/main.c
 +++ b/mt7915/main.c
-@@ -203,6 +203,22 @@ static void mt7915_init_bitrate_mask(str
- 	}
+@@ -233,6 +233,22 @@ static int mt7915_wcid_alloc(struct mt79
+ 	return idx;
  }
  
 +/* Also called from mt7915_add_interface() under dev->mt76.mutex, and
@@ -43,7 +43,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static int mt7915_add_interface(struct ieee80211_hw *hw,
  				struct ieee80211_vif *vif)
  {
-@@ -269,10 +285,8 @@ static int mt7915_add_interface(struct i
+@@ -299,10 +315,8 @@ static int mt7915_add_interface(struct i
  		mtxq->wcid = idx;
  	}
  
@@ -55,7 +55,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	mt7915_init_bitrate_mask(vif);
  	memset(&mvif->cap, -1, sizeof(mvif->cap));
-@@ -2076,6 +2090,7 @@ const struct ieee80211_ops mt7915_ops =
+@@ -2183,6 +2197,7 @@ const struct ieee80211_ops mt7915_ops =
  	.sta_statistics = mt7915_sta_statistics,
  	.sta_set_txpwr = mt7915_sta_set_txpwr,
  	.sta_set_4addr = mt7915_sta_set_4addr,

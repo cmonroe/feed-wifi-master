@@ -23,7 +23,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7996/debugfs.c
 +++ b/mt7996/debugfs.c
-@@ -123,7 +123,7 @@ mt7996_sys_recovery_get(struct file *fil
+@@ -124,7 +124,7 @@ mt7996_sys_recovery_get(struct file *fil
  	char *buff;
  	int desc = 0;
  	ssize_t ret;
@@ -32,7 +32,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	if (mt7996_chip_is_off(dev))
  		return -ENODEV;
-@@ -198,9 +198,10 @@ mt7996_sys_recovery_get(struct file *fil
+@@ -199,9 +199,10 @@ mt7996_sys_recovery_get(struct file *fil
  			  "::E  R , SER_LMAC_WISR7_B2 = 0x%08x\n",
  			  mt76_rr(dev, MT_SWDEF_LAMC_WISR7_BN2_STATS));
  	desc += scnprintf(buff + desc, bufsz - desc,
@@ -47,7 +47,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	kfree(buff);
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -2368,7 +2368,12 @@ mt7996_wait_reset_state(struct mt7996_de
+@@ -2375,7 +2375,12 @@ mt7996_wait_reset_state(struct mt7996_de
  				 dev->recovery.restart,
  				 MT7996_RESET_TIMEOUT);
  
@@ -61,7 +61,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	return ret && !dev->recovery.restart;
  }
  
-@@ -3050,13 +3055,19 @@ mt7996_mac_reset_napi_enable(struct mt79
+@@ -3060,13 +3065,19 @@ mt7996_mac_reset_napi_enable(struct mt79
  static void
  mt7996_mac_reset_l1_abort(struct mt7996_dev *dev)
  {
@@ -82,7 +82,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	spin_unlock_bh(&dev->mt76.lock);
  }
  
-@@ -3107,7 +3118,7 @@ void mt7996_mac_reset_work(struct work_s
+@@ -3117,7 +3128,7 @@ void mt7996_mac_reset_work(struct work_s
  
  		if (READ_ONCE(dev->recovery.state) & MT_MCU_CMD_WA_WDT)
  			dev->recovery.wa_reset_count++;
@@ -93,7 +93,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		mt7996_mac_full_reset(dev);
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -744,6 +744,7 @@ struct mt7996_dev {
+@@ -743,6 +743,7 @@ struct mt7996_dev {
  		u32 state;
  		u32 wa_reset_count;
  		u32 wm_reset_count;

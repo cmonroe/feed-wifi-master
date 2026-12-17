@@ -53,7 +53,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  mt76_macaddr_taken(struct mt76_phy *phy)
 --- a/mt76.h
 +++ b/mt76.h
-@@ -1482,6 +1482,7 @@ void mt76_seq_puts_array(struct seq_file
+@@ -1486,6 +1486,7 @@ void mt76_seq_puts_array(struct seq_file
  			 s8 *val, int len);
  
  int mt76_eeprom_init(struct mt76_dev *dev, int len);
@@ -103,7 +103,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #define FEM_INT	0
 --- a/mt7996/init.c
 +++ b/mt7996/init.c
-@@ -1418,6 +1418,38 @@ void mt7996_afe_init(struct mt7996_dev *
+@@ -1454,6 +1454,38 @@ void mt7996_afe_init(struct mt7996_dev *
  	mt76_rmw(dev, MT_AFE_CTL_BAND_PLL_03(MT_BAND1), MT_AFE_CTL_BAND_PLL_03_MSB_EN, 0);
  }
  
@@ -142,7 +142,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static int mt7996_init_hardware(struct mt7996_dev *dev)
  {
  	int i, ret;
-@@ -1447,6 +1479,10 @@ static int mt7996_init_hardware(struct m
+@@ -1482,6 +1514,10 @@ static int mt7996_init_hardware(struct m
  	if (ret)
  		goto error;
  
@@ -155,7 +155,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		goto error;
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -2508,7 +2508,7 @@ mt7996_rx_napi_reset_skip(struct mt7996_
+@@ -2515,7 +2515,7 @@ mt7996_rx_napi_reset_skip(struct mt7996_
  {
  	struct mt76_queue *q = &dev->mt76.q_rx[qid];
  
@@ -164,7 +164,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		return true;
  
  	if (!mt76_queue_is_wed_rro(q))
-@@ -2580,54 +2580,34 @@ mt7996_wed_poll_set(struct mt7996_dev *d
+@@ -2587,54 +2587,34 @@ mt7996_wed_poll_set(struct mt7996_dev *d
  		mtk_wed_device_pcie_int_poll_set(&mdev->mmio.wed, enable);
  }
  
@@ -232,7 +232,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		/* a poll reads ring registers outside the register fence, and
  		 * the next try disables the NAPIs again
  		 */
-@@ -2649,7 +2629,7 @@ __mt7996_mac_restart_hw(struct mt7996_de
+@@ -2656,7 +2636,7 @@ __mt7996_mac_restart_hw(struct mt7996_de
  		mt76_wr(dev, MT_INT1_MASK_CSR, dev->mt76.mmio.irqmask);
  		mt76_wr(dev, MT_INT1_SOURCE_CSR, ~0);
  	}
@@ -241,7 +241,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		mt76_wr(dev, MT_PCIE_MAC_INT_ENABLE, 0xff);
  		if (dev->hif2)
  			mt76_wr(dev, MT_PCIE1_MAC_INT_ENABLE, 0xff);
-@@ -2657,6 +2637,83 @@ __mt7996_mac_restart_hw(struct mt7996_de
+@@ -2664,6 +2644,83 @@ __mt7996_mac_restart_hw(struct mt7996_de
  
  	mt7996_afe_init(dev);
  
@@ -327,7 +327,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (ret)
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -1098,6 +1098,7 @@ void mt7996_rro_hw_init(struct mt7996_de
+@@ -1102,6 +1102,7 @@ void mt7996_rro_hw_init(struct mt7996_de
  void mt7996_wfsys_reset(struct mt7996_dev *dev);
  void mt7996_afe_init(struct mt7996_dev *dev);
  int mt7996_pci_chip_reset(struct mt7996_dev *dev);
@@ -335,7 +335,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  irqreturn_t mt7996_irq_handler(int irq, void *dev_instance);
  u64 __mt7996_get_tsf(struct ieee80211_hw *hw, struct mt7996_vif_link *link);
  int mt7996_register_device(struct mt7996_dev *dev);
-@@ -1110,6 +1111,7 @@ void mt7996_vif_link_remove(struct mt76_
+@@ -1114,6 +1115,7 @@ void mt7996_vif_link_remove(struct mt76_
  			    struct ieee80211_bss_conf *link_conf,
  			    struct mt76_vif_link *mlink);
  int mt7996_eeprom_init(struct mt7996_dev *dev);
@@ -343,7 +343,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int mt7996_eeprom_parse_hw_cap(struct mt7996_dev *dev, struct mt7996_phy *phy);
  int mt7996_eeprom_get_target_power(struct mt7996_dev *dev,
  				   struct ieee80211_channel *chan);
-@@ -1427,6 +1429,7 @@ void mt7996_mac_update_beacons(struct mt
+@@ -1432,6 +1434,7 @@ void mt7996_mac_update_beacons(struct mt
  void mt7996_mac_set_coverage_class(struct mt7996_phy *phy);
  void mt7996_mac_work(struct work_struct *work);
  void mt7996_mac_reset_work(struct work_struct *work);
@@ -353,7 +353,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  void mt7996_mac_dump_work(struct work_struct *work);
 --- a/mt7996/pci.c
 +++ b/mt7996/pci.c
-@@ -452,18 +452,25 @@ static int mt7996_pci_module_reset(struc
+@@ -449,18 +449,25 @@ static int mt7996_pci_module_reset(struc
  	return err;
  }
  

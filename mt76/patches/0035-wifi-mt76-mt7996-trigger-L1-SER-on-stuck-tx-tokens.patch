@@ -25,7 +25,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -1301,6 +1301,7 @@ int mt7996_tx_prepare_skb(struct mt76_de
+@@ -1305,6 +1305,7 @@ int mt7996_tx_prepare_skb(struct mt76_de
  	t = (struct mt76_txwi_cache *)(txwi + mdev->drv->txwi_size);
  	t->skb = tx_info->skb;
  	t->wcid = wcid->idx;
@@ -33,8 +33,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	t->jiffies = jiffies;
  
  	id = mt76_token_consume(mdev, &t, wcid->phy_idx);
-@@ -3376,6 +3377,31 @@ void mt7996_mac_update_stats(struct mt79
- 	}
+@@ -3390,6 +3391,31 @@ void mt7996_mac_update_ple_stats(struct
+ 		dev->tx_amsdu[i] += mt76_rr(dev, MT_PLE_AMSDU_PACK_MSDU_CNT(i));
  }
  
 +static void mt7996_mac_token_check(struct mt7996_phy *phy)
@@ -65,7 +65,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  void mt7996_mac_sta_rc_work(struct work_struct *work)
  {
  	struct mt7996_dev *dev = container_of(work, struct mt7996_dev, rc_work);
-@@ -3480,6 +3506,10 @@ void mt7996_mac_work(struct work_struct
+@@ -3495,6 +3521,10 @@ void mt7996_mac_work(struct work_struct
  				mt7996_mcu_get_all_sta_info(phy,
  							    UNI_ALL_STA_TXRX_MSDU_COUNT);
  		}
@@ -95,7 +95,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #define MT_LED_PHYS(_n)				(MT_LED_TOP_BASE + (_n))
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
-@@ -9793,7 +9793,8 @@ int mt7996_mcu_set_ser(struct mt7996_dev
+@@ -9798,7 +9798,8 @@ int mt7996_mcu_set_ser(struct mt7996_dev
  	case UNI_CMD_SER_TRIGGER:
  		req.trigger.method = val;
  		req.trigger.band = band;

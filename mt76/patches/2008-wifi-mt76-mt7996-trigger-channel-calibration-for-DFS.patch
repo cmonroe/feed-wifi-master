@@ -22,7 +22,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7996/main.c
 +++ b/mt7996/main.c
-@@ -26,6 +26,11 @@ int mt7996_run(struct mt7996_phy *phy)
+@@ -39,6 +39,11 @@ int mt7996_run(struct mt7996_phy *phy)
  	if (ret)
  		goto disable_radio;
  
@@ -34,7 +34,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	ret = mt7996_mcu_set_thermal_throttling(phy, MT7996_THERMAL_THROTTLE_MAX -
  						     phy->cdev_state);
  	if (ret)
-@@ -100,6 +105,8 @@ static void mt7996_stop_phy(struct mt799
+@@ -112,6 +117,8 @@ static void mt7996_stop_phy(struct mt799
  	dev = phy->dev;
  
  	cancel_delayed_work_sync(&phy->mt76->mac_work);
@@ -43,7 +43,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	mutex_lock(&dev->mt76.mutex);
  
-@@ -5226,6 +5233,44 @@ out:
+@@ -5301,6 +5308,44 @@ out:
  	return ret;
  }
  
@@ -88,7 +88,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  const struct ieee80211_ops mt7996_ops = {
  	.add_chanctx = mt76_add_chanctx,
  	.remove_chanctx = mt76_remove_chanctx,
-@@ -5260,6 +5305,7 @@ const struct ieee80211_ops mt7996_ops =
+@@ -5335,6 +5380,7 @@ const struct ieee80211_ops mt7996_ops =
  	.post_channel_switch = mt7996_post_channel_switch,
  	.abort_channel_switch = mt7996_abort_channel_switch,
  	.channel_switch_rx_beacon = mt7996_channel_switch_rx_beacon,
