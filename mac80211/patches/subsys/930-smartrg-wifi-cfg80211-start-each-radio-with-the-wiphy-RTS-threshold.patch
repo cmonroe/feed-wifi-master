@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Chad Monroe <chad@monroe.io>
+Date: Thu, 17 Dec 2026 09:07:50 -0800
+Subject: [PATCH] wifi: cfg80211: start each radio with the wiphy RTS threshold
+
+wiphy_register() sets the RTS threshold of each radio to (u32)-1,
+which disables RTS, and ignores a default that the driver set in
+wiphy->rts_threshold. mt7996 sets a default there and sends the
+threshold of the radio to the firmware at radio start, so each of its
+radios starts without RTS until user space sets a threshold.
+
+Each radio now starts with the threshold of the wiphy, which is
+(u32)-1 unless the driver changed it.
+
+Fixes: 264637941cf4 ("wifi: cfg80211: Add Support to Set RTS Threshold for each Radio")
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ net/wireless/core.c |   10 ++++++----
+ 1 file changed, 6 insertions(+), 4 deletions(-)
+
+--- a/net/wireless/core.c
++++ b/net/wireless/core.c
+@@ -1138,12 +1138,14 @@ int wiphy_register(struct wiphy *wiphy)
+ 		if (!wiphy->radio_cfg)
+ 			return -ENOMEM;
+ 		/*
+-		 * Initialize wiphy radio parameters to IEEE 802.11
+-		 * MIB default values. RTS threshold is disabled by
+-		 * default with the special -1 value.
++		 * Each radio starts with the RTS threshold of the wiphy.
++		 * wiphy_new_nm() sets the IEEE 802.11 MIB default, the
++		 * special -1 value that disables RTS, and a driver can
++		 * set its own default before it registers.
+ 		 */
+ 		for (idx = 0; idx < wiphy->n_radio; idx++)
+-			wiphy->radio_cfg[idx].rts_threshold = (u32)-1;
++			wiphy->radio_cfg[idx].rts_threshold =
++				wiphy->rts_threshold;
+ 	}
+ 
+ 	/* check and set up bitrates */
