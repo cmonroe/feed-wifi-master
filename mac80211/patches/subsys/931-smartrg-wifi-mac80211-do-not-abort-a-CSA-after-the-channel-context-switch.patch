@@ -1,0 +1,67 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Chad Monroe <chad@monroe.io>
+Date: Thu, 17 Dec 2026 19:45:56 -0800
+Subject: [PATCH] wifi: mac80211: do not abort a CSA after the channel context switch
+
+When the channel context of a station link has switched to the CSA
+target, ieee80211_link_chanctx_reservation_complete() queues the
+switch work again, and only that work sets waiting_bcn. The device
+already receives on the new channel by then, so the interface work
+with the first beacon from there can run before the switch work.
+Without a CSA element, that beacon makes
+ieee80211_sta_process_chanswitch() abort a switch that has already
+happened: the link stays on the new channel, but
+cfg80211_ch_switch_notify() is never called.
+
+Do not abort once the link uses the target channel context. The
+queued switch work then waits for a beacon as usual, and the next
+beacon ends the switch. An abort by the AP before the switch, and a
+beacon that still carries the CSA element, are handled as before.
+
+Do not apply the bandwidth of that first beacon either. The switch
+work drops the connection when the channel request of the link is no
+longer the one of the CSA, and the beacon can give another width, for
+example after a CSA without a Wide Bandwidth Channel Switch element.
+The beacon that ends the switch applies the width, as it does when
+the switch work runs first.
+
+Fixes: b9cc81d827ed ("mac80211: abort CSA if beacon does not include CSA IEs")
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ net/mac80211/mlme.c |   17 ++++++++++++++++-
+ 1 file changed, 16 insertions(+), 1 deletion(-)
+
+--- a/net/mac80211/mlme.c
++++ b/net/mac80211/mlme.c
+@@ -3754,6 +3754,15 @@ ieee80211_sta_process_chanswitch(struct
+ 				 * so we'll get to the check below.
+ 				 */
+ 			} else if (res) {
++				/*
++				 * The link already uses the target channel
++				 * context, so the switch happened, and the
++				 * queued switch work waits for the next beacon.
++				 */
++				if (!link->reserved_chanctx &&
++				    ieee80211_chanreq_identical(&link->conf->chanreq,
++								&link->csa.chanreq))
++					return;
+ 				ieee80211_sta_abort_chanswitch(link, false);
+ 				return;
+ 			} else {
+@@ -9284,8 +9293,14 @@ static void ieee80211_rx_mgmt_beacon(str
+ 
+ 	changed |= ieee80211_recalc_twt_req(sdata, sband, link, link_sta, elems);
+ 
+-	/* a beacon that announces a switch describes the channel before it */
++	/*
++	 * A beacon that announces a switch describes the channel before it.
++	 * After the context switch, the queued switch work must still find
++	 * the channel request of the CSA, so the width waits for the beacon
++	 * that ends the switch.
++	 */
+ 	if (!elems->ch_switch_ie && !elems->ext_chansw_ie &&
++	    (!bss_conf->csa_active || link->reserved_chanctx) &&
+ 	    ieee80211_config_bw(link, elems, true, &changed,
+ 				IEEE80211_STYPE_BEACON)) {
+ 		ieee80211_set_disassoc(sdata, IEEE80211_STYPE_DEAUTH,
