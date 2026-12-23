@@ -1,0 +1,177 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Tue, 22 Dec 2026 18:30:00 -0800
+Subject: [PATCH] wifi: mt76: mt7996: override wrong A-die straps from the
+ EEPROM
+
+A module reset latches the A-die straps again. If the firmware drives
+a strap pin as a GPIO output at that time, as it does while the
+background radar chain runs, an MT7996 with three A-dies latches the
+straps of the variant with two, and a reboot keeps that latch. The
+next probe then loads the firmware of the wrong variant, rejects the
+EEPROM of the board and runs with fewer antennas.
+
+If the straps give two A-dies but the device tree EEPROM has more TX
+paths than that variant, run as the variant with three A-dies. Also
+set the force field of the trap register. It corrects the pin level
+that the register reports, and the latched bit does not change.
+
+Suggested-by: Ryder Lee <ryder.lee@mediatek.com>
+Signed-off-by: Chad Monroe <chad@monroe.io>
+--- a/eeprom.c
++++ b/eeprom.c
+@@ -151,7 +151,7 @@ exit:
+ }
+ EXPORT_SYMBOL_GPL(mt76_get_of_data_from_nvmem);
+ 
+-static int mt76_get_of_eeprom(struct mt76_dev *dev, void *eep, int len)
++int mt76_get_of_eeprom(struct mt76_dev *dev, void *eep, int len)
+ {
+ 	struct device_node *np = dev->dev->of_node;
+ 	int ret;
+@@ -169,6 +169,7 @@ static int mt76_get_of_eeprom(struct mt7
+ 
+ 	return mt76_get_of_data_from_nvmem(dev, eep, "eeprom", len);
+ }
++EXPORT_SYMBOL_GPL(mt76_get_of_eeprom);
+ 
+ static bool
+ mt76_macaddr_taken(struct mt76_phy *phy)
+--- a/mt76.h
++++ b/mt76.h
+@@ -1468,6 +1468,7 @@ void mt76_seq_puts_array(struct seq_file
+ 			 s8 *val, int len);
+ 
+ int mt76_eeprom_init(struct mt76_dev *dev, int len);
++int mt76_get_of_eeprom(struct mt76_dev *dev, void *eep, int len);
+ int mt76_eeprom_override(struct mt76_phy *phy);
+ int mt76_get_of_data_from_mtd(struct mt76_dev *dev, void *eep, int offset, int len);
+ int mt76_get_of_data_from_nvmem(struct mt76_dev *dev, void *eep,
+--- a/mt7996/eeprom.c
++++ b/mt7996/eeprom.c
+@@ -95,6 +95,53 @@ mt7996_eeprom_parse_stream(const u8 *eep
+ 	}
+ }
+ 
++/* TX paths per band of an MT7996 with two A-dies */
++static const u8 mt7996_233_tx_path[] = { 2, 3, 3 };
++/* most TX paths per band that mt7996_eeprom_parse_hw_cap() accepts */
++#define MT7996_EEPROM_TX_PATH_MAX	5
++
++/* The device tree EEPROM can be read before the firmware load. Returns 1 if
++ * it has more TX paths than two A-dies provide, and 0 if it does not or if
++ * no EEPROM with the MT7996 chip ID is found. Returns -EPROBE_DEFER while
++ * the nvmem provider is missing, and -ENOMEM.
++ */
++int mt7996_eeprom_of_exceeds_233(struct mt7996_dev *dev)
++{
++	u8 path, rx_path, nss, *eeprom;
++	int i, ret;
++
++	eeprom = kzalloc(MT7996_EEPROM_SIZE, GFP_KERNEL);
++	if (!eeprom)
++		return -ENOMEM;
++
++	ret = mt76_get_of_eeprom(&dev->mt76, eeprom, MT7996_EEPROM_SIZE);
++	if (ret) {
++		if (ret != -EPROBE_DEFER && ret != -ENOMEM)
++			ret = 0;
++		goto out;
++	}
++
++	if (get_unaligned_le16(eeprom) != MT7996_DEVICE_ID)
++		goto out;
++
++	for (i = 0; i < ARRAY_SIZE(mt7996_233_tx_path); i++) {
++		mt7996_eeprom_parse_stream(eeprom, i, &path, &rx_path, &nss);
++		/* invalid data */
++		if (path > MT7996_EEPROM_TX_PATH_MAX) {
++			ret = 0;
++			break;
++		}
++
++		if (path > mt7996_233_tx_path[i])
++			ret = 1;
++	}
++
++out:
++	kfree(eeprom);
++
++	return ret;
++}
++
+ static bool mt7996_eeprom_variant_valid(struct mt7996_dev *dev, const u8 *def)
+ {
+ #define FEM_INT	0
+--- a/mt7996/init.c
++++ b/mt7996/init.c
+@@ -1258,17 +1258,43 @@ out:
+ 	}
+ }
+ 
++/* A module reset can latch the straps of two A-dies on a board with three,
++ * and a reboot keeps the latch. The force field corrects only the pin level
++ * that the trap register reports. The latched bit does not change.
++ */
++static int mt7996_variant_trap_correct(struct mt7996_dev *dev)
++{
++	int ret;
++
++	ret = mt7996_eeprom_of_exceeds_233(dev);
++	if (ret <= 0)
++		return ret;
++
++	dev_warn(dev->mt76.dev,
++		 "A-die straps do not match the EEPROM, using three A-dies\n");
++	mt76_rmw(dev, MT_PAD_GPIO, MT_PAD_GPIO_FORCE_VAL_2ADIE_TBTC,
++		 MT_PAD_GPIO_FORCE_EN_2ADIE_TBTC);
++
++	return 1;
++}
++
+ static int mt7996_variant_type_init(struct mt7996_dev *dev)
+ {
+ 	u32 val = mt76_rr(dev, MT_PAD_GPIO);
+ 	u8 var_type;
++	int ret;
+ 
+ 	switch (mt76_chip(&dev->mt76)) {
+ 	case MT7996_DEVICE_ID:
+-		if (val & MT_PAD_GPIO_2ADIE_TBTC)
++		var_type = MT7996_VAR_TYPE_444;
++		if (!(val & MT_PAD_GPIO_2ADIE_TBTC))
++			break;
++
++		ret = mt7996_variant_trap_correct(dev);
++		if (ret < 0)
++			return ret;
++		if (!ret)
+ 			var_type = MT7996_VAR_TYPE_233;
+-		else
+-			var_type = MT7996_VAR_TYPE_444;
+ 		break;
+ 	case MT7992_DEVICE_ID:
+ 		if (val & MT_PAD_GPIO_ADIE_SINGLE)
+--- a/mt7996/mt7996.h
++++ b/mt7996/mt7996.h
+@@ -1057,6 +1057,7 @@ int mt7996_eeprom_get_target_power(struc
+ 				   struct ieee80211_channel *chan);
+ s8 mt7996_eeprom_get_power_delta(struct mt7996_dev *dev, int band);
+ bool mt7996_eeprom_has_background_radar(struct mt7996_dev *dev);
++int mt7996_eeprom_of_exceeds_233(struct mt7996_dev *dev);
+ int mt7996_dma_init(struct mt7996_dev *dev);
+ int mt7996_dma_reset(struct mt7996_dev *dev, bool force);
+ void mt7996_dma_prefetch(struct mt7996_dev *dev);
+--- a/mt7996/regs.h
++++ b/mt7996/regs.h
+@@ -795,6 +795,11 @@ enum offs_rev {
+ #define MT_ADIE_CHIP_ID_MASK			GENMASK(31, 16)
+ 
+ #define MT_PAD_GPIO				0x700056f0
++/* [19:15] latched straps, [14:10] pin levels, [9:5] force value,
++ * [4:0] force enable
++ */
++#define MT_PAD_GPIO_FORCE_EN_2ADIE_TBTC		BIT(4)
++#define MT_PAD_GPIO_FORCE_VAL_2ADIE_TBTC	BIT(9)
+ #define MT_PAD_GPIO_ADIE_COMB			GENMASK(16, 15)
+ #define MT_PAD_GPIO_2ADIE_TBTC			BIT(19)
+ /* for mt7992 */

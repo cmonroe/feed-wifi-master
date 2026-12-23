@@ -1,0 +1,917 @@
+From: Ryder Lee <ryder.lee@mediatek.com>
+Date: Fri, 18 Dec 2026 13:46:29 -0800
+Subject: [PATCH] wifi: mt76: mt7996: add PCIe error recovery
+
+A fatal PCIe error on the link of the card, e.g. a completion timeout,
+freezes the link and the next register access aborts the CPU. The router
+then panics, seen in mt76_mmio_rr() from the irq tasklet and in
+mt76_dma_kick_queue(). mt7996 has no PCIe error handler, so the AER core
+can not recover the device.
+
+Add the error handlers:
+- error_detected fences all register access while the link is frozen. It
+  asks for a slot reset if the module can be reset, else it gives the
+  device up.
+- slot_reset restores the config space of the function.
+- resume restarts the chip with a full reset if the registers are
+  fenced. The reset resets the module and unfences them.
+
+Register access is fenced in mt7996_{rr,wr,rmw}, in the dma ring access
+that uses readl/writel directly, and in the mt7996 memcpy. A recovery that
+fails keeps the phys in reset, so that no TX runs without a link.
+
+A fault of the chip does not always raise a PCIe error, only repeated
+MCU timeouts. Hence a full reset also resets the module before it loads
+the firmware again.
+
+The module is reset by the "reset-gpios" of the device node. The reset
+covers both PCIe functions of a chip with a second HIF. It blocks the
+config access of each function and of its port, loads the config space
+that was stored at probe, disables the link of each port for the pulse,
+waits for the links and the functions, and restores and checks the
+config space. GPIO 0 to 31 are switched to input first, so that a pin
+which the firmware drives does not change the A-die straps.
+
+The reset is skipped if another device sits below one of the ports, or
+if the module has a second function that this device does not hold.
+A bind restores BAR0 of a function that a failed reset left at its reset
+values, and skips a second function without memory decode.
+
+The reset gpio is optional. Without it, or when it can not be requested,
+the module can not be reset: a PCIe error gives the device up, and a full
+reset resets only the WFSYS. A module reset latches the A-die
+straps of the chip again, the next patch repairs them at probe.
+
+Co-developed-by: Chad Monroe <chad@monroe.io>
+Signed-off-by: Chad Monroe <chad@monroe.io>
+Signed-off-by: Ryder Lee <ryder.lee@mediatek.com>
+[adapted to openwrt/mt76 at 8ff5a5a13ace]
+---
+--- a/dma.c
++++ b/dma.c
+@@ -201,6 +201,9 @@ mt76_dma_read_dma_idx(struct mt76_queue
+ static void
+ mt76_dma_sync_idx(struct mt76_dev *dev, struct mt76_queue *q)
+ {
++	if (mt76_bus_is_hung(dev))
++		return;
++
+ 	if ((q->flags & MT_QFLAG_WED_RRO_EN) &&
+ 	    (!is_mt7992(dev) || !mt76_npu_device_active(dev)))
+ 		Q_WRITE(q, ring_size, MT_DMA_RRO_EN | q->ndesc);
+@@ -234,7 +237,7 @@ void mt76_dma_queue_reset(struct mt76_de
+ 	}
+ 
+ 	mt76_dma_queue_magic_cnt_init(dev, q);
+-	if (reset_idx) {
++	if (reset_idx && !mt76_bus_is_hung(dev)) {
+ 		if (mt76_queue_is_emi(q))
+ 			*q->emi_cpu_idx = 0;
+ 		else
+@@ -412,6 +415,9 @@ mt76_dma_tx_cleanup_idx(struct mt76_dev
+ static void
+ mt76_dma_kick_queue(struct mt76_dev *dev, struct mt76_queue *q)
+ {
++	if (mt76_bus_is_hung(dev))
++		return;
++
+ 	wmb();
+ 	if (mt76_queue_is_emi(q))
+ 		*q->emi_cpu_idx = cpu_to_le16(q->head);
+@@ -428,6 +434,9 @@ mt76_dma_tx_cleanup(struct mt76_dev *dev
+ 	if (!q || !q->ndesc)
+ 		return;
+ 
++	if (!flush && mt76_bus_is_hung(dev))
++		return;
++
+ 	spin_lock_bh(&q->cleanup_lock);
+ 	if (flush)
+ 		last = -1;
+@@ -1011,6 +1020,9 @@ mt76_dma_rx_process(struct mt76_dev *dev
+ 			    !mt76_queue_is_wed_rro_rxdmad_c(q);
+ 	bool more;
+ 
++	if (mt76_bus_is_hung(dev))
++		return 0;
++
+ 	if ((q->flags & MT_QFLAG_WED_RRO_EN) ||
+ 	    (IS_ENABLED(CONFIG_NET_MEDIATEK_SOC_WED) &&
+ 	     mt76_queue_is_wed_tx_free(q))) {
+--- a/mt76.h
++++ b/mt76.h
+@@ -1348,6 +1348,11 @@ void mt76_mmio_init(struct mt76_dev *dev
+ void mt76_pci_disable_aspm(struct pci_dev *pdev);
+ bool mt76_pci_aspm_supported(struct pci_dev *pdev);
+ 
++static inline bool mt76_bus_is_hung(struct mt76_dev *dev)
++{
++	return unlikely(atomic_read(&dev->bus_hung));
++}
++
+ static inline u16 mt76_chip(struct mt76_dev *dev)
+ {
+ 	return dev->rev >> 16;
+--- a/mt7996/init.c
++++ b/mt7996/init.c
+@@ -1368,15 +1368,21 @@ static void mt7996_stop_hardware(struct
+ 	mt7996_wed_rro_free(dev);
+ }
+ 
++void mt7996_set_afe_pll(struct mt7996_dev *dev)
++{
++	if (!is_mt7992(&dev->mt76))
++		return;
++
++	mt76_rmw(dev, MT_AFE_CTL_BAND_PLL_03(MT_BAND0), MT_AFE_CTL_BAND_PLL_03_MSB_EN, 0);
++	mt76_rmw(dev, MT_AFE_CTL_BAND_PLL_03(MT_BAND1), MT_AFE_CTL_BAND_PLL_03_MSB_EN, 0);
++}
++
+ static int mt7996_init_hardware(struct mt7996_dev *dev)
+ {
+ 	int i, ret;
+ 
+ 	mt76_wr(dev, MT_INT_SOURCE_CSR, ~0);
+-	if (is_mt7992(&dev->mt76)) {
+-		mt76_rmw(dev, MT_AFE_CTL_BAND_PLL_03(MT_BAND0), MT_AFE_CTL_BAND_PLL_03_MSB_EN, 0);
+-		mt76_rmw(dev, MT_AFE_CTL_BAND_PLL_03(MT_BAND1), MT_AFE_CTL_BAND_PLL_03_MSB_EN, 0);
+-	}
++	mt7996_set_afe_pll(dev);
+ 
+ 	INIT_WORK(&dev->wed_rro.work, mt7996_wed_rro_work);
+ 	INIT_LIST_HEAD(&dev->wed_rro.poll_list);
+--- a/mt7996/mac.c
++++ b/mt7996/mac.c
+@@ -2553,6 +2553,24 @@ mt7996_mac_restart(struct mt7996_dev *de
+ 	mt7996_tx_token_put(dev);
+ 	idr_init(&dev->mt76.token);
+ 
++	/* a WFSYS reset alone does not bring every module back, reset the
++	 * whole module; the link must be up again before the DMA reset writes
++	 * the ring registers
++	 */
++	ret = mt7996_pci_chip_reset(dev);
++	if (ret && (ret != -EOPNOTSUPP || mt76_bus_is_hung(&dev->mt76))) {
++		/* the next try disables the NAPIs again */
++		mt76_for_each_q_rx(mdev, i) {
++			if (mtk_wed_device_active(&dev->mt76.mmio.wed) &&
++			    mt76_queue_is_wed_rro(&mdev->q_rx[i]))
++				continue;
++
++			if (mdev->q_rx[i].ndesc)
++				napi_enable(&dev->mt76.napi[i]);
++		}
++		goto out;
++	}
++
+ 	mt7996_dma_reset(dev, true);
+ 
+ 	mt76_for_each_q_rx(mdev, i) {
+@@ -2582,6 +2600,8 @@ mt7996_mac_restart(struct mt7996_dev *de
+ 			mt76_wr(dev, MT_PCIE1_MAC_INT_ENABLE, 0xff);
+ 	}
+ 
++	mt7996_set_afe_pll(dev);
++
+ 	/* load firmware */
+ 	ret = mt7996_mcu_init_firmware(dev);
+ 	if (ret)
+@@ -2650,9 +2670,10 @@ mt7996_mac_restart(struct mt7996_dev *de
+ 	}
+ 
+ out:
+-	/* reset done */
+-	mt7996_for_each_phy(dev, phy)
+-		clear_bit(MT76_RESET, &phy->mt76->state);
++	/* reset done, but no TX may run without a link */
++	if (!mt76_bus_is_hung(&dev->mt76))
++		mt7996_for_each_phy(dev, phy)
++			clear_bit(MT76_RESET, &phy->mt76->state);
+ 
+ 	napi_enable(&dev->mt76.tx_napi);
+ 	local_bh_disable();
+@@ -2987,6 +3008,9 @@ void mt7996_mac_reset_work(struct work_s
+ 	dev = container_of(work, struct mt7996_dev, reset_work);
+ 	hw = mt76_hw(dev);
+ 
++	if (mt76_bus_is_hung(&dev->mt76) && !dev->recovery.restart)
++		return;
++
+ 	/* chip full reset */
+ 	if (dev->recovery.restart) {
+ 		/* disable WA/WM WDT */
+--- a/mt7996/mmio.c
++++ b/mt7996/mmio.c
+@@ -392,6 +392,9 @@ void mt7996_memcpy_fromio(struct mt7996_
+ {
+ 	u32 addr = __mt7996_reg_addr(dev, offset);
+ 
++	if (mt76_bus_is_hung(&dev->mt76))
++		return;
++
+ 	if (addr != INVALID_REG_ADDR) {
+ 		memcpy_fromio(buf, dev->mt76.mmio.regs + addr, len);
+ 		return;
+@@ -408,6 +411,9 @@ static u32 mt7996_rr(struct mt76_dev *md
+ 	struct mt7996_dev *dev = container_of(mdev, struct mt7996_dev, mt76);
+ 	u32 addr = __mt7996_reg_addr(dev, offset), val;
+ 
++	if (mt76_bus_is_hung(mdev))
++		return 0;
++
+ 	if (addr != INVALID_REG_ADDR)
+ 		return dev->bus_ops->rr(mdev, addr);
+ 
+@@ -423,6 +429,9 @@ static void mt7996_wr(struct mt76_dev *m
+ 	struct mt7996_dev *dev = container_of(mdev, struct mt7996_dev, mt76);
+ 	u32 addr = __mt7996_reg_addr(dev, offset);
+ 
++	if (mt76_bus_is_hung(mdev))
++		return;
++
+ 	if (addr != INVALID_REG_ADDR) {
+ 		dev->bus_ops->wr(mdev, addr, val);
+ 		return;
+@@ -438,6 +447,9 @@ static u32 mt7996_rmw(struct mt76_dev *m
+ 	struct mt7996_dev *dev = container_of(mdev, struct mt7996_dev, mt76);
+ 	u32 addr = __mt7996_reg_addr(dev, offset);
+ 
++	if (mt76_bus_is_hung(mdev))
++		return 0;
++
+ 	if (addr != INVALID_REG_ADDR)
+ 		return dev->bus_ops->rmw(mdev, addr, mask, val);
+ 
+--- a/mt7996/mt7996.h
++++ b/mt7996/mt7996.h
+@@ -687,6 +687,8 @@ struct mt7996_dev {
+ 
+ 	struct mt7996_hif *hif2;
+ 	struct device *hif2_dev;
++	struct pci_saved_state *pci_state[2];
++	struct gpio_desc *reset_gpio;
+ 	struct mt7996_reg_desc reg;
+ 	u8 q_id[MT7996_MAX_QUEUE];
+ 	u32 q_int_mask[MT7996_MAX_QUEUE];
+@@ -1030,6 +1032,7 @@ struct mt7996_dev *mt7996_mmio_probe(str
+ 				     void __iomem *mem_base, u32 device_id);
+ void mt7996_rro_hw_init(struct mt7996_dev *dev);
+ void mt7996_wfsys_reset(struct mt7996_dev *dev);
++void mt7996_set_afe_pll(struct mt7996_dev *dev);
+ irqreturn_t mt7996_irq_handler(int irq, void *dev_instance);
+ u64 __mt7996_get_tsf(struct ieee80211_hw *hw, struct mt7996_vif_link *link);
+ int mt7996_register_device(struct mt7996_dev *dev);
+@@ -1334,6 +1337,8 @@ void mt7996_mac_update_beacons(struct mt
+ void mt7996_mac_set_coverage_class(struct mt7996_phy *phy);
+ void mt7996_mac_work(struct work_struct *work);
+ void mt7996_mac_reset_work(struct work_struct *work);
++int mt7996_pci_chip_reset(struct mt7996_dev *dev);
++bool mt7996_pci_chip_resettable(struct mt7996_dev *dev);
+ void mt7996_mac_dump_work(struct work_struct *work);
+ void mt7996_mac_sta_rc_work(struct work_struct *work);
+ void mt7996_mac_sta_ps_update(struct mt7996_dev *dev, struct mt7996_sta *msta);
+--- a/mt7996/pci.c
++++ b/mt7996/pci.c
+@@ -3,6 +3,8 @@
+  * Copyright (C) 2022 MediaTek Inc.
+  */
+ 
++#include <linux/gpio/consumer.h>
++#include <linux/iopoll.h>
+ #include <linux/kernel.h>
+ #include <linux/module.h>
+ #include <linux/pci.h>
+@@ -11,6 +13,12 @@
+ #include "mac.h"
+ #include "../trace.h"
+ 
++#define MT7996_PCI_RESET_ASSERT_MS	100
++#define MT7996_PCI_RESET_RELEASE_MS	500
++#define MT7996_PCI_LINK_WAIT_MS		1000
++#define MT7996_PCI_CONFIG_WAIT_MS	100
++#define MT7996_PCI_FUNC_WAIT_MS		1000
++
+ static LIST_HEAD(hif_list);
+ static DEFINE_SPINLOCK(hif_lock);
+ static u32 hif_idx;
+@@ -29,6 +37,32 @@ static const struct pci_device_id mt7996
+ 	{ },
+ };
+ 
++static bool mt7996_pci_bar_valid(struct pci_dev *pdev)
++{
++	pci_bus_addr_t addr = pci_bus_address(pdev, 0);
++	u32 lo, hi = 0;
++
++	if (pci_read_config_dword(pdev, PCI_BASE_ADDRESS_0, &lo) ||
++	    PCI_POSSIBLE_ERROR(lo))
++		return false;
++
++	if ((lo & PCI_BASE_ADDRESS_MEM_TYPE_MASK) == PCI_BASE_ADDRESS_MEM_TYPE_64 &&
++	    pci_read_config_dword(pdev, PCI_BASE_ADDRESS_1, &hi))
++		return false;
++
++	return (lo & PCI_BASE_ADDRESS_MEM_MASK) == lower_32_bits(addr) &&
++	       hi == upper_32_bits(addr);
++}
++
++static bool mt7996_pci_mem_decoded(struct pci_dev *pdev)
++{
++	u16 cmd;
++
++	return mt7996_pci_bar_valid(pdev) &&
++	       !pci_read_config_word(pdev, PCI_COMMAND, &cmd) &&
++	       !PCI_POSSIBLE_ERROR(cmd) && (cmd & PCI_COMMAND_MEMORY);
++}
++
+ static struct mt7996_hif *mt7996_pci_get_hif2(u32 idx,
+ 					      struct device **hif_dev)
+ {
+@@ -38,6 +72,12 @@ static struct mt7996_hif *mt7996_pci_get
+ 	spin_lock_bh(&hif_lock);
+ 
+ 	list_for_each_entry(hif, &hif_list, list) {
++		/* a register read aborts without memory decode at BAR0 */
++		if (!mt7996_pci_mem_decoded(to_pci_dev(hif->dev))) {
++			dev_warn(hif->dev, "second link not usable: no memory decode\n");
++			continue;
++		}
++
+ 		val = readl(hif->regs + MT_PCIE_RECOG_ID);
+ 		val &= MT_PCIE_RECOG_ID_MASK;
+ 		if (val != idx)
+@@ -99,6 +139,107 @@ static int mt7996_pci_hif2_probe(struct
+ 	return 0;
+ }
+ 
++static int mt7996_pci_parse_reset(struct mt7996_dev *dev)
++{
++	struct gpio_desc *gpio;
++
++	gpio = devm_gpiod_get_optional(dev->mt76.dev, "reset", GPIOD_OUT_LOW);
++	if (PTR_ERR_OR_ZERO(gpio) == -EPROBE_DEFER)
++		return -EPROBE_DEFER;
++
++	if (IS_ERR(gpio)) {
++		dev_warn(dev->mt76.dev, "no module reset: %ld\n", PTR_ERR(gpio));
++		return 0;
++	}
++
++	dev->reset_gpio = gpio;
++
++	return 0;
++}
++
++static unsigned int
++mt7996_pci_devs_get(struct mt7996_dev *dev, struct pci_dev **pdevs)
++{
++	unsigned int count = 0;
++
++	pdevs[count++] = to_pci_dev(dev->mt76.dev);
++	if (dev->hif2)
++		pdevs[count++] = to_pci_dev(dev->hif2->dev);
++
++	return count;
++}
++
++static void mt7996_pci_state_release(void *state)
++{
++	kfree(state);
++}
++
++/* a module reset clears the config space of each function, and a function
++ * that does not answer cannot give its config later
++ */
++static int mt7996_pci_state_store(struct mt7996_dev *dev)
++{
++	struct pci_dev *pdevs[ARRAY_SIZE(dev->pci_state)];
++	unsigned int i, count;
++
++	count = mt7996_pci_devs_get(dev, pdevs);
++	for (i = 0; i < count; i++) {
++		struct pci_saved_state *state;
++		int ret;
++
++		pci_save_state(pdevs[i]);
++
++		state = pci_store_saved_state(pdevs[i]);
++		if (!state)
++			return -ENOMEM;
++
++		ret = devm_add_action_or_reset(dev->mt76.dev,
++					       mt7996_pci_state_release, state);
++		if (ret)
++			return ret;
++
++		dev->pci_state[i] = state;
++	}
++
++	return 0;
++}
++
++/* a module reset that fails leaves a function at its reset values, and the
++ * PCI core does not write the BARs again at a bind
++ */
++static int mt7996_pci_config_recover(struct pci_dev *pdev)
++{
++	if (mt7996_pci_bar_valid(pdev))
++		return 0;
++
++	if (!pci_device_is_present(pdev)) {
++		pci_err(pdev, "no answer to a config read\n");
++		return -ENODEV;
++	}
++
++	pci_restore_state(pdev);
++	if (mt7996_pci_bar_valid(pdev))
++		return 0;
++
++	pci_err(pdev, "BAR0 lost and not restored\n");
++
++	return -EIO;
++}
++
++static int mt7996_pci_hif2_recover(struct device *dev, void *data)
++{
++	struct pci_dev *pdev = to_pci_dev(dev);
++
++	if (!pci_dev_trylock(pdev))
++		return 0;
++
++	if (dev->driver == &mt7996_hif_driver.driver)
++		mt7996_pci_config_recover(pdev);
++	pci_dev_unlock(pdev);
++
++	return 0;
++}
++
+ static int mt7996_pci_probe(struct pci_dev *pdev,
+ 			    const struct pci_device_id *id)
+ {
+@@ -108,6 +249,10 @@ static int mt7996_pci_probe(struct pci_d
+ 	int irq, hif2_irq, ret;
+ 	struct mt76_dev *mdev;
+ 
++	ret = mt7996_pci_config_recover(pdev);
++	if (ret)
++		return ret;
++
+ 	ret = pcim_enable_device(pdev);
+ 	if (ret)
+ 		return ret;
+@@ -133,12 +278,21 @@ static int mt7996_pci_probe(struct pci_d
+ 	    id->device == MT7990_DEVICE_ID_2)
+ 		return mt7996_pci_hif2_probe(pdev);
+ 
++	ret = driver_for_each_device(&mt7996_hif_driver.driver, NULL, NULL,
++				     mt7996_pci_hif2_recover);
++	if (ret)
++		return ret;
++
+ 	dev = mt7996_mmio_probe(&pdev->dev, pcim_iomap_table(pdev)[0],
+ 				id->device);
+ 	if (IS_ERR(dev))
+ 		return PTR_ERR(dev);
+ 
+ 	mdev = &dev->mt76;
++	ret = mt7996_pci_parse_reset(dev);
++	if (ret)
++		goto free_device;
++
+ 	mt7996_wfsys_reset(dev);
+ 	hif2 = mt7996_pci_init_hif2(pdev, &dev->hif2_dev);
+ 	dev->hif2 = hif2;
+@@ -195,6 +349,10 @@ static int mt7996_pci_probe(struct pci_d
+ 		mt76_wr(dev, MT_PCIE1_MAC_INT_ENABLE, 0xff);
+ 	}
+ 
++	ret = mt7996_pci_state_store(dev);
++	if (ret)
++		goto free_hif2_irq;
++
+ 	ret = mt7996_register_device(dev);
+ 	if (ret)
+ 		goto free_hif2_irq;
+@@ -247,6 +405,391 @@ static void mt7996_pci_remove(struct pci
+ 	put_device(hif2_dev);
+ }
+ 
++static int mt7996_pci_state_load(struct mt7996_dev *dev,
++				 struct pci_dev **pdevs, unsigned int count)
++{
++	unsigned int i;
++	int ret;
++
++	for (i = 0; i < count; i++) {
++		ret = pci_load_saved_state(pdevs[i], dev->pci_state[i]);
++		if (!ret)
++			continue;
++
++		dev_warn(dev->mt76.dev, "no stored config for a module reset: %d\n",
++			 ret);
++
++		return -EOPNOTSUPP;
++	}
++
++	return 0;
++}
++
++static bool mt7996_pci_port_resettable(struct pci_dev *port)
++{
++	int type;
++
++	if (!port || port->is_hotplug_bridge)
++		return false;
++
++	type = pci_pcie_type(port);
++
++	return type == PCI_EXP_TYPE_ROOT_PORT ||
++	       type == PCI_EXP_TYPE_DOWNSTREAM;
++}
++
++/* The reset takes down the link of each function of the module, so a port
++ * with another device below it rules the reset out, and so does a second
++ * function that this device does not hold.
++ */
++static bool mt7996_pci_devs_resettable(struct mt7996_dev *dev,
++				       struct pci_dev **pdevs,
++				       unsigned int count)
++{
++	unsigned int i;
++
++	if (!dev->hif2 && pci_dev_present(mt7996_hif_device_table))
++		return false;
++
++	for (i = 0; i < count; i++) {
++		struct pci_dev *port = pci_upstream_bridge(pdevs[i]);
++
++		if (!mt7996_pci_port_resettable(port) ||
++		    !list_is_singular(&pdevs[i]->bus->devices))
++			return false;
++
++		if (i && port == pci_upstream_bridge(pdevs[0]))
++			return false;
++	}
++
++	return true;
++}
++
++/* the PCI core locks a port before the functions below it */
++static int mt7996_pci_cfg_lock(struct pci_dev **pdevs, unsigned int count)
++{
++	unsigned int i;
++
++	for (i = 0; i < count; i++) {
++		if (pci_cfg_access_trylock(pci_upstream_bridge(pdevs[i])))
++			continue;
++
++		while (i--)
++			pci_cfg_access_unlock(pci_upstream_bridge(pdevs[i]));
++
++		return -EBUSY;
++	}
++
++	for (i = 0; i < count; i++)
++		pci_cfg_access_lock(pdevs[i]);
++
++	return 0;
++}
++
++static void mt7996_pci_cfg_unlock(struct pci_dev **pdevs, unsigned int count)
++{
++	unsigned int i;
++
++	for (i = 0; i < count; i++)
++		pci_cfg_access_unlock(pdevs[i]);
++
++	for (i = 0; i < count; i++)
++		pci_cfg_access_unlock(pci_upstream_bridge(pdevs[i]));
++}
++
++/* a link that goes down without Link Disable raises a Surprise Down error
++ * at its port
++ */
++static int mt7996_pci_links_set(struct pci_dev **pdevs, unsigned int count,
++				bool disable)
++{
++	u16 set = disable ? PCI_EXP_LNKCTL_LD : 0;
++	unsigned int i;
++	int ret = 0;
++
++	for (i = 0; i < count; i++) {
++		struct pci_dev *port = pci_upstream_bridge(pdevs[i]);
++		u16 lnkctl;
++
++		if (!pcie_capability_clear_and_set_word(port, PCI_EXP_LNKCTL,
++							PCI_EXP_LNKCTL_LD,
++							set) &&
++		    !pcie_capability_read_word(port, PCI_EXP_LNKCTL, &lnkctl) &&
++		    (lnkctl & PCI_EXP_LNKCTL_LD) == set)
++			continue;
++
++		pci_err(port, "Link Disable not %s\n",
++			disable ? "set" : "cleared");
++		ret = -EIO;
++	}
++
++	return ret;
++}
++
++static int mt7996_pci_link_wait(struct pci_dev *port)
++{
++	u16 lnksta = 0;
++	int err;
++
++	if (!port->link_active_reporting)
++		return 0;
++
++	if (!read_poll_timeout(pcie_capability_read_word, err,
++			       err || (lnksta & PCI_EXP_LNKSTA_DLLLA),
++			       20 * USEC_PER_MSEC,
++			       MT7996_PCI_LINK_WAIT_MS * USEC_PER_MSEC, true,
++			       port, PCI_EXP_LNKSTA, &lnksta) && !err)
++		return 0;
++
++	pci_err(port, "link down after module reset: status 0x%04x\n", lnksta);
++
++	return -ETIMEDOUT;
++}
++
++static int mt7996_pci_func_wait(struct pci_dev *pdev)
++{
++	u32 expect = pdev->vendor | ((u32)pdev->device << 16);
++	u32 id = 0;
++	int err;
++
++	if (!read_poll_timeout(pci_read_config_dword, err,
++			       !err && id == expect, 20 * USEC_PER_MSEC,
++			       MT7996_PCI_FUNC_WAIT_MS * USEC_PER_MSEC, false,
++			       pdev, PCI_VENDOR_ID, &id))
++		return 0;
++
++	pci_err(pdev, "not ready after module reset: id 0x%08x\n", id);
++
++	return -ETIMEDOUT;
++}
++
++static int mt7996_pci_reset_pulse(struct mt7996_dev *dev)
++{
++	int ret;
++
++	ret = gpiod_set_value_cansleep(dev->reset_gpio, 1);
++	if (ret)
++		return ret;
++
++	msleep(MT7996_PCI_RESET_ASSERT_MS);
++	ret = gpiod_set_value_cansleep(dev->reset_gpio, 0);
++	msleep(MT7996_PCI_RESET_RELEASE_MS);
++
++	return ret;
++}
++
++static int mt7996_pci_module_reset(struct mt7996_dev *dev,
++				   struct pci_dev **pdevs, unsigned int count)
++{
++	unsigned int i;
++	int err, ret;
++
++	dev_info(dev->mt76.dev, "reset WiFi module\n");
++
++	/* a link that went down for a failed step still lost the config of
++	 * its function, so each error leaves the bus hung
++	 */
++	err = mt7996_pci_links_set(pdevs, count, true);
++	if (!err)
++		err = mt7996_pci_reset_pulse(dev);
++	ret = mt7996_pci_links_set(pdevs, count, false);
++	if (!err)
++		err = ret;
++	if (err)
++		return err;
++
++	for (i = 0; i < count; i++) {
++		ret = mt7996_pci_link_wait(pci_upstream_bridge(pdevs[i]));
++		if (ret)
++			err = ret;
++	}
++	if (err)
++		return err;
++
++	msleep(MT7996_PCI_CONFIG_WAIT_MS);
++
++	for (i = 0; i < count; i++) {
++		ret = mt7996_pci_func_wait(pdevs[i]);
++		if (ret) {
++			err = ret;
++			continue;
++		}
++
++		/* pci_restore_state() does not report a write that fails */
++		pci_restore_state(pdevs[i]);
++		if (mt7996_pci_mem_decoded(pdevs[i]))
++			continue;
++
++		pci_err(pdevs[i], "config not restored after module reset\n");
++		err = -EIO;
++	}
++
++	return err;
++}
++
++static int mt7996_pci_reset_locked(struct mt7996_dev *dev,
++				   struct pci_dev **pdevs, unsigned int count)
++{
++	int ret;
++
++	ret = mt7996_pci_cfg_lock(pdevs, count);
++	if (ret) {
++		dev_warn(dev->mt76.dev, "module reset busy\n");
++		return ret;
++	}
++
++	ret = mt7996_pci_state_load(dev, pdevs, count);
++	if (!ret)
++		ret = mt7996_pci_module_reset(dev, pdevs, count);
++
++	mt7996_pci_cfg_unlock(pdevs, count);
++
++	return ret;
++}
++
++static void mt7996_pci_straps_release(struct mt7996_dev *dev,
++				      struct pci_dev *pdev)
++{
++	/* the pulse latches the A-die straps again, and a pin that the
++	 * firmware drives as a GPIO output changes them; the read completes
++	 * the posted write before the link goes down
++	 */
++	if (!mt76_bus_is_hung(&dev->mt76) && mt7996_pci_mem_decoded(pdev)) {
++		mt76_wr(dev, MT_GPIO_DIR0, 0);
++		mt76_rr(dev, MT_GPIO_DIR0);
++	}
++}
++
++bool mt7996_pci_chip_resettable(struct mt7996_dev *dev)
++{
++	struct pci_dev *pdevs[ARRAY_SIZE(dev->pci_state)];
++
++	return dev->reset_gpio &&
++	       mt7996_pci_devs_resettable(dev, pdevs,
++					  mt7996_pci_devs_get(dev, pdevs));
++}
++
++int mt7996_pci_chip_reset(struct mt7996_dev *dev)
++{
++	struct pci_dev *pdevs[ARRAY_SIZE(dev->pci_state)];
++	bool hung = mt76_bus_is_hung(&dev->mt76);
++	unsigned int count;
++	int ret;
++
++	if (!mt7996_pci_chip_resettable(dev))
++		return -EOPNOTSUPP;
++
++	count = mt7996_pci_devs_get(dev, pdevs);
++
++	mt7996_pci_straps_release(dev, pdevs[0]);
++
++	/* the link goes down, fence the registers meanwhile */
++	atomic_set(&dev->mt76.bus_hung, true);
++
++	ret = mt7996_pci_reset_locked(dev, pdevs, count);
++	/* a busy reset did not start, the fence stays as it was */
++	if (ret == -EBUSY) {
++		atomic_set(&dev->mt76.bus_hung, hung);
++		return ret;
++	}
++
++	if (ret) {
++		/* the link may stay down, no access may reach the chip until
++		 * a later reset succeeds
++		 */
++		dev_err(dev->mt76.dev, "module reset failed: %d\n", ret);
++		return ret;
++	}
++
++	atomic_set(&dev->mt76.bus_hung, false);
++
++	return 0;
++}
++
++static pci_ers_result_t mt7996_pci_slot_reset(struct pci_dev *pdev)
++{
++	struct mt76_dev *mdev = pci_get_drvdata(pdev);
++	int ret;
++
++	ret = pci_enable_device_mem(pdev);
++	if (ret) {
++		dev_err(mdev->dev, "pci_enable_device_mem failed: %d\n", ret);
++		return PCI_ERS_RESULT_DISCONNECT;
++	}
++
++	pci_set_master(pdev);
++	pci_restore_state(pdev);
++
++	return PCI_ERS_RESULT_RECOVERED;
++}
++
++static void mt7996_pci_resume(struct pci_dev *pdev)
++{
++	struct mt76_dev *mdev = pci_get_drvdata(pdev);
++	struct mt7996_dev *dev = container_of(mdev, struct mt7996_dev, mt76);
++
++	/* an error that left the link alone has nothing to restart */
++	if (!mt76_bus_is_hung(&dev->mt76))
++		return;
++
++	/* the registers stay fenced until a module reset succeeds */
++	if (!dev->recovery.hw_init_done) {
++		mt7996_pci_chip_reset(dev);
++		return;
++	}
++
++	dev->recovery.restart = true;
++	queue_work(mdev->wq, &dev->reset_work);
++}
++
++static pci_ers_result_t
++mt7996_pci_error_detected(struct pci_dev *pdev, pci_channel_state_t state)
++{
++	struct mt76_dev *mdev = pci_get_drvdata(pdev);
++	struct mt7996_dev *dev = container_of(mdev, struct mt7996_dev, mt76);
++	struct mt7996_phy *phy;
++	bool resettable;
++
++	dev_err(mdev->dev, "PCIe error detected, channel state %d\n", state);
++
++	if (state == pci_channel_io_normal)
++		return PCI_ERS_RESULT_CAN_RECOVER;
++
++	resettable = state == pci_channel_io_frozen &&
++		     mt7996_pci_chip_resettable(dev);
++	if (state == pci_channel_io_frozen && !resettable)
++		dev_err(mdev->dev, "no module reset (reset-gpios %s), giving up\n",
++			dev->reset_gpio ? "set" : "missing");
++
++	/* the link may still be up, the reset has not started yet */
++	if (resettable)
++		mt7996_pci_straps_release(dev, pdev);
++
++	/* a register access on a frozen link aborts the CPU, fence them until
++	 * a module reset succeeds
++	 */
++	atomic_set(&mdev->bus_hung, true);
++
++	if (state == pci_channel_io_frozen) {
++		pci_disable_device(pdev);
++
++		if (resettable)
++			return PCI_ERS_RESULT_NEED_RESET;
++	}
++
++	/* no recovery, and no TX may run without a link */
++	mt7996_for_each_phy(dev, phy)
++		set_bit(MT76_RESET, &phy->mt76->state);
++
++	return PCI_ERS_RESULT_DISCONNECT;
++}
++
++static const struct pci_error_handlers mt7996_pci_err_handler = {
++	.error_detected	= mt7996_pci_error_detected,
++	.slot_reset	= mt7996_pci_slot_reset,
++	.resume		= mt7996_pci_resume,
++};
++
+ struct pci_driver mt7996_hif_driver = {
+ 	.name		= KBUILD_MODNAME "_hif",
+ 	.id_table	= mt7996_hif_device_table,
+@@ -259,6 +802,7 @@ struct pci_driver mt7996_pci_driver = {
+ 	.id_table	= mt7996_pci_device_table,
+ 	.probe		= mt7996_pci_probe,
+ 	.remove		= mt7996_pci_remove,
++	.err_handler	= &mt7996_pci_err_handler,
+ };
+ 
+ MODULE_DEVICE_TABLE(pci, mt7996_pci_device_table);
+--- a/mt7996/regs.h
++++ b/mt7996/regs.h
+@@ -801,6 +801,8 @@ enum offs_rev {
+ #define MT_PAD_GPIO_ADIE_COMB_7992		GENMASK(17, 16)
+ #define MT_PAD_GPIO_ADIE_SINGLE			BIT(15)
+ 
++#define MT_GPIO_DIR0				0x70005000 /* GPIO 0 to 31 */
++
+ #define MT_HW_REV				0x70010204
+ #define MT_HW_REV1				0x8a00
+ 
+--- a/npu.c
++++ b/npu.c
+@@ -44,7 +44,8 @@ int mt76_npu_fill_rx_queue(struct mt76_d
+ 	}
+ 
+ 	wmb();
+-	Q_WRITE(q, dma_idx, q->tail);
++	if (!mt76_bus_is_hung(dev))
++		Q_WRITE(q, dma_idx, q->tail);
+ 
+ 	spin_unlock_bh(&q->lock);
+ 

@@ -33,7 +33,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	t->jiffies = jiffies;
  
  	id = mt76_token_consume(mdev, &t, wcid->phy_idx);
-@@ -3390,6 +3391,31 @@ void mt7996_mac_update_ple_stats(struct
+@@ -3471,6 +3472,31 @@ void mt7996_mac_update_ple_stats(struct
  		dev->tx_amsdu[i] += mt76_rr(dev, MT_PLE_AMSDU_PACK_MSDU_CNT(i));
  }
  
@@ -65,7 +65,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  void mt7996_mac_sta_rc_work(struct work_struct *work)
  {
  	struct mt7996_dev *dev = container_of(work, struct mt7996_dev, rc_work);
-@@ -3495,6 +3521,10 @@ void mt7996_mac_work(struct work_struct
+@@ -3576,6 +3602,10 @@ void mt7996_mac_work(struct work_struct
  				mt7996_mcu_get_all_sta_info(phy,
  							    UNI_ALL_STA_TXRX_MSDU_COUNT);
  		}

@@ -26,7 +26,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7996/mmio.c
 +++ b/mt7996/mmio.c
-@@ -614,8 +614,8 @@ int mt7996_mmio_wed_init(struct mt7996_d
+@@ -631,8 +631,8 @@ int mt7996_mmio_wed_init(struct mt7996_d
  			wed->wlan.id = 0x7992;
  	}
  
@@ -37,7 +37,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	wed->wlan.hif2 = hif2;
  
  	wed->wlan.amsdu_max_subframes = 8;
-@@ -635,6 +635,11 @@ int mt7996_mmio_wed_init(struct mt7996_d
+@@ -652,6 +652,11 @@ int mt7996_mmio_wed_init(struct mt7996_d
  	if (mtk_wed_device_attach(wed))
  		return 0;
  
@@ -49,7 +49,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (!hif2) {
  		dev->mt76.hwrro_mode = is_mt7996(&dev->mt76) ? MT76_HWRRO_V3
  							     : MT76_HWRRO_V3_1;
-@@ -855,7 +860,7 @@ struct mt7996_dev *mt7996_mmio_probe(str
+@@ -874,7 +879,7 @@ struct mt7996_dev *mt7996_mmio_probe(str
  		.survey_flags = SURVEY_INFO_TIME_TX |
  				SURVEY_INFO_TIME_RX |
  				SURVEY_INFO_TIME_BSS_RX,

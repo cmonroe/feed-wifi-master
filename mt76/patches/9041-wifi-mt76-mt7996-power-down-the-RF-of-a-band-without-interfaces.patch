@@ -38,7 +38,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7996/init.c
 +++ b/mt7996/init.c
-@@ -1623,6 +1623,361 @@ static void mt7996_stop_hardware(struct
+@@ -1649,6 +1649,361 @@ static void mt7996_stop_hardware(struct
  	mt7996_wed_rro_free(dev);
  }
  
@@ -397,10 +397,10 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	return 0;
 +}
 +
- void mt7996_afe_init(struct mt7996_dev *dev)
+ void mt7996_set_afe_pll(struct mt7996_dev *dev)
  {
  	if (!is_mt7992(&dev->mt76))
-@@ -1704,6 +2059,10 @@ static int mt7996_init_hardware(struct m
+@@ -1694,6 +2049,10 @@ static int mt7996_init_hardware(struct m
  	if (ret)
  		goto error;
  
@@ -411,7 +411,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	ret = mt7996_eeprom_init(dev);
  	if (ret < 0)
  		goto error;
-@@ -2297,6 +2656,10 @@ void mt7996_unregister_device(struct mt7
+@@ -2287,6 +2646,10 @@ void mt7996_unregister_device(struct mt7
  	 * debugfs, which happens after this point
  	 */
  	disable_delayed_work_sync(&dev->scs_work);
@@ -424,7 +424,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mt7996_unregister_thermal(&dev->phy);
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -2759,6 +2759,13 @@ __mt7996_mac_restart_hw(struct mt7996_de
+@@ -2737,6 +2737,13 @@ __mt7996_mac_restart_hw(struct mt7996_de
  	if (ret)
  		return ret;
  
@@ -438,7 +438,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mt7996_rro_tables_init(dev);
  	mt7996_rro_hw_init(dev);
  
-@@ -3218,6 +3225,7 @@ mt7996_mac_full_reset(struct mt7996_dev
+@@ -3186,6 +3193,7 @@ mt7996_mac_full_reset(struct mt7996_dev
  	}
  
  	mt7996_green_ap_update_all(dev);
@@ -446,7 +446,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	mutex_unlock(&dev->mt76.mutex);
  
-@@ -3606,6 +3614,10 @@ mt7996_chip_power_off(struct mt7996_dev
+@@ -3592,6 +3600,10 @@ mt7996_chip_power_off(struct mt7996_dev
  	if (!mt7996_chip_power_off_allowed(dev))
  		return -EBUSY;
  
@@ -457,7 +457,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	WRITE_ONCE(dev->power.owner, current);
  	set_bit(MT76_STATE_POWER_OFF, &dev->mphy.state);
  
-@@ -4243,6 +4255,11 @@ void mt7996_mac_work(struct work_struct
+@@ -4236,6 +4248,11 @@ void mt7996_mac_work(struct work_struct
  		 * link only after the last driver callback of that change
  		 */
  		mt7996_green_ap_update(phy);
@@ -549,7 +549,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #define MT7996_MAX_INTERFACES		19	/* per-band */
  #define MT7996_MAX_WMM_SETS		4
  #define MT7996_WTBL_BMC_SIZE		(is_mt7996(&dev->mt76) ? 64 : 32)
-@@ -867,6 +868,16 @@ struct mt7996_dev {
+@@ -874,6 +875,16 @@ struct mt7996_dev {
  
  	bool green_ap_hold;
  
@@ -566,7 +566,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	/* protects coredump data */
  	struct mutex dump_mutex;
  #ifdef CONFIG_DEV_COREDUMP
-@@ -1261,6 +1272,13 @@ void mt7996_mac_full_reset_queue(struct
+@@ -1269,6 +1280,13 @@ void mt7996_wed_poll_set(struct mt7996_d
  int mt7996_run(struct mt7996_phy *phy);
  int mt7996_green_ap_update(struct mt7996_phy *phy);
  void mt7996_green_ap_update_all(struct mt7996_dev *dev);
@@ -657,12 +657,12 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +#define MT_ADIE_RF_PWR_OFF			(BIT(23) | BIT(18))
  
  #define MT_PAD_GPIO				0x700056f0
- #define MT_PAD_GPIO_ADIE_COMB			GENMASK(16, 15)
+ /* [19:15] latched straps, [14:10] pin levels, [9:5] force value,
 --- a/mt7996/pci.c
 +++ b/mt7996/pci.c
-@@ -719,6 +719,13 @@ static void mt7996_pci_remove(struct pci
- 	put_device(hif2_dev);
- }
+@@ -930,6 +930,13 @@ static const struct pci_error_handlers m
+ 	.resume		= mt7996_pci_resume,
+ };
  
 +static void mt7996_pci_shutdown(struct pci_dev *pdev)
 +{
@@ -674,14 +674,14 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  struct pci_driver mt7996_hif_driver = {
  	.name		= KBUILD_MODNAME "_hif",
  	.id_table	= mt7996_hif_device_table,
-@@ -731,6 +738,7 @@ struct pci_driver mt7996_pci_driver = {
+@@ -943,6 +950,7 @@ struct pci_driver mt7996_pci_driver = {
  	.id_table	= mt7996_pci_device_table,
  	.probe		= mt7996_pci_probe,
  	.remove		= mt7996_pci_remove,
 +	.shutdown	= mt7996_pci_shutdown,
+ 	.err_handler	= &mt7996_pci_err_handler,
  };
  
- MODULE_DEVICE_TABLE(pci, mt7996_pci_device_table);
 --- a/mt7996/mcu.c
 +++ b/mt7996/mcu.c
 @@ -9514,7 +9514,13 @@ int mt7996_mcu_rdd_background_enable(str

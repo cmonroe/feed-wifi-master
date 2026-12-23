@@ -15,7 +15,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -3032,13 +3032,16 @@ void mt7996_mac_reset_work(struct work_s
+@@ -3108,13 +3108,16 @@ void mt7996_mac_reset_work(struct work_s
  	if (!(READ_ONCE(dev->recovery.state) & MT_MCU_CMD_STOP_DMA))
  		return;
  
@@ -33,7 +33,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	set_bit(MT76_RESET, &dev->mphy.state);
  	set_bit(MT76_MCU_RESET, &dev->mphy.state);
  	wake_up(&dev->mt76.mcu.wait);
-@@ -3056,6 +3059,10 @@ void mt7996_mac_reset_work(struct work_s
+@@ -3132,6 +3135,10 @@ void mt7996_mac_reset_work(struct work_s
  	mutex_lock(&dev->mt76.mutex);
  
  	mt76_worker_disable(&dev->mt76.tx_worker);
@@ -44,7 +44,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mt76_for_each_q_rx(&dev->mt76, i) {
  		if (mtk_wed_device_active(&dev->mt76.mmio.wed) &&
  		    mt76_queue_is_wed_rro(&dev->mt76.q_rx[i]))
-@@ -3072,15 +3079,32 @@ void mt7996_mac_reset_work(struct work_s
+@@ -3148,16 +3155,33 @@ void mt7996_mac_reset_work(struct work_s
  	}
  	napi_disable(&dev->mt76.tx_napi);
  
@@ -59,7 +59,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (!mt7996_wait_reset_state(dev, MT_MCU_CMD_RESET_DONE))
  		goto abort;
  
- 	mt7996_dma_reset(dev, false);
+ 	if (mt7996_dma_reset(dev, false))
+ 		goto abort;
  
 +	dev_info(dev->mt76.dev,"%s L1 SER dma reset done",
 +		wiphy_name(dev->mt76.hw->wiphy));
@@ -77,7 +78,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mt76_wr(dev, MT_MCU_INT_EVENT, MT_MCU_INT_EVENT_DMA_INIT);
  	if (!mt7996_wait_reset_state(dev, MT_MCU_CMD_RECOVERY_DONE))
  		goto abort;
-@@ -3116,6 +3140,9 @@ void mt7996_mac_reset_work(struct work_s
+@@ -3198,6 +3222,9 @@ void mt7996_mac_reset_work(struct work_s
  
  	__mt7996_npu_hw_init(dev);
  
@@ -85,9 +86,9 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +		wiphy_name(dev->mt76.hw->wiphy));
 +
  	clear_bit(MT76_MCU_RESET, &dev->mphy.state);
- 	mt7996_for_each_phy(dev, phy)
- 		clear_bit(MT76_RESET, &phy->mt76->state);
-@@ -3143,7 +3170,7 @@ void mt7996_mac_reset_work(struct work_s
+ 	mt7996_phy_reset_clear(dev);
+ 
+@@ -3224,7 +3251,7 @@ void mt7996_mac_reset_work(struct work_s
  	mt7996_for_each_phy(dev, phy)
  		ieee80211_queue_delayed_work(hw, &phy->mt76->mac_work,
  					     MT7996_WATCHDOG_TIME);
@@ -96,7 +97,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		 wiphy_name(dev->mt76.hw->wiphy));
  	return;
  
-@@ -3222,6 +3249,9 @@ skip_coredump:
+@@ -3303,6 +3330,9 @@ skip_coredump:
  
  void mt7996_reset(struct mt7996_dev *dev)
  {

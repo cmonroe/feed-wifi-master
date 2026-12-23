@@ -42,7 +42,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
  
  static u16
-@@ -2714,6 +2714,10 @@ mt7996_mac_reset_sta_iter(void *data, st
+@@ -2777,6 +2777,10 @@ mt7996_mac_reset_sta_iter(void *data, st
  	}
  	msta->epcs_resync = false;
  
@@ -563,7 +563,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	unsigned long flags;
  	unsigned long wcid_flags;
-@@ -1042,6 +1053,19 @@ static inline bool mt7996_sta_ttlm_activ
+@@ -1051,6 +1062,19 @@ static inline bool mt7996_sta_ttlm_activ
  	return msta->neg_ttlm.valid || msta->vif->quiet_links;
  }
  
@@ -583,7 +583,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #define mt7996_for_each_phy(dev, phy)					\
  	for (int __i = 0; __i < ARRAY_SIZE((dev)->radio_phy); __i++)	\
  		if (((phy) = (dev)->radio_phy[__i]) != NULL)
-@@ -1115,13 +1139,13 @@ int mt7996_mcu_peer_mld_ttlm_req(struct
+@@ -1128,13 +1152,13 @@ int mt7996_mcu_peer_mld_ttlm_req(struct
  				 struct ieee80211_sta *sta,
  				 const struct ieee80211_neg_ttlm *ttlm);
  int mt7996_mcu_set_peer_mld(struct mt7996_dev *dev, struct ieee80211_vif *vif,

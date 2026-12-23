@@ -23,7 +23,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -2860,8 +2860,10 @@ mt7996_mac_restart(struct mt7996_dev *de
+@@ -2828,8 +2828,10 @@ mt7996_mac_restart(struct mt7996_dev *de
  	int ret;
  
  	ret = __mt7996_mac_restart_hw(dev);
@@ -35,7 +35,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	mt7996_for_each_phy(dev, phy) {
  		if (!test_bit(MT76_STATE_RUNNING, &phy->mt76->state))
-@@ -3102,13 +3104,27 @@ mt7996_mac_reset_vif_iter(void *data, u8
+@@ -3070,13 +3072,27 @@ mt7996_mac_reset_vif_iter(void *data, u8
  	eth_zero_addr(priv->deflink.bmc_bssid);
  }
  
@@ -64,9 +64,9 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	dev->recovery.hw_full_reset = true;
  
-@@ -3132,13 +3148,18 @@ mt7996_mac_full_reset(struct mt7996_dev
+@@ -3113,13 +3129,18 @@ mt7996_mac_full_reset(struct mt7996_dev
+ 		cfg80211_background_cac_abort(dev->rdd2_phy->mt76->hw->wiphy);
  
- 	mutex_lock(&dev->mt76.mutex);
  	mt76_put_kept_links(&dev->mt76);
 -	for (i = 0; i < 10; i++) {
 -		if (!mt7996_mac_restart(dev))
@@ -87,8 +87,23 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +		dev_err(dev->mt76.dev,
 +			"chip full reset failed after %d tries: %d\n", i, ret);
  
- 	if (dev->rdd2_phy)
- 		cfg80211_background_cac_abort(dev->rdd2_phy->mt76->hw->wiphy);
+ 	mt7996_mac_airtime_reset(dev);
+ 
+@@ -3162,10 +3183,11 @@ mt7996_mac_full_reset(struct mt7996_dev
+ 
+ 	/* the restart of mac80211 then powers the chip on, and that power-on
+ 	 * resets the module again, also after a restart that failed with a
+-	 * link; with a link, an LED change during the full reset only stored
+-	 * its state, and the barrier pairs with the one of the LED callback
++	 * link, unless the firmware runs and refused a command; with a link,
++	 * an LED change during the full reset only stored its state, and the
++	 * barrier pairs with the one of the LED callback
+ 	 */
+-	if (mt76_bus_is_hung(&dev->mt76) || i == 10) {
++	if (mt76_bus_is_hung(&dev->mt76) || (ret && ret != -EREMOTEIO)) {
+ 		mt7996_chip_mark_off(dev);
+ 	} else {
+ 		smp_mb();
 --- a/mt7996/main.c
 +++ b/mt7996/main.c
 @@ -26,36 +26,44 @@ static u32 mt7996_phy_rts_threshold(stru
@@ -204,7 +219,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  struct mt7996_dev {
  	union { /* must be first */
  		struct mt76_dev mt76;
-@@ -832,6 +838,7 @@ struct mt7996_dev {
+@@ -837,6 +843,7 @@ struct mt7996_dev {
  		u32 wa_reset_count;
  		u32 wm_reset_count;
  		u32 l1_fail_count;

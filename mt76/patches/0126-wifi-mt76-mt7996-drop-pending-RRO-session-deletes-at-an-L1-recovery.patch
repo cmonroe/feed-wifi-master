@@ -28,7 +28,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -2850,20 +2850,10 @@ out:
+@@ -2818,20 +2818,10 @@ out:
  }
  
  static void
@@ -50,7 +50,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	spin_lock_bh(&dev->wed_rro.lock);
  	list_splice_init(&dev->wed_rro.poll_list, &list);
  	spin_unlock_bh(&dev->wed_rro.lock);
-@@ -2879,6 +2869,23 @@ mt7996_mac_restart_state_reset(struct mt
+@@ -2847,6 +2837,23 @@ mt7996_mac_restart_state_reset(struct mt
  }
  
  static void
@@ -74,7 +74,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  mt7996_mac_sta_airtime_clear_iter(void *data, struct ieee80211_sta *sta)
  {
  	u8 ac;
-@@ -3178,6 +3185,8 @@ mt7996_mac_reset_l1_abort(struct mt7996_
+@@ -3146,6 +3153,8 @@ mt7996_mac_reset_l1_abort(struct mt7996_
  	if (dev->recovery.hw_init_done)
  		mt7996_mac_full_reset_queue(dev);
  	spin_unlock_bh(&dev->mt76.lock);
@@ -83,7 +83,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
  
  /* MT76_MCU_RESET keeps every command from the firmware until the reload */
-@@ -3274,7 +3283,7 @@ void mt7996_mac_reset_work(struct work_s
+@@ -3255,7 +3264,7 @@ void mt7996_mac_reset_work(struct work_s
  	wiphy_lock(hw->wiphy);
  	mt76_abort_scan(&dev->mt76);
  
@@ -92,7 +92,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mt7996_for_each_phy(dev, phy) {
  		mt76_abort_roc(phy->mt76);
  		set_bit(MT76_RESET, &phy->mt76->state);
-@@ -3320,6 +3329,9 @@ void mt7996_mac_reset_work(struct work_s
+@@ -3302,6 +3311,9 @@ void mt7996_mac_reset_work(struct work_s
  	if (!mt7996_wait_reset_state(dev, MT_MCU_CMD_RECOVERY_DONE))
  		goto abort;
  
@@ -102,9 +102,9 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mt76_wr(dev, MT_MCU_INT_EVENT, MT_MCU_INT_EVENT_RESET_DONE);
  	if (!mt7996_wait_reset_state(dev, MT_MCU_CMD_NORMAL_STATE))
  		goto abort;
-@@ -3358,6 +3370,8 @@ void mt7996_mac_reset_work(struct work_s
- 	mt7996_for_each_phy(dev, phy)
- 		clear_bit(MT76_RESET, &phy->mt76->state);
+@@ -3344,6 +3356,8 @@ void mt7996_mac_reset_work(struct work_s
+ 	clear_bit(MT76_MCU_RESET, &dev->mphy.state);
+ 	mt7996_phy_reset_clear(dev);
  
 +	enable_work(&dev->wed_rro.work);
 +

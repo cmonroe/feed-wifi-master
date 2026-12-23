@@ -20,7 +20,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/dma.c
 +++ b/dma.c
-@@ -882,6 +882,18 @@ mt76_dma_alloc_queue(struct mt76_dev *de
+@@ -885,6 +885,18 @@ mt76_dma_alloc_queue(struct mt76_dev *de
  	if (!q->desc)
  		return -ENOMEM;
  
@@ -41,7 +41,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	q->entry = devm_kzalloc(dev->dev, size, GFP_KERNEL);
 --- a/mt76.h
 +++ b/mt76.h
-@@ -2209,6 +2209,21 @@ static inline int mt76_npu_get_msg(struc
+@@ -2214,6 +2214,21 @@ static inline int mt76_npu_get_msg(struc
  				       gfp);
  }
  
@@ -113,7 +113,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mt7996_rro_hw_init(dev);
 --- a/mt7996/npu.c
 +++ b/mt7996/npu.c
-@@ -556,6 +556,15 @@ int __mt7996_npu_hw_init(struct mt7996_d
+@@ -570,6 +570,15 @@ int __mt7996_npu_hw_init(struct mt7996_d
  	return 0;
  }
  
@@ -129,7 +129,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int mt7996_npu_hw_init(struct mt7996_dev *dev)
  {
  	int i, err;
-@@ -572,19 +581,20 @@ int mt7996_npu_hw_init(struct mt7996_dev
+@@ -586,19 +595,20 @@ int mt7996_npu_hw_init(struct mt7996_dev
  						 : MT7996_NPU_RX_RING_SIZE / 2
  						 : MT7996_TX_RING_SIZE;
  

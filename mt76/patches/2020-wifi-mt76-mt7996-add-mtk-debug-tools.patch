@@ -208,7 +208,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	hdr.len = *(__le16 *)data;
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
-@@ -842,6 +842,7 @@ struct mt7996_dev {
+@@ -849,6 +849,7 @@ struct mt7996_dev {
  	u8 fw_debug_level;
  	u16 fw_debug_seq;
  	u32 fw_debug_module;
@@ -216,7 +216,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	u32 token_debug_idx;
  
-@@ -877,6 +878,15 @@ struct mt7996_dev {
+@@ -884,6 +885,15 @@ struct mt7996_dev {
  		u8 fem:4;
  	} var;
  
@@ -232,7 +232,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	bool vow_atf_en;
  };
  
-@@ -1539,6 +1549,12 @@ int mt7996_mmio_wed_init(struct mt7996_d
+@@ -1548,6 +1558,12 @@ int mt7996_mmio_wed_init(struct mt7996_d
  			 bool hif2, int *irq);
  u32 mt7996_wed_init_buf(void *ptr, dma_addr_t phys, int token_id);
  
@@ -5465,7 +5465,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +#endif
 --- a/mt7996/eeprom.c
 +++ b/mt7996/eeprom.c
-@@ -462,3 +462,37 @@ bool mt7996_eeprom_has_background_radar(
+@@ -478,3 +478,37 @@ bool mt7996_eeprom_has_background_radar(
  
  	return true;
  }
@@ -5576,7 +5576,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
 --- a/mt7996/regs.h
 +++ b/mt7996/regs.h
-@@ -848,24 +848,29 @@ enum offs_rev {
+@@ -853,24 +853,29 @@ enum offs_rev {
  						 ((_wf) << 16) + (ofs))
  #define MT_WF_PHYRX_CSD_IRPI(_band, _wf)	MT_WF_PHYRX_CSD(_band, _wf, 0x1000)
  

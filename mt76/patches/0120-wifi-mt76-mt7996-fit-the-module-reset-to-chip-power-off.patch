@@ -1,0 +1,390 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Tue, 22 Dec 2026 17:00:00 -0800
+Subject: [PATCH] wifi: mt76: mt7996: fit the module reset to chip power-off
+
+A module reset fences the registers while a link is down, and it can
+fail. Chip power-off has a fence and a restart of its own, and both
+must agree with the module reset. A PCIe error can also arrive at any
+point of a restart or of a start.
+
+* Mark the chip off when a full reset ends on a fenced bus or fails
+  on an open one, so that the next start resets the module again.
+* Power on a fenced chip in the start whether or not a restart is
+  queued, up to three times while an error fences the bus again. A
+  start that fails inside the restart of mac80211 closes every
+  interface for good.
+* Leave a start that failed on an open bus to the restart that is
+  queued for it, at most three times in a row.
+* Queue no restart for a chip that is off. Its power-on resets the
+  module, and a second reset during the restart of mac80211 took the
+  recovered chip down again.
+* Reset the module of a chip that refuses driver own at power-on,
+  and skip the firmware power-off after a failed power-on on a hung
+  bus.
+* Abort a background CAC before the firmware reload of a power-on,
+  as the full reset does before its restart.
+* Set the flag of a running full reset again once the reset has the
+  device mutex. A power-on that ran first cleared it, and with it the
+  hold on LED changes.
+* Apply the stored LED state at the end of a full reset, and hold an
+  LED change back on a hung bus.
+* Keep TX in reset while the bus is hung.
+* Reset the module of a hung bus at removal, so that the next bind
+  finds a link.
+* Leave the GPIO direction alone while the chip is off, because the
+  safety of that access is unknown.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+--- a/mt7996/init.c
++++ b/mt7996/init.c
+@@ -390,13 +390,15 @@ static void mt7996_led_set_config(struct
+ {
+ 	struct mt76_phy *mphy;
+ 	struct mt7996_phy *phy;
++	struct mt7996_dev *dev;
+ 
+ 	mphy = container_of(led_cdev, struct mt76_phy, leds.cdev);
+ 	phy = mphy->priv;
++	dev = phy->dev;
+ 
+-	/* the power on applies the stored state; the barrier orders the
+-	 * store before the test, as the power on orders its bit clear
+-	 * before its read of the state
++	/* the power on, or the end of a full reset, applies the stored
++	 * state; the barrier orders the store before the tests, as each of
++	 * them orders its state change before its read of the state
+ 	 */
+ 	phy->led.delay_on = delay_on;
+ 	phy->led.delay_off = delay_off;
+@@ -406,8 +408,8 @@ static void mt7996_led_set_config(struct
+ 	/* between the module reset and the firmware load of a full reset, a
+ 	 * write to the LED registers can raise an SError
+ 	 */
+-	if (mt7996_chip_is_off(phy->dev) ||
+-	    READ_ONCE(phy->dev->recovery.hw_full_reset))
++	if (mt7996_chip_is_off(dev) || mt76_bus_is_hung(&dev->mt76) ||
++	    READ_ONCE(dev->recovery.hw_full_reset))
+ 		return;
+ 
+ 	mt7996_led_apply(phy);
+@@ -1462,6 +1464,11 @@ static void mt7996_stop_hardware(struct
+ 	cancel_work_sync(&dev->cntdwn_work);
+ 	cancel_work_sync(&dev->rdd_resume_work);
+ 	mt7996_tx_token_put(dev);
++	/* the reset work is cancelled, so no later reset brings the link back
++	 * for the next bind
++	 */
++	if (mt76_bus_is_hung(&dev->mt76))
++		mt7996_pci_chip_reset(dev);
+ 	mt7996_dma_cleanup(dev);
+ 	if (mt7996_has_hwrro(dev) &&
+ 	    !mtk_wed_device_active(&dev->mt76.mmio.wed))
+--- a/mt7996/mac.c
++++ b/mt7996/mac.c
+@@ -2776,6 +2776,8 @@ __mt7996_mac_restart_hw(struct mt7996_de
+ 	return 0;
+ }
+ 
++static void mt7996_chip_mark_off(struct mt7996_dev *dev);
++
+ static int
+ mt7996_mac_restart(struct mt7996_dev *dev)
+ {
+@@ -3024,6 +3026,11 @@ mt7996_mac_full_reset(struct mt7996_dev
+ 
+ 	mutex_lock(&dev->mt76.mutex);
+ 
++	/* a power-on that ran while this waited for the wiphy lock cleared
++	 * the flag
++	 */
++	dev->recovery.hw_full_reset = true;
++
+ 	/* The restart stops the detector, and a CAC that ends before the
+ 	 * abort work runs ends with success. That work waits for this mutex
+ 	 * with the wiphy lock held, which keeps the end of the CAC out.
+@@ -3074,6 +3081,23 @@ mt7996_mac_full_reset(struct mt7996_dev
+ 	mt7996_global_wcid_init(dev);
+ 	dev->recovery.hw_full_reset = false;
+ 
++	/* a request from here on is for the firmware that runs now */
++	spin_lock_bh(&dev->mt76.lock);
++	dev->recovery.restart = false;
++	spin_unlock_bh(&dev->mt76.lock);
++
++	/* the restart of mac80211 then powers the chip on, and that power-on
++	 * resets the module again, also after a restart that failed with a
++	 * link; with a link, an LED change during the full reset only stored
++	 * its state, and the barrier pairs with the one of the LED callback
++	 */
++	if (mt76_bus_is_hung(&dev->mt76) || i == 10) {
++		mt7996_chip_mark_off(dev);
++	} else {
++		smp_mb();
++		mt7996_led_apply(&dev->phy);
++	}
++
+ 	mutex_unlock(&dev->mt76.mutex);
+ 
+ 	ieee80211_wake_queues(mt76_hw(dev));
+@@ -3171,8 +3195,7 @@ void mt7996_mac_reset_work(struct work_s
+ 		dev->recovery.restart = false;
+ 		dev->recovery.state = MT_MCU_CMD_NORMAL_STATE;
+ 		clear_bit(MT76_MCU_RESET, &dev->mphy.state);
+-		mt7996_for_each_phy(dev, phy)
+-			clear_bit(MT76_RESET, &phy->mt76->state);
++		mt7996_phy_reset_clear(dev);
+ 	}
+ 	mutex_unlock(&dev->mt76.mutex);
+ 	if (off)
+@@ -3204,12 +3227,11 @@ void mt7996_mac_reset_work(struct work_s
+ 		dev->recovery.state = MT_MCU_CMD_NORMAL_STATE;
+ 
+ 		spin_lock_bh(&dev->mt76.lock);
+-		dev->recovery.restart = false;
+ 		/* an error fenced the registers after the last module reset
+-		 * of this restart
++		 * of this restart; the power-on resets a chip marked off
+ 		 */
+ 		if (dev->recovery.restart_again &&
+-		    mt76_bus_is_hung(&dev->mt76))
++		    mt76_bus_is_hung(&dev->mt76) && !mt7996_chip_is_off(dev))
+ 			mt7996_mac_full_reset_queue(dev);
+ 		dev->recovery.restart_again = false;
+ 		spin_unlock_bh(&dev->mt76.lock);
+@@ -3428,6 +3450,16 @@ mt7996_chip_stop(struct mt7996_dev *dev)
+ 	clear_bit(MT76_STATE_MCU_RUNNING, &dev->mphy.state);
+ }
+ 
++static void
++mt7996_chip_mark_off(struct mt7996_dev *dev)
++{
++	lockdep_assert_held(&dev->mt76.mutex);
++
++	set_bit(MT76_STATE_POWER_OFF, &dev->mphy.state);
++	mt7996_chip_stop(dev);
++	dev_err(dev->mt76.dev, "chip marked off, the next start resets the module\n");
++}
++
+ static bool
+ mt7996_chip_power_off_allowed(struct mt7996_dev *dev)
+ {
+@@ -3514,16 +3546,20 @@ __mt7996_chip_power_on(struct mt7996_dev
+ 	int i, ret;
+ 
+ 	/* under firmware own the chip answers no register read, and the
+-	 * restart starts with reads
++	 * restart starts with reads; a chip that refuses driver own answers
++	 * reads after a module reset, and the firmware load takes driver own
+ 	 */
+ 	ret = mt7996_mcu_driver_own(dev);
+-	if (ret)
++	if (ret && mt7996_pci_chip_reset(dev))
+ 		return ret;
+ 
+ 	dev->recovery.hw_full_reset = true;
+ 	mt76_set_irq_mask(mdev, 0, ~0, dev->power.irqmask);
+ 	WRITE_ONCE(dev->power.quiesced, false);
+ 
++	/* a chip marked off by a failed full reset keeps its running phys,
++	 * and only the restart starts their radios again
++	 */
+ 	for (i = 0; i < 3; i++) {
+ 		ret = mt7996_mac_restart(dev);
+ 		if (!ret)
+@@ -3534,10 +3570,11 @@ __mt7996_chip_power_on(struct mt7996_dev
+ 	if (ret) {
+ 		/* the firmware may run after a partial restart, and the removal
+ 		 * path skips the power off of a chip that is marked off; the
+-		 * reset bit of a timed out command blocks the power off command
++		 * reset bit of a timed out command blocks the power off command,
++		 * and a hung bus refuses it
+ 		 */
+ 		clear_bit(MT76_MCU_RESET, &dev->mphy.state);
+-		if (mt7996_mcu_power_off(dev))
++		if (!mt76_bus_is_hung(mdev) && mt7996_mcu_power_off(dev))
+ 			dev_err(mdev->dev, "no firmware power off after the failed power on\n");
+ 		mt7996_chip_stop(dev);
+ 		return ret;
+@@ -3566,23 +3603,71 @@ __mt7996_chip_power_on(struct mt7996_dev
+ int mt7996_chip_power_on(struct mt7996_dev *dev)
+ {
+ 	struct mt76_dev *mdev = &dev->mt76;
++	bool fenced;
+ 	int ret;
+ 
+ 	lockdep_assert_held(&mdev->mutex);
+ 
+-	if (!mt7996_chip_is_off(dev))
+-		return 0;
++	if (!mt7996_chip_is_off(dev)) {
++		/* only a module reset opens fenced registers, and a queued
++		 * restart runs after the start; mt7996_pci_resume() tests
++		 * the off bit under the same lock
++		 */
++		spin_lock_bh(&mdev->lock);
++		fenced = mt76_bus_is_hung(mdev);
++		if (fenced)
++			set_bit(MT76_STATE_POWER_OFF, &dev->mphy.state);
++		spin_unlock_bh(&mdev->lock);
++
++		if (!fenced)
++			return 0;
++
++		mt7996_chip_mark_off(dev);
++	}
++
++	/* an event of the firmware that the power-on replaces */
++	spin_lock_bh(&mdev->lock);
++	dev->recovery.state = MT_MCU_CMD_NORMAL_STATE;
++	spin_unlock_bh(&mdev->lock);
++
++	/* The firmware reload stops the detector of a background CAC that
++	 * began before the power-on. The abort work must wait for the wiphy
++	 * lock before the CAC ends, because a CAC that ends first ends with
++	 * success.
++	 */
++	if (dev->rdd2_phy)
++		cfg80211_background_cac_abort(dev->rdd2_phy->mt76->hw->wiphy);
+ 
+ 	WRITE_ONCE(dev->power.owner, current);
+ 	ret = __mt7996_chip_power_on(dev);
+ 	WRITE_ONCE(dev->power.owner, NULL);
+ 
+-	if (ret)
++	if (ret) {
+ 		dev_err(mdev->dev, "chip power on failed: %d\n", ret);
+-	else
+-		dev_info(mdev->dev, "chip powered on\n");
++		return ret;
++	}
+ 
+-	return ret;
++	/* the power-on did the work of a restart queued before it, unless an
++	 * error fenced the registers again
++	 */
++	spin_lock_bh(&mdev->lock);
++	fenced = mt76_bus_is_hung(mdev);
++	if (fenced) {
++		set_bit(MT76_STATE_POWER_OFF, &dev->mphy.state);
++	} else {
++		dev->recovery.restart = false;
++		dev->recovery.restart_again = false;
++	}
++	spin_unlock_bh(&mdev->lock);
++
++	if (fenced) {
++		mt7996_chip_mark_off(dev);
++		return -EIO;
++	}
++
++	dev_info(mdev->dev, "chip powered on\n");
++
++	return 0;
+ }
+ 
+ static bool
+--- a/mt7996/mmio.c
++++ b/mt7996/mmio.c
+@@ -424,6 +424,9 @@ static bool mt7996_reg_in_allowed_window
+ 
+ bool mt7996_reg_is_accessible(struct mt7996_dev *dev, u32 offset)
+ {
++	if (mt76_bus_is_hung(&dev->mt76))
++		return false;
++
+ 	return !mt7996_chip_is_off(dev) ||
+ 	       mt7996_reg_in_allowed_window(offset);
+ }
+--- a/mt7996/pci.c
++++ b/mt7996/pci.c
+@@ -734,9 +734,11 @@ static void mt7996_pci_straps_release(st
+ {
+ 	/* the pulse latches the A-die straps again, and a pin that the
+ 	 * firmware drives as a GPIO output changes them; the read completes
+-	 * the posted write before the link goes down
++	 * the posted write before the link goes down; the safety of the
++	 * access is unknown while the chip is off
+ 	 */
+-	if (!mt76_bus_is_hung(&dev->mt76) && mt7996_pci_mem_decoded(pdev)) {
++	if (mt7996_reg_is_accessible(dev, MT_GPIO_DIR0) &&
++	    mt7996_pci_mem_decoded(pdev)) {
+ 		mt76_wr(dev, MT_GPIO_DIR0, 0);
+ 		mt76_rr(dev, MT_GPIO_DIR0);
+ 	}
+@@ -848,6 +850,10 @@ static void mt7996_pci_resume(struct pci
+ 	if (!mt76_bus_is_hung(&dev->mt76))
+ 		goto unlock;
+ 
++	/* the power-on of a chip that is off resets the module */
++	if (mt7996_chip_is_off(dev))
++		goto unlock;
++
+ 	if (!dev->recovery.hw_init_done)
+ 		reset = true;
+ 	else if (dev->recovery.restart)
+--- a/mt7996/main.c
++++ b/mt7996/main.c
+@@ -75,23 +75,42 @@ disable_radio:
+ static int mt7996_start(struct ieee80211_hw *hw)
+ {
+ 	struct mt7996_dev *dev = mt7996_hw_dev(hw);
+-	int ret;
++	int ret, tries = 0;
+ 
+ 	cancel_delayed_work_sync(&dev->power.work);
+ 
+ 	clear_bit(MT76_RESTART, &dev->mphy.state);
+ 
+ 	mutex_lock(&dev->mt76.mutex);
+-	ret = mt7996_chip_power_on(dev);
+-	if (!ret)
+-		ret = mt7996_mcu_set_hdr_trans(dev, true);
+-	if (!ret && !is_mt7996(&dev->mt76)) {
+-		u8 queue = mt76_connac_lmac_mapping(IEEE80211_AC_VI);
++	/* mac80211 closes every interface when the start of its restart
++	 * fails, so power on again a chip that a PCIe error fenced meanwhile
++	 */
++	do {
++		ret = mt7996_chip_power_on(dev);
++		if (!ret)
++			ret = mt7996_mcu_set_hdr_trans(dev, true);
++		if (!ret && !is_mt7996(&dev->mt76)) {
++			u8 queue = mt76_connac_lmac_mapping(IEEE80211_AC_VI);
+ 
+-		ret = mt7996_mcu_cp_support(dev, queue);
++			ret = mt7996_mcu_cp_support(dev, queue);
++		}
++	} while (ret && mt76_bus_is_hung(&dev->mt76) && ++tries < 3);
++
++	/* a restart queued for a chip that is on starts the device again;
++	 * the limit ends a chip whose start fails after each restart
++	 */
++	if (ret) {
++		spin_lock_bh(&dev->mt76.lock);
++		if (!mt76_bus_is_hung(&dev->mt76) && !mt7996_chip_is_off(dev) &&
++		    dev->recovery.restart && dev->power.start_deferred < 3) {
++			dev->power.start_deferred++;
++			ret = 0;
++		}
++		spin_unlock_bh(&dev->mt76.lock);
++	} else {
++		dev->power.start_deferred = 0;
+ 	}
+-	if (!ret)
+-		dev->power.started = true;
++	dev->power.started = !ret;
+ 	mutex_unlock(&dev->mt76.mutex);
+ 
+ 	/* mac80211 calls no stop after a failed start */
+--- a/mt7996/mt7996.h
++++ b/mt7996/mt7996.h
+@@ -772,6 +772,8 @@ struct mt7996_dev {
+ 		bool quiesced;
+ 		u32 irqmask;
+ 		unsigned int retries;
++		/* failed starts in a row that were left to a queued restart */
++		u8 start_deferred;
+ 	} power;
+ 
+ 	/* protects coredump data */
